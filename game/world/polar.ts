@@ -1,0 +1,354 @@
+import {
+  BackSide,
+  BufferAttribute,
+  Geometry,
+  LakeMirror,
+  Mesh,
+  PlaneGeometry,
+  Points,
+  Scene,
+  ShaderMaterial,
+  SphereGeometry,
+  Texture,
+  Vector2,
+  Vector4,
+} from '../engine/index.ts'
+import { half, random, sequence } from './kit.ts'
+import type { Weather } from '../weather.ts'
+import { homes, type Point } from '../grounds.ts'
+
+const field = `
+float hash(vec2 p){
+  vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
+  q+=dot(q,q.yzx+33.33);
+  return fract((q.x+q.y)*q.z);
+}
+float noise(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
+}`
+// Position shared by the lunar disc and the glitter on open water.
+const moon = `
+const vec3 moonAxis=vec3(-.12522,.21823,-.96782);
+`
+export function heavens(scene: Scene, sky: Texture) {
+  const clock = { value: 0 },
+    activity = { value: 1 },
+    cover = { value: 0 }
+  const dome = new Mesh(
+    new SphereGeometry(285, 64, 32),
+    new ShaderMaterial({
+      uniforms: { sky: { value: sky }, time: clock, activity, cover },
+      side: BackSide,
+      depthWrite: false,
+      vertexShader: `out vec3 dir;
+      void main(){
+        dir=(modelMatrix*vec4(position,1.)).xyz-cameraPosition;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+      fragmentShader:
+        field +
+        moon +
+        `
+      uniform sampler2D sky;
+      uniform float time,activity,cover;
+      in vec3 dir;
+      // Angularly stable points. The filter radius tracks a pixel in the current
+      // projection, including the lower-resolution view reflected in the lake.
+      vec3 stars(vec2 uv,float spacing,float density){
+        vec2 p=uv*spacing;
+        vec2 cell=floor(p);
+        float lum=hash(cell+21.6);
+        vec2 offset=.18+.64*vec2(hash(cell-5.12),hash(cell+7.91));
+        vec2 v=fract(p)-offset;
+        float px=max(length(dFdx(p)),length(dFdy(p)));
+        float radius=.00056*spacing*(.69+.58*lum);
+        float r2=radius*radius+.63*px*px;
+        float r=dot(v,v)/r2;
+        float intensity=pow(max(0.,(lum+density-1.)/density),2.5);
+        float core=exp(-1.28*r)*radius*radius/r2;
+        float halo=.043*exp(-r*.084)*intensity;
+        vec3 color=mix(vec3(.53,.75,1.),vec3(1.,.865,.663),hash(cell+54.3));
+        return color*intensity*(core+halo);
+      }
+      float vapour(vec2 p){
+        mat2 turn=mat2(1.63,1.28,-1.28,1.63);
+        float sum=0.;
+        float amp=.53;
+        for(int i=0;i<5;i++){
+          sum+=amp*noise(p);
+          p=turn*p+vec2(36.4,13.9);
+          amp*=.49;
+        }
+        return sum;
+      }
+      vec3 nightSky(vec3 d,float el){
+        // A stereographic map avoids a pinched grid of stars overhead.
+        vec2 dome=d.xz/(1.+max(0.,d.y));
+        float dust=vapour(dome*19.2);
+        float galactic=dot(d,normalize(vec3(.83,-.48,.25)))+.132*(dust-.53);
+        float band=exp(-abs(galactic)*8.);
+        vec3 cloud=vec3(.03,.037,.074)*band*smoothstep(.26,.84,dust);
+        vec3 points=stars(dome,78.,.059)*1.9+
+                    stars(dome+13.84,183.,.104)*.44+
+                    stars(dome-2.1,338.,.15)*(.054+band*.24);
+        return (points+cloud)*smoothstep(.091,.394,el);
+      }
+      // Bright lower edge, overlapping folds and filaments with distinct drift speeds.
+      vec3 curtain(float x,float y,float k){
+        float t=time*.063+k*12.;
+        float tilt=.078+.12*sin(x*2.37+.45*t);
+        float u=x+.057*sin(x*5.+t)+.08*cos(x*3.1-t*.7)+tilt*y;
+        u+=.022*sin(22.*x-t*.62+.91*y)+.014*cos(31.*x+2.8*y-.34*t);
+        float bend=.133*sin(u*3.5-t*.51)+.055*sin(u*8.-t*.73)+.022*cos(17.*u+t)
+                +.092*(noise(vec2(u*13.,t*.34))-.5)+.014*cos(41.*u-t*.2);
+        float ripple=noise(vec2(u*46.+t,t*.83))-.5;
+        float h=y-(.248+.144*k+bend*.83+.021*ripple);
+        float wave=.20+.80*noise(vec2(u*6.+t*.86,t*.5));
+        float fibres=noise(vec2(u*147.+t*1.85,t*.46));
+        float threads=noise(vec2(u*475.-t*1.54,t+.62*y));
+        float ray=pow(fibres*.72+threads*.28,3.);
+        float shafts=wave*(.55+.23*fibres+.12*threads+.14*cos(55.*u+t)+.69*ray);
+        float edge=exp(-abs(h)*mix(128.,16.,smoothstep(-.009,.008,h)));
+        float w=smoothstep(-.034,.019,h)*exp(-max(0.,h)*(8.1-2.48*fibres));
+        float rim=exp(-abs(h+.007)*139.);
+        float fold=exp(-abs(h-.041-.028*sin(10.*u-t)-.011*ripple)*48.);
+        vec3 green=vec3(.075,1.18,.466);
+        vec3 crest=mix(green,vec3(.039,.436,.496),smoothstep(.012,.193,h));
+        vec3 tail=vec3(.198,.052,.371)*smoothstep(.067,.28,h)*exp(-abs(h-.26)*6.);
+        vec3 light=crest*(.526*edge+.651*w+.151*fold)+tail;
+        light+=vec3(.118,.326,.101)*rim+vec3(.049,.197,.193)*ray*w;
+        return shafts*light+vec3(.004,.072,.052)*exp(-abs(h)*5.)*wave;
+      }
+      vec3 lunar(vec3 d, vec3 skyColor) {
+        vec3 axis=normalize(moonAxis);
+        float radius=.014;
+        float offset=distance(d,axis);
+        float edge=max(.0001,fwidth(offset)*.7);
+        float haze=offset/.091;
+        vec3 silver=vec3(1.,.902,.723);
+        skyColor+=vec3(.084,.124,.176)*exp(-haze*haze*.52)
+                  +silver*(.179*exp(-offset*51.)+.032*exp(-abs(offset-.059)*225.));
+        if(offset<radius+edge){
+          vec3 x=normalize(cross(axis,vec3(0.,1.,0.))), y=cross(x,axis);
+          vec2 p=vec2(dot(d,x),dot(d,y))/radius;
+          vec3 normal=vec3(p,sqrt(max(0.,1.-dot(p,p))));
+          float sun=dot(normal,normalize(vec3(.77,.48,.54)));
+          float maria=vapour(p*3.+normal.z*2.5);
+          float dust=noise(p*46.);
+          float reflectance=.62+.36*smoothstep(.35,.59,maria)+.071*dust;
+          vec3 albedo=silver*reflectance*(.92+max(0.,sun)*1.75);
+          vec3 sphere=mix(skyColor*.65+vec3(.017),albedo,smoothstep(-.065,.073,sun));
+          skyColor=mix(sphere,skyColor,smoothstep(radius-edge,radius+edge,offset));
+        }
+        return skyColor;
+      }
+      void main(){
+        vec3 d=normalize(dir);
+        float a=atan(d.x,-d.z),el=asin(clamp(d.y,-1.,1.));
+        vec2 coord=vec2(.5+a/3.141593,.017+el*.87);
+        vec3 base=texture(sky,coord).rgb;
+        base=mix(base,vec3(.002,.008,.037),smoothstep(.74,1.,coord.y));
+        base=base*vec3(.688,.708,.763)+vec3(.003,.007,.015);
+        base*=1.-.28*smoothstep(.09,.54,el);
+        base+=vec3(.11,.038,.018)*exp(-abs(el-.048)*17.)*max(0.,cos(a+.48));
+        base+=nightSky(d,el);
+        base=lunar(d,base);
+        // Wind-sheared high cloud, low on the horizon, picks up the last rose light.
+        vec2 wind=d.xz/(.20+max(el,0.));
+        float haze=vapour(wind*vec2(2.1,4.7)+vec2(time*.0026,0.));
+        float cloud=smoothstep(.49,.856,haze)*smoothstep(.04,.128,el)*(1.-smoothstep(.13,.47,el));
+        base+=vec3(.047,.035,.046)*cloud;
+        float f=smoothstep(.054,.175,el)*(1.-smoothstep(.92,1.45,el));
+        if(f>0.){
+          // Fade both branches together behind the viewer at the azimuth seam.
+          float az=sin(a*.5)*2.;
+          vec3 emission=curtain(az,el,0.)+curtain(az+.84,el,1.)*.31+curtain(az-.435,el+.19,2.)*.144;
+          base+=emission*f*activity*(.12+.88*smoothstep(-.6,.52,cos(a)))*smoothstep(-1.,-.88,cos(a));
+        }
+        // Low stratocumulus moves faster than the high ice veil. Backlighting
+        // from the aurora colours the windward edges through thin sections.
+        vec2 lower=wind*vec2(2.41,3.66)-vec2(time*.017,time*.003);
+        float mass=vapour(lower+1.21*haze);
+        float solid=smoothstep(.79-cover*.49,1.14-cover*.56,mass+.18*haze);
+        float sheet=smoothstep(.13,1.,cover);
+        float extinction=sheet*(.21+.71*solid);
+        vec3 mist=mix(vec3(.066,.107,.189),vec3(.15,.225,.31),1.-solid);
+        mist+=base*.205*(1.-solid)+vec3(.085,.038,.018)*exp(-abs(el)*5.);
+        base=mix(base,mist,extinction);
+        base=mix(base,vec3(.125,.212,.321),sheet*.71*exp(-abs(el)*4.5));
+        pixel=vec4(base,1.);
+        /*display*/
+      }`,
+    }),
+  )
+  // Fill only uncovered pixels after the opaque landscape and water.
+  dome.renderOrder = 6
+  scene.add(dome)
+
+  const boat = { value: new Vector4(-10.25, -12.74, 0, 0) }
+  const water = new LakeMirror(new PlaneGeometry(330, 158), {
+    textureWidth: 1280,
+    textureHeight: 720,
+    shader: {
+      uniforms: {
+        tDiffuse: { value: null },
+        textureMatrix: { value: null },
+        color: { value: null },
+        time: { value: 0 },
+        boat,
+      },
+      vertexShader: `uniform mat4 textureMatrix;
+      out vec4 proj;out vec3 world;
+      void main(){
+        world=(modelMatrix*vec4(position,1.)).xyz;
+        proj=textureMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+      fragmentShader:
+        field +
+        moon +
+        `
+      uniform sampler2D tDiffuse;uniform vec4 boat;uniform float cover;
+      uniform float time;
+      in vec4 proj;in vec3 world;
+      void main(){
+        vec2 p=world.xz;
+        vec3 v=normalize(cameraPosition-world);
+        // Several oblique capillary wave trains and a pair of diverging bow waves.
+        vec2 off=p-boat.xy;
+        float a=boat.z;
+        off=mat2(cos(a),sin(a),-sin(a),cos(a))*off;
+        float radial=length(off*vec2(1.,.43));
+        float wake=(abs(off.x)-.668-(off.y+.7)*.32);
+        float ripple=sin(21.*radial-3.4*time)*.125*exp(-abs(radial-.657)*3.);
+        float wash=boat.w*exp(-abs(wake)*2.16)*smoothstep(-1.31,.21,off.y)*(1.-smoothstep(1.,7.,off.y));
+        ripple+=wash*.67*sin(wake*18.-time*4.);
+        float d=length(cameraPosition-world);
+        float nearWave=1.-smoothstep(3.,23.,d);
+        vec2 k=p*vec2(1.31,4.65);
+        float wind=noise(p*.418+time*.218);
+        float n=noise(k+vec2(time*.23,time*.44))-.5;
+        n+=.55*(noise(k*2.47-vec2(.17,.67)*time)-.5);
+        n+=.47*(noise(k*vec2(6.3,5.8)+time*.62)-.5)*(.41+nearWave);
+        n+=.077*sin(p.x*5.+p.y*17.+time*2.44+wind*9.3);
+        n+=.059*sin(p.y*37.-p.x*8.-time*2.7+wind*11.8)*nearWave;
+        n+=.127*(noise(vec2(21.,97.)*p+time*1.37)-.5)*nearWave;
+        n=n*(.712+wind*.49+cover*.5)+ripple;
+        float lateral=noise(k*vec2(2.42,1.43)+time*.52)-.5;
+        vec2 uv=proj.xy/proj.w;
+        uv+=clamp(vec2(.009*lateral,.044*n)*(.57+v.y),vec2(-.093),vec2(.093));
+        // Filter the stretched reflection vertically along each capillary
+        // wave. Keep a narrow horizontal footprint for slender silhouettes.
+        vec2 ts=vec2(textureSize(tDiffuse,0));
+        float slope=length(vec2(dFdx(uv.y),dFdy(uv.y)))*ts.y;
+        float lod=clamp(log2(1.+slope*.31),.0,3.2);
+        vec2 ext=vec2(.13,1.)*min(.008,slope*.31/ts.y);
+        vec3 c=textureLod(tDiffuse,uv,lod).rgb*.50+
+          .25*(textureLod(tDiffuse,uv-ext,lod).rgb+textureLod(tDiffuse,uv+ext,lod).rgb);
+        vec3 ray=reflect(-v,normalize(vec3(.027*lateral,1.,.156*n)));
+        vec3 diff=ray-normalize(moonAxis);
+        float glow=exp(-365.*dot(diff,diff));
+        float spark=exp(-1750.*dot(diff,diff));
+        c+=vec3(.88,.865,.72)*(.14*glow+.83*spark)*(1.-cover);
+        float fresnel=.14+.73*pow(1.-clamp(v.y+n*.091,0.,1.),4.);
+        vec3 diffuse=vec3(.003,.019,.041)*(1.+.57*n);
+        vec3 foam=vec3(.28,.51,.65)*(wash+cover*cover*.2)*smoothstep(.57,.96,n);
+        diffuse=mix(diffuse,vec3(.095,.157,.244),cover*cover*smoothstep(2.,38.,d)*.72);
+        pixel=vec4(diffuse+fresnel*c+foam,1.);
+        /*display*/
+      }`,
+    },
+  })
+  // Layer 0 is shared scenery, 1 near details, 2 the lower detail reflection forest.
+  const reflection = water.getReflectionCamera()
+  reflection.layers.set(0)
+  reflection.layers.enable(2)
+  water.margin=.105
+  water.renderOrder = 5
+  water.rotation.x = -half
+  water.position.z = -75
+  scene.add(water)
+  const waterMat = water.material as ShaderMaterial
+  waterMat.uniforms.time = clock
+  waterMat.uniforms.cover = cover
+  waterMat.uniforms.boat = boat
+  const snowGeo = new Geometry()
+  const flakes = new Float32Array(14200 * 3)
+  const more = sequence(5939)
+  for (let i = 0; i < flakes.length; i++) flakes[i] = i < 5500 * 3 ? random() : more()
+  snowGeo.setAttribute('position', new BufferAttribute(flakes, 3))
+  const density = { value: 1 },
+    wind = { value: new Vector2() },
+    flame = { value: 1 }
+  const flakesMaterial = new ShaderMaterial({
+    uniforms: {
+      time: clock,
+      density,
+      wind,
+      flame,
+      cabin: {
+        value: new Vector4(homes.cabin.x, homes.cabin.z, homes.cabin.w / 2 + 0.38, homes.cabin.d / 2 + 0.7),
+      },
+      sauna: {
+        value: new Vector4(homes.sauna.x, homes.sauna.z, homes.sauna.w / 2 + 0.38, homes.sauna.d / 2 + 0.68),
+      },
+    },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+    uniform float time,density,flame;uniform vec4 cabin,sauna;
+    uniform vec2 wind;
+    out vec4 crystal;
+    out vec2 spin;
+    void main(){
+      float size=.25+.75*pow(position.y,2.);
+      vec3 p=position*vec3(34.,14.,34.);
+      float t=time*(.65+position.z);
+      p.x+=wind.x*(.55+.34*position.x)+sin(p.z+t*.84)*.39+.12*cos(1.89*t);
+      p.z+=cos(p.y+t*.63)*.23+wind.y*.25*sin(t*.68);
+      p.y-=time*(.34+.66*size+.19*position.x)+.105*cos(t*2.45);
+      p=mod(p-cameraPosition+vec3(17.,5.,17.),vec3(34.,14.,34.))-vec3(17.,5.,17.)+cameraPosition;
+      vec4 v=viewMatrix*vec4(p,1.);
+      gl_Position=projectionMatrix*v;
+      gl_PointSize=clamp((8.+size*31.)/max(.1,-v.z),1.,17.);
+      float a=(.29+position.z*.47)*smoothstep(.23,1.47,-v.z)*(1.-smoothstep(11.,17.,-v.z))*density;
+      if((p.y<5.6&&all(lessThan(abs(p.xz-cabin.xy-vec2(0.,.53)),cabin.zw+vec2(.1,.98)))) ||
+        (p.y<4.49&&all(lessThan(abs(p.xz-sauna.xy-vec2(0.,.53)),sauna.zw+vec2(.1,.98))))) a=0.;
+      float fire=flame*exp(-length(p-vec3(-2.7,1.,1.2))*.91);
+      float lamp=exp(-distance(p,vec3(-4.97,1.52,-1.67))*1.09);
+      float glow=exp(-distance(p,vec3(4.,2.7,3.9))*.66)+exp(-distance(p,vec3(-2.2,2.55,-3.1))*.66);
+      vec3 light=vec3(.62,.784,1.)+vec3(2.6,.86,.11)*(fire*2.17+lamp+.98*glow);
+      crystal=vec4(light,a*(.77+.23*cos(3.57*t+p.z)));
+      spin=vec2(.38+.61*abs(cos(t*2.4)),t*1.63);
+    }`,
+    fragmentShader: `in vec4 crystal;
+    in vec2 spin;
+    void main(){
+      float s=sin(spin.y),c=cos(spin.y);
+      vec2 d=mat2(c,s,-s,c)*(gl_PointCoord-.5);
+      d.x/=spin.x;
+      float r=length(d);
+      float edge=.414+.064*cos(6.*atan(d.y,d.x+.00001));
+      float opacity=(1.-smoothstep(.056,edge,r));
+      pixel=vec4(crystal.rgb,crystal.a*opacity);
+      /*display*/
+    }`,
+  })
+  const snowfall = new Points(snowGeo, flakesMaterial)
+  snowfall.frustumCulled = false
+  scene.add(snowfall)
+  return {
+    quality: (fine: boolean) => water.getRenderTarget().setSize(fine ? 1280 : 640, fine ? 720 : 360),
+    update: (t: number, watch: boolean, weather: Weather, hull?: Point, speed = 0, fire = 1) => {
+      wind.value.set(weather.travel, weather.wind)
+      cover.value = weather.cover
+      flame.value = Math.min(1, fire / 15)
+      clock.value = t
+      boat.value.set(...(hull ?? ([-10.25, -12.74, 0] as Point)), speed)
+      activity.value = (watch ? 1.45 : 1) + 0.18 * Math.sin(t * 0.065) + 0.07 * Math.sin(t * 0.17)
+      density.value = weather.density
+    },
+  }
+}

@@ -1,0 +1,512 @@
+import type { Weather } from '../weather.ts'
+import { spindrift } from './spindrift.ts'
+import {
+  DataTexture,
+  DoubleSide,
+  Float32BufferAttribute,
+  LinearFilter,
+  Mesh,
+  UnlitMaterial,
+  PlaneGeometry,
+  SRGBColorSpace,
+  Scene,
+  Vector3,
+  Vector4,
+} from '../engine/index.ts'
+import { clamp, dockX, inHome, onPier, pitX, pitZ, shore, snow, type Grounds } from '../grounds.ts'
+import { boughs, clearance } from './branches.ts'
+import { berryBeds } from './understory.ts'
+import { mineral } from './mineral.ts'
+import { banks, lakesidePath, settledSnow } from './snowbanks.ts'
+import { Batch, sequence, random, type Maps, type Palette } from './kit.ts'
+
+export function trail(x: number, z: number) {
+  return Math.min(
+    Math.abs(x - (4 - Math.max(z - 3, 0) * 0.81 + Math.sin(z * 1.25) * 0.22)) + Math.max(2.7 - z, 0),
+    Math.abs(x - (-2.1 + Math.min(0, (z - 3) * 0.21 + 1.15))) + Math.max(-4.4 - z, z - 9, 0),
+    Math.abs(z - 0.78 * x - 1.16) + Math.max(x - 2, dockX - x, 0),
+  )
+}
+export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
+  const columns = 320
+  const geo = new PlaneGeometry(1, 1, columns, 250)
+  const pos = geo.attributes.position,
+    uv = geo.attributes.uv
+  const colors = []
+  const animal = { value: new Vector4() },
+    bunny = { value: new Vector3() }
+  const track = trail
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i) * 2,
+      v = 0.5 - pos.getY(i)
+    const x = u * (23 + 17 * u * u)
+    const z = shore(x) - 0.9 + v * 33 + v ** 5 * 14
+    const { y, path, shade } = settledSnow(x, z, track(x, z), random())
+    pos.setXYZ(i, x, y, z)
+    uv.setXY(i, x * 0.42, z * 0.42)
+    const occlusion = Math.min(
+      Math.hypot(x - pitX, z - pitZ) - 0.45,
+      Math.max(Math.abs(x - 4) - 3.2, Math.abs(z - 0.6) - 3.46),
+      Math.max(Math.abs(x + 2.2) - 2.2, Math.abs(z + 5.52) - 2.48),
+    )
+    const a =
+      (0.59 + 0.41 * clamp(occlusion, 0, 1)) *
+      (0.97 + 0.05 * random() - path * (0.185 + 0.143 * random())) *
+      shade
+    colors.push(a * (1 - 0.08 * path), a, a * (1 + 0.05 * path))
+  }
+  geo.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geo.computeVertexNormals()
+  const mat = p.snow.clone()
+  mat.vertexColors = true
+  const terrain = new Mesh(geo, mat)
+  terrain.receiveShadow = true
+  scene.add(terrain)
+  const edges = banks(scene, p, pos, columns + 1)
+
+  const reflected = new Batch()
+  const stands = new Batch(),
+    trunks = new Batch(),
+    brush = new Batch()
+  // Bake broad contact shadows under trunks, stones and posts into the vertex colours.
+  const contacts: { x: number; z: number; r: number; opacity: number }[] = []
+  const shadeUnder = (x: number, z: number, r: number, opacity: number) => {
+    if (Math.abs(x) < 22 && z < 23) contacts.push({ x, z, r, opacity })
+  }
+  for (const [x, z] of [
+    [-1.12, 7.93],
+    [-4.97, -1.67],
+    [2.11, 5.6],
+    [0.25, 5.25],
+  ])
+    shadeUnder(x, z, 0.68, 0.71)
+  for (let i = -1; i <= 1; i += 0.245) shadeUnder(-4.35, 1.31 + i, 0.54, 0.465)
+  shadeUnder(pitX, pitZ, 1.52, 0.76)
+  for (const [x, z] of berryBeds) {
+    shadeUnder(x, z, 0.74, 0.66)
+    for (let j = 0; j < 6; j++) {
+      shadeUnder(x + Math.sin(j * 2.4) * 0.294, z + Math.cos(j * 2.4) * 0.294, 0.21, 0.39)
+    }
+  }
+  const branches = boughs(m, p, trunks)
+  const spruce = new UnlitMaterial({
+    map: m.tree,
+    alphaTest: 0.48,
+    side: DoubleSide,
+    color: 0x6b87b3,
+  })
+  const shade = spruce.clone()
+  shade.color.setHex(0x435878)
+  function pine(x: number, y: number, z: number, height: number, far = false) {
+    const size = height * (0.35 + random() * 0.19)
+    const angle = random() * Math.PI
+    const tint = random() < 0.38 ? shade : spruce
+    if (!far && Math.hypot(x, z) < 17) {
+      if (!branches.plant(x, y, z, height, size * (height < 3 ? 0.746 : 0.55))) return
+      const reflectedWidth = Math.min(1.7 * clearance(x, z), size * 0.964)
+      for (const turn of [0, Math.PI / 2])
+        reflected.add(
+          new PlaneGeometry(reflectedWidth, height),
+          tint,
+          x,
+          y + height * 0.48,
+          z,
+          0,
+          angle + turn,
+        )
+    } else {
+      if (clearance(x, z) < size * 0.55) return
+      const depth = far ? 1 : 2
+      for (let i = 0; i < depth; i++)
+        stands.add(
+          new PlaneGeometry(size, height),
+          tint,
+          x,
+          y + height * 0.47,
+          z,
+          0,
+          far ? 0 : angle + (i * Math.PI) / depth,
+        )
+      if (!far)
+        trunks.pole(p.bark, x, y + height * 0.28, z, height * 0.024, height * 0.63, 0, 0, height * 0.011, 7)
+    }
+    if (!far) shadeUnder(x, z, 0.66 + size * 0.68, 0.72)
+    if (!far && Math.hypot(x, z) < 21) grounds.add(x, z, size * 0.27, size * 0.27)
+  }
+  for (let i = 0; i < 820; i++) {
+    const x = (random() - 0.5) * 77,
+      z = shore(x) + 0.62 + random() * 38
+    const r = Math.hypot(x, z)
+    if (r < 11.4 || (x < -4 && z < 5 && x > -18) || (x > -9 && x < 7 && z > 4 && z < 16) || r > 38) continue
+    pine(x, snow(x, z), z, 3 + random() ** 1.4 * 10)
+  }
+  const island = new UnlitMaterial({ color: '#12243e' })
+  const frost = new UnlitMaterial({ color: '#7d92b3', map: m.snow })
+  const rand = sequence(4172)
+  const beach = (x: number) =>
+    -55 - 9 * Math.sin(x * 0.082) - 2.22 * Math.sin(x * 0.46) - 1.33 * Math.cos(x * 0.29)
+  for (let j = -36; j <= 36; j++) {
+    const x = j * 2.89,
+      z = beach(x)
+    const h = 0.54 + 0.46 * rand() + 0.31 * Math.cos(x * 0.27)
+    mineral(trunks, island, x, -0.4, z - 3.6, 5.13, h + 0.26, 5.89, true, 2)
+    mineral(trunks, frost, x, 0.075, z - 1.869, 3.85, h * 0.67, 4.74, true, 2)
+    for (let k = 0; k < 6; k++) {
+      const xx = x + rand() * 2.89,
+        zz = beach(xx) + rand() * 2.64
+      mineral(
+        trunks,
+        k % 4 ? island : frost,
+        xx,
+        0.021,
+        zz,
+        0.34 + rand() * 0.921,
+        0.134 + rand() * 0.341,
+        0.82,
+        true,
+        1,
+      )
+    }
+  }
+  for (let i = 0; i < 560; i++) {
+    const x = (random() - 0.5) * 205,
+      z = -60 - 18 * random() - Math.sin(x * 0.082) * 10
+    pine(x, 0.072, z, 1.64 + random() * (4.51 + 1.53 * Math.cos(x * 0.24)), true)
+  }
+  for (const [x, z, h] of [
+    [10.7, -3.6, 11],
+    [10.33, 0.83, 8.8],
+    [10.3, 2.9, 4.4],
+    [12, 6, 9.4],
+    [7, -6, 8.6],
+    [2.22, -6.02, 7.6],
+    [1.96, -7.2, 4.6],
+    [-6.19, -4.8, 5.1],
+    [-6.2, -6.7, 3.6],
+    [-10.7, -3.8, 5.8],
+    [-9.3, 4.8, 7],
+    [-8.8, 6.7, 5],
+    [-6.8, 8.4, 2.4],
+    [6.85, 8.4, 2.73],
+    [9.4, 9.6, 8.1],
+    [1.55, 9.32, 2.23],
+    [-1.17, 11.47, 1.58],
+  ]) {
+    pine(x, snow(x, z), z, h)
+  }
+  reflected.finish(scene, false).traverse((node) => node.layers.set(2))
+  branches.finish(scene)
+  stands.finish(scene, false)
+  trunks.finish(scene)
+  const stems = p.end.clone()
+  const wind = { value: 0 },
+    clock = { value: 0 }
+  stems.customize = (shader) => {
+    shader.uniforms.rockWind = wind
+    shader.uniforms.rockTime = clock
+    shader.vertexShader =
+      'uniform float rockWind,rockTime;\n' +
+      shader.vertexShader.replace(
+        '/*deform*/',
+        `
+      float exposed=clamp(position.y-.23,0.,.68);
+      transformed.x+=exposed*exposed*rockWind*(.089+.052*sin(rockTime*2.74+position.z*3.-position.x*2.));
+    `,
+      )
+  }
+  const tufts = sequence(224)
+  for (let i = 0; i < 440; i++) {
+    const x = (random() - 0.5) * 43,
+      z = shore(x) + random() ** 3 * 25
+    if (
+      (Math.abs(x - dockX) < 1.46 && z < 0.6) ||
+      onPier(x, z) ||
+      inHome(x, z, 'cabin', 1.5) ||
+      inHome(x, z, 'sauna', 1.4) ||
+      track(x, z) < 1.5 ||
+      Math.hypot(x + 2.7, z - 1.4) < 2.6
+    )
+      continue
+    const r = 0.11 + random() ** 3 * 0.69,
+      y = snow(x, z)
+    shadeUnder(x, z, 0.21 + r * 1.5, 0.86)
+    mineral(brush, random() < 0.55 ? p.fieldstone : p.rock, x, y, z, r, r * 0.64, r * 0.79)
+    mineral(brush, p.snow, x, y + r * 0.31, z, r, r * 0.54, r * 0.81, true, 2)
+    edges.rock(x, z, r)
+    if (r > 0.45 && Math.hypot(x, z) < 20) grounds.add(x, z, r * 1.26, r * 1.04)
+    const tuftX = x + r * 0.92
+    const tuftZ = z + (tufts() - 0.5) * r * 1.14
+    const base = snow(tuftX, tuftZ)
+    const length = 0.23 + tufts() * 0.27
+    shadeUnder(tuftX, tuftZ, 0.37, 0.56)
+    for (let j = 0; j < 9; j++) {
+      const dx = (random() - 0.5) * 0.56,
+        dz = (random() - 0.5) * 0.38
+      const h = length * (0.21 + random() * 0.84)
+      if (j > 4 && (Math.hypot(x, z) > 10 || tufts() < 0.51)) continue
+      const joint: [number, number, number] = [tuftX + dx * 0.55, base + h * 0.62, tuftZ + dz * 0.67]
+      const tip: [number, number, number] = [tuftX + dx * 0.91, base + h, tuftZ + dz * 1.18]
+      brush.stick(stems, [tuftX + dx * 0.22, base - 0.079, tuftZ + dz * 0.23], joint, 0.0057, 0.0039, 3)
+      brush.stick(stems, joint, tip, 0.004, 0.0011, 3)
+      if (j % 3 === 0 && h > 0.21)
+        brush.stick(stems, tip, [tip[0] + dx * 0.14, tip[1] + 0.038, tip[2] + dz * 0.19], 0.009, 0.002, 4)
+    }
+  }
+  for (let i = 0; i < 70; i++) {
+    const x = (random() - 0.5) * 39,
+      z = shore(x) + random() * 27
+    if (
+      (x < 7 && z < 14) ||
+      track(x, z) < 1.6 ||
+      inHome(x, z, 'cabin', 2.5) ||
+      inHome(x, z, 'sauna', 2) ||
+      Math.hypot(x, z) < 8 ||
+      Math.abs(x - dockX) < 1.5
+    )
+      continue
+    const y = snow(x, z),
+      h = 3.4 + random() * 7
+    brush.stick(p.white, [x, y - 0.2, z], [x + 0.4, y + h, z], 0.105, 0.017)
+    for (let k = 0; k < 95; k++) {
+      const f = random()
+      const a = k * 2.49,
+        r = 0.105 - 0.088 * f
+      brush.oval(
+        p.rail,
+        x + 0.4 * f + Math.sin(a) * r,
+        y + h * f,
+        z + Math.cos(a) * r,
+        0.016 + random() * 0.045,
+        0.003 + random() * 0.023,
+        0.021,
+        5,
+      )
+    }
+    for (let j = 0; j < 22; j++) {
+      const a = j * 2.4,
+        f = 0.38 + random() * 0.55
+      const tx = x + Math.cos(a) * h * (1 - f) * 0.46,
+        tz = z + Math.sin(a) * h * (1 - f) * 0.46,
+        ty = y + f * h + 0.39 + random() * 0.72
+      brush.stick(p.rail, [x + 0.4 * f, y + h * f, z], [tx, ty, tz], 0.027, 0.006, 5)
+      for (let k = 0; k < 5; k++)
+        brush.stick(
+          p.rail,
+          [tx, ty, tz],
+          [tx + random() - 0.5, ty + random() * 0.71, tz + random() - 0.5],
+          0.008,
+          0.001,
+          3,
+        )
+    }
+    if (Math.hypot(x, z) < 20) grounds.add(x, z, 0.25, 0.25)
+  }
+  brush.finish(scene, false)
+  edges.finish()
+  // Bin the static occluders to keep construction linear in the mesh size.
+  const bins = new Map<number, typeof contacts>()
+  for (const o of contacts) {
+    for (let i = Math.floor((o.x - o.r) / 4); i <= Math.floor((o.x + o.r) / 4); i++)
+      for (let j = Math.floor((o.z - o.r) / 4); j <= Math.floor((o.z + o.r) / 4); j++) {
+        const key = i + j * 50
+        if (!bins.has(key)) bins.set(key, [])
+        bins.get(key)!.push(o)
+      }
+  }
+  const color = geo.attributes.color
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      z = pos.getZ(i)
+    const set = bins.get(Math.floor(x / 4) + Math.floor(z / 4) * 50)
+    if (!set) continue
+    let shade = 1
+    for (const o of set) {
+      const d = ((o.x - x) ** 2 + (o.z - z) ** 2) / (o.r * o.r)
+      shade *= 1 - o.opacity * Math.max(0, 1 - d) ** 2
+    }
+    const k = Math.max(0.114, shade)
+    color.setXYZ(i, color.getX(i) * k, color.getY(i) * Math.pow(k, 0.91), color.getZ(i) * Math.pow(k, 0.78))
+  }
+  // Project indentations directly onto the terrain. The mask follows the actual snow surface on slopes.
+  // A step touches only a 22×22 patch. Avoid clearing, redrawing and uploading
+  // a 16 MiB canvas to the GPU every time a foot lands.
+  const size = 2048,
+    patch = 22
+  const pixels = new Uint8Array(size * size * 4)
+  const prints = new DataTexture(pixels, size, size)
+  prints.minFilter = prints.magFilter = LinearFilter
+  prints.colorSpace = SRGBColorSpace
+  const brushCanvas = document.createElement('canvas')
+  brushCanvas.width = brushCanvas.height = patch
+  const ctx = brushCanvas.getContext('2d', { willReadFrequently: true })!
+  type Print = { x: number; z: number; yaw: number; depth: number }
+  const powder = spindrift(scene)
+  const accumulation = { value: 0 }
+  let depth = 0,
+    cursor = 0
+  const history: Print[] = []
+  mat.customize = (s) => {
+    s.uniforms.bunny = bunny
+    s.uniforms.animal = animal
+    s.uniforms.accumulation = accumulation
+    s.uniforms.tracks = { value: prints }
+    s.vertexShader =
+      'out vec2 trackUV; uniform float accumulation;\n' +
+      s.vertexShader.replace(
+        '/*deform*/',
+        `/*deform*/
+        trackUV=vec2(position.x,position.z)/42.+.5;
+        float strip=sin(position.x*1.64+sin(position.z*3.81)+position.z*4.2);
+        float ripples=.7*strip+.3*cos(position.z*8.71+position.x*2.81);
+        transformed.y+=accumulation*(.012+.037*max(ripples,0.))*smoothstep(.02,.295,position.y)*color.r;`,
+      )
+    s.fragmentShader =
+      'in vec2 trackUV; uniform sampler2D tracks;uniform vec4 animal;uniform vec3 bunny;\n' +
+      s.fragmentShader
+        .replace(
+          '/*pigment*/',
+          `/*pigment*/
+      vec4 foot=texture(tracks,trackUV);
+      vec2 soil=(trackUV-.5)*42.;
+      float nearSnow=1.-smoothstep(5.,18.,length(vViewPosition));
+      vec2 offset=soil-animal.xy;
+      float paw=dot(offset,animal.zw);
+      float crossPaw=dot(offset,vec2(-animal.w,animal.z));
+      diffuseColor.rgb*=1.-.68*exp(-paw*paw*6.2-crossPaw*crossPaw*32.);
+      vec2 rabbit=soil-bunny.xy;
+      diffuseColor.rgb*=1.-(.63-.51*bunny.z)*exp(-dot(rabbit,rabbit)*32.);
+      vec2 ridge=vec2(soil.x*.86+soil.y*.5,soil.y*.86-soil.x*.5);
+      vec3 fineSnow=texture(map,ridge*vec2(.82,1.63)).rgb;
+      vec3 dust=texture(map,ridge*4.1).rgb;
+      float crust=.62*fineSnow.r+.38*dust.g;
+      // Snow compressed by boots darkens between the broken, upturned
+      // edges of the tread. A centimetre of relief is enough at this scale.
+      float edge=foot.a*(foot.r-.35);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.259,.353,.5)+foot.r*1.215,foot.a);
+      diffuseColor.rgb*=1.+nearSnow*(crust-.62)*.61;
+      float reliefHeight=nearSnow*(edge*.028+.0055*crust);
+      // Tiny facets fixed in world space glint only near their reflection angle.
+      vec2 facet=ridge*89.;
+      vec2 iceCell=floor(facet);
+      vec3 rnd=fract(iceCell.xyx*vec3(.1031,.11369,.13787));
+      rnd+=dot(rnd,rnd.yzx+19.19);
+      float seed=fract((rnd.x+rnd.y)*rnd.z);
+      float px=max(.20,length(fwidth(facet)));
+      vec2 sparkCenter=fract(facet)-.5;
+      float spark=exp(-dot(sparkCenter,sparkCenter)/(.021+.14*px*px));
+      vec3 eyeDir=normalize(cameraPosition-worldSurface);
+      float glitter=pow(max(0.,sin(seed*164.+dot(eyeDir,vec3(19.,8.,13.)))),28.);
+      float crystal=spark*glitter*smoothstep(.946,.99,seed)/(1.+px*px);
+      totalEmissiveRadiance+=vec3(.68,.84,1.)*crystal*nearSnow*(1.-foot.a)*vColor.r;
+      `,
+        )
+        .replace(
+          'float grain=roughness;',
+          `
+        vec3 sx=dFdx(worldSurface),sy=dFdy(worldSurface);
+        vec3 tx=cross(sy,surfaceNormal),ty=cross(surfaceNormal,sx);
+        float jac=dot(sx,tx);
+        vec3 tilt=sign(jac)*(dFdx(reliefHeight)*tx+dFdy(reliefHeight)*ty)/max(1e-9,abs(jac));
+        surfaceNormal=normalize(surfaceNormal-tilt*inversesqrt(1.+4.*dot(tilt,tilt)));
+        float grain=roughness-.21*foot.a;`,
+        )
+  }
+  let index = 0
+  function refresh(mark: Print) {
+    const x0 = Math.floor(mark.x) - patch / 2,
+      z0 = Math.floor(mark.z) - patch / 2
+    ctx.clearRect(0, 0, patch, patch)
+    for (const pt of history) {
+      // Redraw nearby prints when an old print in a crossed trail expires.
+      if (Math.abs(pt.x - mark.x) > patch || Math.abs(pt.z - mark.z) > patch) continue
+      const age = depth - pt.depth
+      if (age >= 1) continue
+      ctx.save()
+      ctx.globalAlpha = Math.max(0, 1 - age)
+      ctx.translate(pt.x - x0, pt.z - z0)
+      ctx.rotate(-pt.yaw)
+      const grad = ctx.createLinearGradient(-4, 0, 4, 0)
+      grad.addColorStop(0, '#edf5ffeb')
+      grad.addColorStop(0.26, '#050714dc')
+      grad.addColorStop(0.74, '#344271bd')
+      grad.addColorStop(1, '#eff8ffaa')
+      ctx.fillStyle = grad
+      ctx.beginPath()
+      ctx.roundRect(-3.65, -7.55, 7.3, 9.65, 3)
+      ctx.roundRect(-3.09, 2.76, 6.18, 5.31, 1.36)
+      ctx.strokeStyle = '#eef6ffe4'
+      ctx.lineWidth = 1.72
+      ctx.stroke()
+      ctx.fill()
+      ctx.fillStyle = '#0c2037a0'
+      for (let i = 0; i < 4; i++) {
+        const d = i * 2.05 - 5.9
+        ctx.beginPath()
+        ctx.moveTo(-2.52, d)
+        ctx.lineTo(0, d + 0.86)
+        ctx.lineTo(2.52, d)
+        ctx.lineTo(0, d + 1.92)
+        ctx.fill()
+      }
+      ctx.restore()
+    }
+    const data = ctx.getImageData(0, 0, patch, patch).data
+    for (let row = 0; row < patch; row++) {
+      const offset = ((z0 + row) * size + x0) * 4
+      pixels.set(data.subarray(row * patch * 4, (row + 1) * patch * 4), offset)
+      prints.addUpdateRange(offset, patch * 4)
+    }
+  }
+  function stamp(x: number, z: number, yaw: number, left: boolean) {
+    const side = left ? -0.107 : 0.107
+    const point = {
+      x: size / 2 + ((x + Math.cos(yaw) * side) * size) / 42,
+      z: size / 2 + ((z - Math.sin(yaw) * side) * size) / 42,
+      yaw: yaw + (left ? 0.088 : -0.088),
+      depth,
+    }
+    // The walkable area has a radius of 20 m, leaving a full metre at the edges.
+    const expired = history[index]
+    history[index] = point
+    index = (index + 1) % 160
+    if (expired) refresh(expired)
+    refresh(point)
+    prints.needsUpdate = true
+  }
+  function resetTracks() {
+    index = 0
+    history.length = 0
+    pixels.fill(0)
+    for (let j = 0; j < 12; j++) stamp(3.5 - 0.677 * j, 4.4 + 0.754 * j, -0.72, j % 2 === 0)
+    for (let j = 0; j < 19; j++) {
+      const z = 7.41 - j * 0.648 + 0.034 * Math.sin(j * 4.17)
+      const x = lakesidePath(z)
+      stamp(x + 0.05 * Math.sin(j * 0.87), z, Math.atan2(x - lakesidePath(z - 0.34), 0.34), j % 2 === 0)
+    }
+    for (let j = 0; j < 5; j++) stamp(-2.58 - 0.49 * j, 3.31 + 0.768 * j, -0.57, j % 2 !== 0)
+    // First upload and full resets include all the cleared texels.
+    prints.clearUpdateRanges()
+    prints.needsUpdate = true
+  }
+  resetTracks()
+  let last = 0
+  function animate(t: number, weather: Weather) {
+    wind.value = weather.wind
+    clock.value = t
+    branches.animate(t, weather.wind)
+    powder(weather)
+    depth = weather.depth
+    accumulation.value = Math.min(1, depth * 1.96)
+    // Amortize fading tracks. Changing weather never forces a full texture upload.
+    if (depth - last > 0.00017 && history.length) {
+      last = depth
+      cursor = (cursor + 1) % history.length
+      const mark = history[cursor]
+      if (depth - mark.depth < 1.31) {
+        refresh(mark)
+        prints.needsUpdate = true
+      }
+    }
+  }
+  return { stamp, resetTracks, animate, animal: animal.value, bunny: bunny.value }
+}

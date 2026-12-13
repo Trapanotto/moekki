@@ -1,0 +1,235 @@
+import {
+  Color,
+  DirectionalLight,
+  FogExp2,
+  HemisphereLight,
+  PerspectiveCamera,
+  Renderer,
+  Scene,
+} from '../engine/index.ts'
+import { targets, clamp, Grounds, inHome, start, floor, eye, type Point } from '../grounds.ts'
+import type { Evening, Held, Mode } from '../evening.ts'
+import type { Weather } from '../weather.ts'
+import { lightRooms } from './lighting.ts'
+import { breath } from './breath.ts'
+import { rituals } from './rituals.ts'
+import { carryHands } from './carry.ts'
+import { fishingGear } from './fishing.ts'
+import { cabinRadio } from './radio.ts'
+import { reindeer } from './reindeer.ts'
+import type { Fishing } from '../fishing.ts'
+import { envelope, type Gesture } from '../gesture.ts'
+import { film } from './film.ts'
+import { understory } from './understory.ts'
+import { wildlife } from './wildlife.ts'
+import { grove } from './grove.ts'
+import { heavens } from './polar.ts'
+import { lodge } from './lodge.ts'
+import { shoreLife } from './shore.ts'
+import { light, palette, textures } from './kit.ts'
+
+export type View = {
+  x: number
+  y: number
+  z: number
+  yaw: number
+  pitch: number
+  fov: number
+  mode: Mode
+  boat: Point
+  speed: number
+  stride?: number
+  fade?: number
+}
+export async function landscape(canvas: HTMLCanvasElement) {
+  const renderer = new Renderer({
+    canvas,
+    antialias: true,
+    powerPreference: 'high-performance',
+    alpha: false,
+  })
+  renderer.toneMappingExposure = 0.93
+  renderer.shadowMap.needsUpdate = true
+  const scene = new Scene()
+  scene.fog = new FogExp2(0x365575, 0.018)
+  const camera = new PerspectiveCamera(60, 1, 0.035, 420)
+  const screen = film(renderer, camera)
+  const lens = {
+    ev: 0,
+    aperture: 0,
+    get available() {
+      return fine && renderer.device.targets.hdr
+    },
+  }
+  const moon = new DirectionalLight(0x9bbaff, 1.32)
+  moon.position.set(-12, 15, -9)
+  moon.castShadow = true
+  moon.shadow.mapSize.set(2048, 2048)
+  Object.assign(moon.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 0.1, far: 63 })
+  moon.shadow.normalBias = 0.026
+  moon.shadow.bias = -0.00018
+  moon.shadow.radius = 3
+  const ambient = new HemisphereLight(0x9dbeff, 0x4f5874, 1.12)
+  const night = new Color(0x365575),
+    whiteout = new Color(0x6685a4)
+  scene.add(ambient, moon)
+  const maps = await textures()
+  const materials = palette(maps)
+  const grounds = new Grounds()
+  camera.layers.enable(1)
+  const sky = heavens(scene, maps.sky)
+  const tracks = grove(scene, grounds, maps, materials)
+  const grass = understory(scene, materials)
+  const animals = wildlife(scene, tracks.animal, tracks.bunny)
+  const house = lodge(scene, materials, 'cabin')
+  const steamHouse = lodge(scene, materials, 'sauna')
+  const yard = shoreLife(scene, materials, grounds)
+  const lamp = light(scene, 0, 0, 0, 0, 5.8)
+  lamp.radius = 0.48
+  const carry = carryHands(camera, materials)
+  const exhale = breath(scene, camera)
+  const animate = rituals(camera, materials, yard, house, steamHouse)
+  const receiver = cabinRadio(scene, materials)
+  const herd = reindeer(scene, materials, grounds)
+  const angling = fishingGear(scene, camera, materials)
+  scene.add(camera)
+  const bounce = lightRooms(scene, house, steamHouse, yard.structures)
+  let oldDoors = '',
+    fine = true,
+    shadowsAt = 0,
+    adaptation = 0
+  function resize(high = fine) {
+    fine = high
+    const w = innerWidth,
+      h = innerHeight
+    camera.aspect = w / h
+    camera.updateProjectionMatrix()
+    renderer.setPixelRatio(Math.min(devicePixelRatio, Math.sqrt((fine ? 3350000 : 980000) / (w * h))))
+    renderer.setSize(w, h)
+    sky.quality(fine)
+    screen.resize(fine)
+  }
+  function render(
+    s: Evening,
+    t: number,
+    dt: number,
+    weather: Weather,
+    fishing: Fishing,
+    view?: View,
+    action?: Gesture,
+    photo = false,
+    held: Held = null,
+  ) {
+    const opacity = view?.fade ? String(1 - view.fade) : ''
+    if (canvas.style.opacity !== opacity) canvas.style.opacity = opacity
+    const { x, z, yaw, pitch } = start
+    const pos = view ?? {
+      x,
+      y: floor(x, z) + eye,
+      z,
+      yaw,
+      pitch,
+    }
+    camera.position.set(pos.x, pos.y, pos.z)
+    camera.rotation.set(pos.pitch, pos.yaw, 0, 'YXZ')
+    // A short, eased glance keeps the bowl and the receiving surface in
+    // the same frame. Never alter the aim used for interactions.
+    if (action && view && !photo) {
+      const { id, progress } = action
+      const move = envelope(progress, 0.29, 0.69)
+      const target =
+        id === 'ladle'
+          ? [-3.162, 1.836, -7.05]
+          : id === 'water'
+            ? [-9.37, 0.598, -10.48]
+            : id === 'chop'
+              ? targets.chop
+              : undefined
+      if (target) {
+        const dx = pos.x - target[0],
+          dz = pos.z - target[2]
+        const angle = Math.atan2(dx, dz) - pos.yaw
+        const offset = Math.atan2(Math.sin(angle), Math.cos(angle))
+        const tilt = Math.atan2(target[1] - pos.y, Math.hypot(dx, dz)) - pos.pitch
+        const follow = move * clamp((1.6 - Math.hypot(tilt, offset)) * 2, 0, 1)
+        camera.rotation.x += follow * tilt
+        camera.rotation.y += follow * offset
+      }
+    }
+    const fov = view?.fov ?? 64
+    if (camera.fov !== fov) {
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+    }
+    const indoor = inHome(pos.x, pos.z, 'cabin') || inHome(pos.x, pos.z, 'sauna')
+    const doors = String(s.door.cabin) + s.door.sauna
+    if (doors !== oldDoors) {
+      oldDoors = doors
+      shadowsAt = t + 0.57
+      renderer.shadowMap.needsUpdate = true
+    }
+    if (shadowsAt > 0 && t >= shadowsAt) {
+      renderer.shadowMap.needsUpdate = true
+      shadowsAt = 0
+    }
+    // Follow the flame along the player's left side. The real lamp hangs
+    // outside the scaled close-up rig, at about elbow height.
+    lamp.position.set(-0.255, -0.166, -0.42).applyQuaternion(camera.quaternion).add(camera.position)
+    lamp.intensity =
+      view && view.mode !== 'dip' && s.lamp
+        ? 3.85 + 0.135 * Math.sin(t * 8.7) + 0.069 * Math.sin(t * 13.2)
+        : 0
+    sky.update(
+      t,
+      view?.mode === 'pier',
+      weather,
+      view?.boat,
+      view?.mode === 'float' ? view.speed : 0,
+      s.fuel.pit,
+    )
+    animals(t, dt, camera.position)
+    const nearby = herd(t, dt, camera.position, weather.wind)
+    receiver(s.radio, t, dt)
+    tracks.animate(t, weather)
+    grass(t, weather.wind)
+    const veil = weather.cover ** 2
+    ambient.intensity = 1.12 + veil * 0.32
+    moon.intensity = 1.36 - veil * 0.845
+    if (scene.fog instanceof FogExp2) {
+      scene.fog.density = 0.0171 + veil * 0.041
+      scene.fog.color.lerpColors(night, whiteout, veil)
+    }
+    house(s, t, dt, weather.wind, action)
+    steamHouse(s, t, dt, weather.wind)
+    yard.update(s, t, weather.wind, action)
+    yard.boat(...(view?.boat ?? ([-10.25, -12.74, 0] as Point)), t, view?.mode === 'float' ? view.speed : 0)
+    bounce(t, s.fuel.pit, s.fuel.kiuas, s.fuel.hearth, fine)
+    animate(s, t, dt, view, action, photo || fishing.active)
+    carry(
+      view,
+      t,
+      dt,
+      s,
+      held,
+      !view || photo || fishing.active || view.mode === 'dip' || view.mode === 'float',
+      action,
+    )
+    exhale(view, dt, weather.wind, photo || indoor || fishing.active || !!action || !fine, s.lamp)
+    if (view) angling(fishing, t, view)
+    renderer.info.reset()
+    adaptation += (Number(indoor) - adaptation) * (1 - Math.exp(-dt * (indoor ? 2.4 : 4)))
+    renderer.toneMappingExposure = (0.908 + 0.214 * adaptation) * (photo ? 2 ** lens.ev : 1)
+    screen.render(scene, weather.cover, weather.travel, s.fuel.pit, photo ? lens.aperture : 0)
+    return nearby
+  }
+  return {
+    resize,
+    lens,
+    materials,
+    prepare: () => screen.prepare(scene),
+    render,
+    ...tracks,
+    grounds,
+    stats: () => ({ ...renderer.info.render, ...renderer.info.memory }),
+  }
+}

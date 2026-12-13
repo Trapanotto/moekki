@@ -1,0 +1,313 @@
+import {
+  AdditiveBlending,
+  BoxGeometry,
+  Geometry,
+  CanvasTexture,
+  Color,
+  CylinderGeometry,
+  Euler,
+  Group,
+  LatheGeometry,
+  Material,
+  Matrix4,
+  Mesh,
+  UnlitMaterial,
+  SurfaceMaterial,
+  MirroredRepeatWrapping,
+  Node3D,
+  PointLight,
+  Quaternion,
+  RepeatWrapping,
+  RoundedBoxGeometry,
+  SRGBColorSpace,
+  SphereGeometry,
+  Sprite,
+  SpriteMaterial,
+  Texture,
+  TextureLoader,
+  Vector2,
+  Vector3,
+  mergeGeometries,
+} from '../engine/index.ts'
+import type { Point } from '../grounds.ts'
+
+export function sequence(seed: number) {
+  return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+}
+export const tau = Math.PI * 2
+export const half = Math.PI / 2
+export const random = sequence(21913)
+export async function textures() {
+  const loader = new TextureLoader()
+  const embedded: Record<string, string> = JSON.parse(
+    document.getElementById('embedded-maps')?.textContent || '{}',
+  )
+  const [timber, tree, sky, aspen, smoke, slate, towel, branch, bark, snow] = await Promise.all(
+    ['honka', 'kuusi', 'taivas', 'haapa', 'savu', 'vuolukivi', 'frotee', 'havu', 'kaarna', 'hanki'].map(
+      async (key) => {
+        const map = await loader.loadAsync(embedded[key] ?? import.meta.env.BASE_URL + key + '.webp')
+        map.colorSpace = SRGBColorSpace
+        return map
+      },
+    ),
+  )
+  timber.wrapS = timber.wrapT = RepeatWrapping
+  timber.anisotropy = 8
+  sky.wrapS = MirroredRepeatWrapping
+  for (const tex of [aspen, smoke, slate, towel, bark, snow]) {
+    tex.wrapS = tex.wrapT = MirroredRepeatWrapping
+    tex.anisotropy = 12
+  }
+  return { timber, tree, sky, aspen, smoke, slate, towel, branch, bark, snow }
+}
+export type Maps = Awaited<ReturnType<typeof textures>>
+
+export function painted(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) {
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  draw(canvas.getContext('2d')!)
+  const tex = new CanvasTexture(canvas)
+  tex.colorSpace = SRGBColorSpace
+  return tex
+}
+export function grainMap() {
+  const noise = painted(512, 512, (ctx) => {
+    const pix = ctx.createImageData(512, 512)
+    const data = pix.data
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = data[i + 1] = data[i + 2] = 212 + random() * 43
+      data[i + 3] = 255
+    }
+    ctx.putImageData(pix, 0, 0)
+    for (let i = 0; i < 7000; i++) {
+      const r = 1 + random() ** 3 * 32
+      ctx.fillStyle = 'rgba(108,122,133,.018)'
+      const x = random() * 512,
+        y = random() * 512
+      for (const dx of [0, x > 256 ? -512 : 512])
+        for (const dy of [0, y > 256 ? -512 : 512]) {
+          ctx.beginPath()
+          ctx.ellipse(x + dx, y + dy, r, 0.52 * r, -0.24, 0, tau)
+          ctx.fill()
+        }
+    }
+  })
+  noise.wrapS = noise.wrapT = RepeatWrapping
+  noise.anisotropy = 4
+  return noise
+}
+export type Mat = Material
+export const plain = (color: string) => new SurfaceMaterial({ color, roughness: 0.88 })
+export const luminous = (r: number, g: number, b: number) => new UnlitMaterial({ color: new Color(r, g, b) })
+function surface(map: Texture, color: string, bumpScale: number, roughness = 0.71) {
+  const mat = new SurfaceMaterial({
+    map,
+    color,
+    bumpMap: map,
+    bumpScale,
+    roughnessMap: map,
+    roughness,
+  })
+  return mat
+}
+export function palette(m: Maps) {
+  const wood = (color: string) => surface(m.timber, color, 0.023, 0.785)
+  const relief = grainMap()
+  const snowtex = m.snow
+  const snow = new SurfaceMaterial({
+    color: 0xeff8ff,
+    map: snowtex,
+    bumpMap: snowtex,
+    bumpScale: 0.015,
+    roughness: 0.84,
+  })
+  return {
+    pine: surface(m.aspen, '#c8a17e', 0.013),
+    aspen: surface(m.aspen, '#ffeecd', 0.009),
+    ash: surface(m.aspen, '#d8b893', 0.008),
+    carbon: surface(m.smoke, '#656264', 0.007),
+    smoked: surface(m.smoke, '#efeeea', 0.008),
+    smokedLight: surface(m.smoke, '#ffead4', 0.006),
+    slate: surface(m.slate, '#dddada', 0.014, 0.52),
+    bark: surface(m.bark, '#efdfcf', 0.046),
+    linen: surface(m.towel, '#fffdf9', 0.013),
+    moss: surface(m.towel, '#6a786a', 0.012),
+    linenDark: surface(m.towel, '#46474b', 0.01),
+    graphite: new SurfaceMaterial({
+      color: '#353538',
+      bumpMap: relief,
+      bumpScale: 0.0007,
+      metalness: 0.54,
+      roughness: 0.37,
+    }),
+    nickel: new SurfaceMaterial({ color: '#c8beb0', metalness: 0.84, roughness: 0.32 }),
+    enamel: new SurfaceMaterial({ color: '#eae2d5', metalness: 0.05, roughness: 0.19 }),
+    dark: wood('#896252'),
+    red: wood('#a56e60'),
+    light: wood('#fff4dd'),
+    end: wood('#cba873'),
+    rail: wood('#785748'),
+    snow,
+    iron: new SurfaceMaterial({ color: '#282830', roughness: 0.45, metalness: 0.47 }),
+    brass: new SurfaceMaterial({ color: '#e0ae69', roughness: 0.32, metalness: 0.78 }),
+    black: plain('#100c0b'),
+    fieldstone: surface(m.slate, '#d9d5d0', 0.033),
+    rock: surface(m.slate, '#868892', 0.027),
+    white: plain('#fff3d9'),
+    fabric: surface(m.towel, '#872c22', 0.015),
+    blue: plain('#384c62'),
+    glow: luminous(7, 2.1, 0.32),
+    filament: luminous(13, 6.2, 1.9),
+  }
+}
+export type Palette = ReturnType<typeof palette>
+
+// Static geometry is grouped by surface. A cabin or a stand of trees has one draw per material.
+const cuts = sequence(86731)
+export class Batch {
+  turn(m: Mat, x: number, y: number, z: number, profile: [number, number][], segments = 40) {
+    const points = profile.map(([r, h]) => new Vector2(r, h))
+    this.add(new LatheGeometry(points, segments), m, x, y, z)
+  }
+  pieces = new Map<Mat, Geometry[]>()
+  add(g: Geometry, m: Mat, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
+    g.applyMatrix4(new Matrix4().makeRotationFromEuler(new Euler(rx, ry, rz, 'YXZ')))
+    g.translate(x, y, z)
+    if (!this.pieces.has(m)) this.pieces.set(m, [])
+    this.pieces.get(m)!.push(g)
+  }
+  box(m: Mat, x: number, y: number, z: number, w: number, h: number, d: number, rx = 0, ry = 0, rz = 0) {
+    const g = new BoxGeometry(w, h, d)
+    const uv = g.attributes.uv
+    const a = random(),
+      b = random()
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i),
+        v = uv.getY(i)
+      const horiz = i < 8 ? d : w,
+        vert = i >= 8 && i < 16 ? d : h
+      if (vert > horiz * 1.2) uv.setXY(i, a + (v * vert) / 3, b + (u * horiz) / 2)
+      else uv.setXY(i, a + (u * horiz) / 3, b + (v * vert) / 2)
+    }
+    this.add(g, m, x, y, z, rx, ry, rz)
+  }
+  // Rounded boards in metres. Grain follows the long axis, with a new cut for each piece.
+  board(
+    m: Mat,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    r = 0.005,
+    ry = 0,
+    rx = 0,
+    rz = 0,
+  ) {
+    const g = new RoundedBoxGeometry(w, h, d, 1, Math.min(w / 3, h / 3, d / 3, r))
+    const uv = g.attributes.uv,
+      pos = g.attributes.position
+    const u = cuts() * 3,
+      v = cuts() * 3
+    const scale =
+      m instanceof SurfaceMaterial &&
+      m.map &&
+      m.map.image instanceof HTMLImageElement &&
+      m.map.image.width > m.map.image.height
+        ? 2.4
+        : 1.55
+    for (let i = 0; i < uv.count; i++) {
+      const a = pos.getX(i),
+        b = pos.getY(i),
+        c = pos.getZ(i)
+      const major = w >= d && w >= h ? a : h >= d ? b : c
+      const minor = w >= d && w >= h ? b + c : h >= d ? a + c : a + b
+      uv.setXY(i, u + major / scale, v + minor / 0.87)
+    }
+    this.add(g, m, x, y, z, rx, ry, rz)
+  }
+  pole(m: Mat, x: number, y: number, z: number, r: number, h: number, rx = 0, rz = 0, top = r, n = 12) {
+    this.add(new CylinderGeometry(top, r, h, n), m, x, y, z, rx, 0, rz)
+  }
+  oval(m: Mat, x: number, y: number, z: number, w: number, h: number, d: number, n = 10) {
+    this.add(new SphereGeometry(1, n, Math.ceil(n * 0.7)).scale(w, h, d), m, x, y, z)
+  }
+  stick(m: Mat, a: Point, b: Point, r: number, r2 = r, n = 8) {
+    const start = new Vector3(...a),
+      end = new Vector3(...b)
+    const dir = end.clone().sub(start)
+    const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir.clone().normalize())
+    const g = new CylinderGeometry(r2, r, dir.length(), n).applyQuaternion(q)
+    const mid = start.lerp(end, 0.5)
+    this.add(g, m, mid.x, mid.y, mid.z)
+  }
+  finish(parent: Node3D, shadow = true) {
+    const group = new Group()
+    for (const [m, geo] of this.pieces) {
+      const geometries = geo.map((g) =>
+        g.index ? g : g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i)),
+      )
+      const combined = mergeGeometries(geometries)
+      const mesh = new Mesh(combined, m)
+      mesh.castShadow = shadow && !(m instanceof UnlitMaterial) && !m.transparent
+      mesh.receiveShadow = true
+      group.add(mesh)
+    }
+    parent.add(group)
+    this.pieces.clear()
+    return group
+  }
+}
+let halo: Texture
+export function glow(
+  parent: Node3D,
+  x: number,
+  y: number,
+  z: number,
+  diameter: number,
+  opacity = 0.36,
+  color = 0xff903b,
+) {
+  halo ??= painted(128, 128, (ctx) => {
+    const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
+    for (const [r, a] of [
+      [0, 1],
+      [0.12, 0.76],
+      [0.33, 0.31],
+      [0.61, 0.095],
+      [1, 0],
+    ])
+      g.addColorStop(r, 'rgba(255,255,255,' + a + ')')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, 128, 128)
+  })
+  const mat = new SpriteMaterial({
+    map: halo,
+    color,
+    opacity,
+    transparent: true,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  })
+  const sprite = new Sprite(mat)
+  sprite.scale.setScalar(diameter)
+  sprite.position.set(x, y, z)
+  parent.add(sprite)
+  return sprite
+}
+export function light(
+  parent: Node3D,
+  x: number,
+  y: number,
+  z: number,
+  power: number,
+  range: number,
+  color = 0xff9a45,
+) {
+  const bulb = new PointLight(color, power, range, 1.8)
+  bulb.position.set(x, y, z)
+  parent.add(bulb)
+  return bulb
+}

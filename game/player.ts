@@ -1,0 +1,420 @@
+import { durations, smooth, type Gesture } from './gesture.ts'
+import { Fishing, type FishingEvent } from './fishing.ts'
+import {
+  act,
+  prompt,
+  remember,
+  type Anchor,
+  type Evening,
+  type Held,
+  type Slot,
+  type Target,
+} from './evening.ts'
+import {
+  clamp,
+  eye,
+  floor,
+  homes,
+  deckHeight,
+  seats,
+  shore,
+  start,
+  support,
+  targets,
+  type Grounds,
+  type Point,
+} from './grounds.ts'
+import type { View } from './world/scene.ts'
+
+const walkSpeed = 2.42,
+  runSpeed = 4.52
+const seatAngles = { bench: [1.47, -0.24], pier: [0, 0.215], log: [-1.55, -0.15], chair: [0.01, -0.19] }
+export type Step = (x: number, z: number, yaw: number, left: boolean, wood: boolean, effort: number) => void
+export type Action = (id: Target) => void
+const mooring = (): Point => [targets.boat![0], targets.boat![2], 0]
+const approach = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-dt * k))
+
+export class Player {
+  view: View = {
+    ...start,
+    y: floor(start.x, start.z) + eye,
+    speed: 0,
+    mode: 'walk',
+    fov: 64,
+    boat: mooring(),
+  }
+  pace = 1
+  keys = new Set<string>()
+  world: Grounds
+  s: Evening
+  step: Step
+  effect: Action
+  timer = 0
+  private action?: Target
+  gesture(alpha = 1): Gesture | undefined {
+    if (!this.action || this.timer <= 0) return
+    return {
+      id: this.action,
+      progress: clamp(1 - (this.timer + (1 - alpha) / 60) / durations[this.action], 0, 1),
+    }
+  }
+  get held(): Held {
+    return this.s.lamp ? null : this.s.held
+  }
+  get equipped(): Slot | null {
+    return this.s.lamp ? 'lamp' : this.held
+  }
+  unavailable(item: Slot) {
+    if (this.photo) return 'Verlasse zuerst den Fotomodus.'
+    if (this.fishing.active) return 'Die Hände sind an der Angel.'
+    if (this.view.mode === 'dip') return 'Steige zuerst aus dem See.'
+    if (this.view.mode === 'float') return 'Lege zuerst am Steg an.'
+    if (this.timer > 0) return 'Beende zuerst die Bewegung.'
+    if (item === 'wood' && !this.s.wood) return 'Spalte Holz am Hackklotz vor der Hütte.'
+    if (item === 'water' && !this.s.water) return 'Fülle den Eimer am Steg.'
+    if (item === 'coffee' && !this.s.coffee) return 'Schenke dir am Lagerfeuer Kaffee ein.'
+  }
+  equip(item: Slot) {
+    const reason = this.unavailable(item)
+    if (reason) return reason
+    if (item === 'lamp') return this.interact('lamp')
+    const next = this.equipped === item ? null : item
+    if (this.s.lamp) this.interact('lamp')
+    this.s.held = next
+  }
+  photo = false
+  private transfer?: { from: View; time: number; far?: boolean }
+  private oldBoat: Point = mooring()
+  private rise = 0
+  private turn = 0
+  private tilt = 0
+  private vx = 0
+  private vz = 0
+  private phase = 0.5
+  private lastPhase = 0.5
+  private strideWeight = 0
+  private lift = 0
+  private swaySide = 0
+  private left = false
+  private previous = { x: this.view.x, y: this.view.y, z: this.view.z, lift: 0, side: 0 }
+  saved = { x: start.x, z: start.z, yaw: start.yaw, pitch: start.pitch }
+  rowing = 0
+  fishing: Fishing
+  private aim = 0
+  private lower = 0
+  constructor(
+    s: Evening,
+    world: Grounds,
+    step: Step,
+    effect: Action,
+    angling: (key: FishingEvent) => void = () => {},
+  ) {
+    this.fishing = new Fishing((key) => {
+      if (key === 'release') remember(this.s, 'fish')
+      angling(key)
+    })
+    this.world = world
+    this.s = s
+    this.step = step
+    this.effect = effect
+  }
+  anchor(): Anchor {
+    const { x, z, yaw, pitch } = this.view.mode === 'walk' ? this.view : this.saved
+    return { x, z, yaw, pitch }
+  }
+  stop() {
+    this.keys.clear()
+    this.rise = this.turn = this.tilt = 0
+    this.vx = this.vz = this.strideWeight = this.lift = this.swaySide = 0
+    if (this.view.mode === 'walk') this.view.speed = 0
+    this.rememberPose()
+  }
+  private rememberPose() {
+    const { x, y, z } = this.view
+    this.lastPhase = this.phase + Number(this.left)
+    this.oldBoat = this.view.boat
+    this.previous = { x, y, z, lift: this.lift, side: this.swaySide }
+  }
+  // Smooth the fixed 60 Hz walk between frames. The mouse stays immediate and
+  // cosmetic head motion never affects movement, saves or interaction range.
+  renderView(alpha: number): View {
+    const v = this.view
+    const prev = this.previous
+    const blend = (a: number, b: number) => a + (b - a) * alpha
+    const side = this.photo ? 0 : blend(prev.side, this.swaySide)
+    const cycle = this.phase + Number(this.left)
+    const view: View = {
+      ...v,
+      stride: Math.PI * blend(this.lastPhase, cycle + (cycle < this.lastPhase ? 2 : 0)),
+      yaw: v.yaw + (1 - alpha) * this.turn,
+      pitch: v.pitch + (1 - alpha) * this.tilt,
+      x: blend(prev.x, v.x) + side * Math.cos(v.yaw),
+      y: blend(prev.y, v.y) + (this.photo ? 0 : blend(prev.lift, this.lift)),
+      z: blend(prev.z, v.z) - side * Math.sin(v.yaw),
+    }
+    if (v.mode === 'float') {
+      const [x, z, yaw] = this.oldBoat
+      view.boat = [blend(x, v.boat[0]), blend(z, v.boat[1]), blend(yaw, v.boat[2])]
+      view.x = view.boat[0] + 0.863 * Math.sin(view.boat[2])
+      view.z = view.boat[1] + 0.863 * Math.cos(view.boat[2])
+      view.yaw += view.boat[2] - v.boat[2]
+    }
+    if (v.mode === 'pier' && this.aim > 0) {
+      const line = smooth(0, 1, this.aim)
+      const delta = Math.atan2(Math.sin(view.yaw), Math.cos(view.yaw))
+      view.yaw -= delta * line
+      view.pitch += (-0.24 - 0.48 * smooth(0, 1, this.lower) - view.pitch) * line
+    }
+    const tr = this.transfer
+    if (tr) {
+      const t = smooth(0, 0.57, tr.time + (alpha - 1) / 60)
+      // Returning from open water is a cut at black. Interpolating tens
+      // of metres in half a second would race the camera across the lake.
+      if (tr.far) {
+        const fade = smooth(0, 0.38, t) * (1 - smooth(0.62, 1, t))
+        return { ...(t < 0.5 ? tr.from : view), fade }
+      }
+      const diff = tr.from.yaw - view.yaw
+      view.yaw += Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - t)
+      for (const key of ['x', 'y', 'z', 'pitch'] as const) view[key] += (tr.from[key] - view[key]) * (1 - t)
+    }
+    return view
+  }
+  private watching = 0
+  // Watch a moving animal for a moment. Crossing its path or standing on
+  // the far side of a cabin does not create a journal entry.
+  observe(animals: readonly { x: number; z: number }[], dt: number) {
+    const v = this.renderView(1)
+    if (this.s.memories.includes('reindeer') || v.mode !== 'walk') return false
+    const found = animals.some((a) => {
+      const dx = a.x - v.x,
+        dz = a.z - v.z,
+        dy = floor(a.x, a.z) + 0.91 - v.y
+      const d = Math.hypot(dx, dy, dz)
+      const aim = -(Math.sin(v.yaw) * dx + Math.cos(v.yaw) * dz) * Math.cos(v.pitch) + dy * Math.sin(v.pitch)
+      return (
+        d < 7.8 &&
+        aim > d * Math.cos((v.fov * Math.PI) / 550) &&
+        this.world.visible(v.x, v.z, a.x, a.z, this.s, 'reindeer')
+      )
+    })
+    this.watching = found ? this.watching + dt : 0
+    if (this.watching < 1.25) return false
+    remember(this.s, 'reindeer')
+    return true
+  }
+  fish() {
+    if (this.photo || this.timer > 0 || this.view.mode !== 'pier') return
+    this.fishing.press()
+  }
+  look(dx: number, dy: number) {
+    if (this.fishing.active) return
+    if (this.transfer) {
+      this.transfer.from.yaw -= dx
+      this.transfer.from.pitch = clamp(this.transfer.from.pitch - dy, -1.48, 1.48)
+    }
+    this.view.yaw -= dx
+    this.view.pitch = clamp(this.view.pitch - dy, -1.48, 1.48)
+  }
+  focus() {
+    const { x, y, z, yaw, pitch } = this.view
+    return this.world.focus(this.s, x, y, z, yaw, pitch)
+  }
+  label() {
+    if (this.action && this.timer > 0) return ''
+    const mode = this.view.mode
+    if (mode === 'float') return 'Zurück zum Steg'
+    if (mode === 'dip') return 'Aus dem See steigen'
+    if (mode !== 'walk') return 'Aufstehen'
+    const id = this.focus()
+    return id ? prompt(this.s, id) : ''
+  }
+  leave() {
+    const v = this.view
+    const from = this.renderView(1)
+    const far = v.mode === 'float' && Math.hypot(from.x - this.saved.x, from.z - this.saved.z) > 4
+    this.fishing.reset()
+    this.aim = this.lower = 0
+    this.transfer = { from, time: 0, far }
+    Object.assign(v, this.saved)
+    v.y = floor(v.x, v.z) + eye
+    v.mode = 'walk'
+    v.boat = mooring()
+    this.rowing = 0
+    this.stop()
+  }
+  interact(shortcut?: 'sip' | 'lamp') {
+    const v = this.view
+    if (this.photo || this.timer > 0) return
+    if (!shortcut && v.mode !== 'walk') {
+      if (v.mode === 'dip') this.effect('ladder')
+      this.action = undefined
+      this.leave()
+      this.timer = this.transfer?.far ? 0.6 : 0.22
+      return
+    }
+    if (shortcut && this.fishing.active) return 'Die Hände sind an der Angel.'
+    if (shortcut === 'lamp' && v.mode === 'float') return 'Lege zuerst am Steg an.'
+    if (shortcut && v.mode === 'dip') return 'Steige zuerst aus dem See.'
+    const id = shortcut ?? this.focus()
+    if (!id) return
+    if (id === 'cabin' || id === 'sauna') {
+      const h = homes[id]
+      if (
+        !this.s.door[id] &&
+        Math.abs(v.x - h.x + 0.636) < 0.27 &&
+        Math.abs(v.z - h.z - h.d / 2 - 0.69) < 0.78
+      )
+        return 'Lass etwas Platz für die Tür.'
+      if (this.s.door[id] && Math.abs(v.z - h.z - h.d / 2) < 0.34 && Math.abs(v.x - h.x) < 0.87)
+        return 'Tritt einen Schritt aus dem Türrahmen.'
+    }
+    const out = act(this.s, id)
+    this.action = out.effect
+    this.timer = out.effect ? durations[out.effect] : 0.22
+    if (out.effect) this.effect(out.effect)
+    if (out.mode) {
+      this.transfer = { from: this.renderView(1), time: 0 }
+      this.saved = this.anchor()
+      this.stop()
+      v.mode = out.mode
+      v.speed = 0
+      if (v.mode === 'float') {
+        v.yaw = 0
+        v.pitch = -0.177
+        return 'W S rudern · A D steuern · E zurück'
+      }
+      if (v.mode === 'dip') {
+        v.yaw = -0.26
+        v.pitch = 0.12
+        return 'Ein klarer, kalter Augenblick'
+      }
+      if (v.mode !== 'walk') [v.yaw, v.pitch] = seatAngles[v.mode]
+    }
+    return out.message
+  }
+  update(dt: number, sway: boolean) {
+    this.rememberPose()
+    if (this.transfer) {
+      this.transfer.time += dt
+      if (this.transfer.time > 0.6) this.transfer = undefined
+    }
+    this.timer = Math.max(0, this.timer - dt)
+    if (this.timer === 0) this.action = undefined
+    const v = this.view,
+      k = (code: string) => Number(this.keys.has(code))
+    this.turn = (k('ArrowRight') - k('ArrowLeft')) * dt * 1.55
+    this.tilt = (k('ArrowDown') - k('ArrowUp')) * dt * 1.24
+    // Give the player time to compose a photograph before releasing the fish.
+    if (!this.photo) this.fishing.update(dt)
+    this.aim = clamp(this.aim + (this.fishing.active ? dt / 0.65 : -dt / 0.67), 0, 1)
+    this.lower = clamp(this.lower + (this.fishing.phase === 'release' ? dt / 0.75 : -dt / 0.71), 0, 1)
+    if (this.fishing.active) this.turn = this.tilt = 0
+    this.look(this.turn, this.tilt)
+    const h = k('KeyD') - k('KeyA'),
+      f = k('KeyW') - k('KeyS')
+    if (v.mode === 'float') {
+      let [x, z, yaw] = v.boat
+      yaw -= h * dt * 1.23
+      v.yaw -= h * dt * 1.23
+      this.rowing = approach(this.rowing, f * 2.76, 2.7, dt)
+      const nx = x - Math.sin(yaw) * dt * this.rowing,
+        nz = z - Math.cos(yaw) * dt * this.rowing
+      if (
+        Math.abs(nx) < 45 &&
+        nz > -45 &&
+        nz < shore(nx) - 1.91 &&
+        (nx < -10.21 || nx > -6.18 || nz < -15.84)
+      ) {
+        x = nx
+        z = nz
+      } else this.rowing = 0
+      v.boat = [x, z, yaw]
+      v.speed = Math.abs(this.rowing) / 2.76
+      v.x = x
+      v.z = z
+      v.y = 1.12 + (sway ? 0.028 * Math.sin(this.s.seconds * 1.91) : 0)
+      return
+    }
+    if (v.mode !== 'walk') {
+      const [x, y, z] = v.mode === 'dip' ? [-6.21, 0.37, -12.68] : seats[v.mode]
+      v.x = approach(v.x, x, 9, dt)
+      v.z = approach(v.z, z, 9, dt)
+      v.y = approach(v.y, y + (v.mode === 'dip' && sway ? 0.036 * Math.sin(this.s.seconds * 2) : 0), 9, dt)
+      return
+    }
+    const len = Math.hypot(f, h)
+    const fast = k('ShiftLeft') || k('ShiftRight')
+    const drive = (fast ? runSpeed : walkSpeed * this.pace) / (len || 1)
+    const forward = f * drive * (f < 0 ? 0.76 : 1),
+      side = h * drive * 0.87
+    const c = Math.cos(v.yaw),
+      s = Math.sin(v.yaw)
+    const targetX = side * c - forward * s,
+      targetZ = -forward * c - side * s
+    // Reach walking pace in a fraction of a second. Brake more quickly so
+    // letting go of W near a door or the pier doesn't feel like sliding on ice.
+    const response = !len ? 31 : this.vx * targetX + this.vz * targetZ < 0 ? 25 : 16
+    this.vx = approach(this.vx, targetX, response, dt)
+    this.vz = approach(this.vz, targetZ, response, dt)
+    if (!len && Math.hypot(this.vx, this.vz) < 0.025) this.vx = this.vz = 0
+
+    const { x, z } = v
+    // Brake the component pointing into the obstacle over the last few
+    // centimetres. Leave the tangential component free for sliding.
+    const horizon = 0.078
+    if (Math.abs(this.vx) > 0.18 && this.world.blocked(x + this.vx * horizon, z, this.s)) this.vx *= 0.72
+    if (Math.abs(this.vz) > 0.18 && this.world.blocked(x, z + this.vz * horizon, this.s)) this.vz *= 0.72
+    const nx = x + this.vx * dt,
+      nz = z + this.vz * dt
+    const hitX = this.world.blocked(nx, z, this.s)
+    const hitZ = this.world.blocked(hitX ? x : nx, nz, this.s)
+    // Don't drift along a wall when pressing almost squarely into it.
+    // Tangential movement and explicit strafing still slide along the wall.
+    const pressingDoor =
+      hitZ &&
+      Object.entries(homes).some(
+        ([id, house]) =>
+          !this.s.door[id as keyof typeof homes] &&
+          Math.abs(x - house.x) < 0.81 &&
+          Math.abs(z - house.z - house.d / 2) < 0.43,
+      )
+    const stopAtWall = !h && pressingDoor && Math.abs(targetX) < Math.abs(targetZ) * 0.2
+    if (hitX || stopAtWall) this.vx = 0
+    else v.x = nx
+    if (hitZ || stopAtWall) this.vz = 0
+    else v.z = nz
+    const dist = Math.hypot(v.x - x, v.z - z)
+    v.speed = dt > 0 ? dist / dt : 0
+    const walk = clamp(v.speed / walkSpeed, 0, 1)
+    const run = clamp((v.speed - walkSpeed) / (runSpeed - walkSpeed), 0, 1)
+    // One phase per footfall. Distance, not the key state, drives heel strikes.
+    const stepLength = 0.77 + 0.34 * walk + 0.45 * run
+    this.phase += dist / stepLength
+    if (this.phase >= 1) {
+      this.phase -= 1
+      this.left = !this.left
+      this.step(v.x, v.z, v.yaw, this.left, deckHeight(v.x, v.z) !== undefined, 0.8 * walk + 0.2 * run)
+    }
+    const angle = this.phase * Math.PI
+    this.strideWeight = approach(this.strideWeight, sway && !this.photo ? walk : 0, 12, dt)
+    this.lift = -Math.cos(angle * 2) * (0.013 + 0.007 * run) * this.strideWeight
+    this.swaySide = (this.left ? -1 : 1) * Math.sin(angle + 0.28) * 0.006 * this.strideWeight
+    // A wider support area keeps frozen ripples out of the camera. A damped
+    // spring then follows real changes in height without a kick at the first tread.
+    const h0 = floor(v.x, v.z)
+    if (v.speed === 0 && this.rise === 0 && v.y === h0 + eye) return
+    const area =
+      (support(v.x - 0.48, v.z) +
+        support(v.x + 0.48, v.z) +
+        support(v.x, v.z - 0.48) +
+        support(v.x, v.z + 0.48)) *
+      0.25
+    const target = eye + support(v.x, v.z) * 0.32 + area * 0.68
+    const delta = v.y - target,
+      decay = Math.exp(-10 * dt),
+      j = this.rise + 10 * delta
+    this.rise = (this.rise - 10 * j * dt) * decay
+    v.y = target + (delta + j * dt) * decay
+  }
+}

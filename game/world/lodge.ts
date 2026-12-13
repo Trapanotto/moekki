@@ -1,0 +1,474 @@
+import {
+  AdditiveBlending,
+  CircleGeometry,
+  Color,
+  FrontSide,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  UnlitMaterial,
+  SurfaceMaterial,
+  PlaneGeometry,
+  RoundedBoxGeometry,
+  Scene,
+  SphereGeometry,
+  TorusGeometry,
+} from '../engine/index.ts'
+import { Batch, glow, half, light, painted, random, sequence, tau, type Palette } from './kit.ts'
+import { corners, course, joinery, timber } from './joinery.ts'
+import { envelope, type Gesture } from '../gesture.ts'
+import { homes } from '../grounds.ts'
+import type { Door, Evening } from '../evening.ts'
+import { drift, entry } from './porch.ts'
+import { glassSurface } from './glass.ts'
+import { downlight } from './lighting.ts'
+import { saunaFurniture, stove } from './steamroom.ts'
+import { curtain } from './textiles.ts'
+import { interior } from './cottage.ts'
+import { flames, lantern, vapor } from './hearth.ts'
+
+function glazing() {
+  const tex = painted(256, 256, (c) => {
+    const g = c.createLinearGradient(0, 0, 0, 256)
+    g.addColorStop(0, '#cd5a1b')
+    g.addColorStop(0.51, '#ffac4f')
+    g.addColorStop(0.82, '#ffdb8c')
+    g.addColorStop(1, '#df6c15')
+    c.fillStyle = g
+    c.fillRect(0, 0, 256, 256)
+    for (let i = 0; i < 10000; i++) {
+      const x = random() * 256,
+        y = random() * 256
+      c.fillStyle = 'rgba(255,235,199,' + (Math.abs(x - 128) / 128) ** 8 * 0.6 + ')'
+      c.fillRect(x, y, random() * 6, random() * 3)
+    }
+    // Thin linen at the edges, transmitted lamp light and frost dendrites.
+    for (let i = 0; i < 256; i++) {
+      const fold = ((0.48 + 0.44 * Math.cos(i * 0.29) + 0.08 * Math.sin(i * 0.79)) * Math.abs(i - 127)) / 128
+      c.fillStyle = 'rgba(61,22,10,' + fold ** 2 * 0.625 + ')'
+      c.fillRect(i, 0, 1, 256)
+    }
+    const g2 = c.createRadialGradient(152, 153, 4, 152, 153, 144)
+    g2.addColorStop(0, '#ffdf86df')
+    g2.addColorStop(0.52, '#ffce6364')
+    g2.addColorStop(1, '#602c2955')
+    c.fillStyle = g2
+    c.fillRect(0, 0, 256, 256)
+    for (let j = 0; j < 470; j++) {
+      const x = random() * 256,
+        y = random() > 0.12 ? 256 : 0
+      const k = (y === 0 ? 1 : -1) * (3 + random() ** 3 * 28)
+      c.strokeStyle = 'rgba(255,233,205,' + random() * 0.48 + ')'
+      c.lineWidth = 0.7
+      c.beginPath()
+      for (let i = 0; i < 12; i++) {
+        const a = x + i * 0.36,
+          b = y + (k * i) / 12
+        c.moveTo(a, b)
+        c.lineTo(a + (i % 2 ? 1 : -1) * random() * 5, b + k / 9)
+      }
+      c.stroke()
+    }
+  })
+  return new UnlitMaterial({
+    map: tex,
+    transparent: true,
+    opacity: 0.72,
+    color: new Color(2.92, 1.94, 1.21),
+    side: FrontSide,
+    depthWrite: false,
+  })
+}
+export function lodge(scene: Scene, p: Palette, id: Door) {
+  const sauna = id === 'sauna'
+  const { x, z, h, w, d, floor } = homes[id]
+  const base = new Group()
+  base.position.set(x, floor, z)
+  scene.add(base)
+  const b = new Batch(),
+    a = w / 2,
+    f = d / 2
+  const cladding = sauna ? p.dark : p.red
+  const siding = timber(cladding, true)
+  const panels = sauna ? [timber(p.smoked), timber(p.smokedLight)] : [timber(p.pine), timber(p.ash)]
+  const rnd = sequence(sauna ? 814 : 742)
+  const strips = sauna ? 20 : 18
+  const pane = glazing()
+  const condensation = glassSurface(pane)
+  const slope = 0.57,
+    peak = h + slope * a
+  // Each facade is built with actual openings for its glass and entrance.
+  for (let side = 0; side < 4; side++) {
+    const row = new Batch(),
+      front = side === 0,
+      span = side % 2 ? f : a
+    const windows = front
+      ? sauna
+        ? [1.35]
+        : [-1.87, 1.87]
+      : side === 2
+        ? [0]
+        : sauna
+          ? side === 1
+            ? []
+            : [0.24]
+          : [-0.15]
+    const ww = sauna ? (front ? 0.88 : side === 2 ? 1.72 : 1.15) : front ? 1.44 : 1.72
+    const sill = sauna ? 0.96 : 0.84,
+      head = sauna ? 2.064 : 2.17
+    for (let j = 0; j < strips; j++) {
+      const height = h / strips,
+        y = (j + 0.5) * height
+      const holes = windows.filter(() => y > sill && y < head).map((v) => [v - ww / 2, v + ww / 2])
+      if (front && y < 2.17) holes.push([-0.62, 0.62])
+      holes.sort((u, v) => u[0] - v[0])
+      let at = -span - 0.08
+      for (const [l, r] of [...holes, [span + 0.08, span + 0.08]]) {
+        if (l > at) {
+          course(row, siding, (l + at) / 2, y, l - at, height, rnd)
+          row.box(p.black, (l + at) / 2, y, -0.076, l - at, height + 0.0003, 0.019)
+          const panel = panels[j % (sauna ? 4 : 5) ? 0 : 1]
+          row.board(panel, (l + at) / 2, y, -0.103, l - at, height + 0.0003, 0.035, 0.0045)
+        }
+        at = r
+      }
+    }
+    for (const k of windows) {
+      const mid = (sill + head) / 2,
+        H = head - sill
+      row.add(new PlaneGeometry(ww, H), pane, k, mid, 0.045)
+      if (!sauna) row.box(p.iron, k, mid, 0.02, ww, 0.037, 0.095)
+      const frame = sauna ? p.graphite : p.smoked
+      row.add(new PlaneGeometry(ww, H), condensation.glass, k, mid, 0.042)
+      for (const sign of [-1, 1]) {
+        row.board(frame, k + sign * (ww * 0.5 + 0.031), mid, -0.02, 0.088, H + 0.27, 0.277, 0.006)
+        row.board(frame, k, mid + sign * (H * 0.5 + 0.031), -0.028, ww + 0.24, 0.143, 0.301, 0.006)
+        row.board(p.carbon, k + sign * ww * 0.5, mid, 0.132, 0.045, H, 0.061)
+        row.board(p.carbon, k, mid + sign * H * 0.5, 0.132, ww, 0.051, 0.061)
+        const casing = sauna ? p.ash : panels[1]
+        const jamb = k + sign * (ww * 0.5 + 0.076)
+        row.board(casing, jamb, mid, 0.119, 0.111, H + 0.082, 0.057, 0.008)
+        row.board(casing, jamb + sign * 0.048, mid, 0.148, 0.016, H + 0.084, 0.015, 0.004)
+        for (const y of [sill + 0.071, head - 0.069]) {
+          row.pole(p.carbon, jamb, y, 0.149, 0.006, 0.006, half, 0, 0.005, 7)
+        }
+        if (!sauna || front) row.board(p.smoked, k + (sign * ww) / 6, mid, 0.056, 0.028, H, 0.074)
+      }
+      row.board(sauna ? p.ash : panels[1], k, head + 0.069, 0.127, ww + 0.334, 0.114, 0.057, 0.008)
+      row.board(frame, k, head + 0.131, 0.167, ww + 0.399, 0.039, 0.152, 0.004, 0, 0.12)
+      row.board(frame, k, sill - 0.125, 0.108, ww + 0.23, 0.084, 0.042)
+      if (!sauna || front) row.board(p.smoked, k, mid, 0.053, ww, 0.034, 0.082)
+      row.board(sauna ? p.ash : p.smoked, k, sill - 0.063, -0.066, ww + 0.321, 0.069, 0.52, 0.009)
+      drift(row, p, k, sill - 0.032, 0.217, ww + 0.23, 0.117, 0.074, 0, 0, k + side)
+      if (!sauna) {
+        for (const sign of [-1, 1]) {
+          curtain(row, p, k + sign * (ww * 0.5 + 0.043), mid - 0.102, H + 0.43, -0.277, sign)
+        }
+        row.pole(p.brass, k, head + 0.12, -0.2, 0.018, ww + 0.22, 0, half)
+      }
+      // Keep the radiance parallel to the pane. A camera-facing sprite slices
+      // through the cladding as the player walks along a wall.
+      const halo = glow(base, 0, 0, 0, ww * 2.61, 0.285)
+      const lightFilm = new UnlitMaterial({
+        color: halo.material.color,
+        map: halo.material.map,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.24,
+        blending: AdditiveBlending,
+      })
+      base.remove(halo)
+
+      lightFilm.customize = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '/*pigment*/',
+          'diffuseColor.a*=smoothstep(.75,4.8,length(vViewPosition));',
+        )
+      }
+      row.add(new PlaneGeometry(ww * 2.61, H * 2.37), lightFilm, k, mid, 0.183)
+    }
+    const wall = row.finish(base)
+    wall.rotation.y = side * half
+    wall.position.set(
+      Math.sin(side * half) * (side % 2 ? a : f),
+      0,
+      Math.cos(side * half) * (side % 2 ? a : f),
+    )
+  }
+  corners(b, p, a, f, h, strips)
+  joinery(b, p, a, f, h, sauna)
+  for (const s of [-1, 1]) {
+    for (const v of [-1, 1]) {
+      b.box(p.light, s * a, h / 2, v * f, 0.141, h + 0.05, 0.141)
+      if (v === 1) {
+        b.box(p.rail, s * (a - 0.18), h / 2, f + 1.1, 0.184, h, 0.184)
+        b.box(p.light, s * (a - 0.18), 0.11, f + 1.1, 0.22, 0.225, 0.22)
+      }
+    }
+    for (let i = 0; i < Math.floor((a * slope) / 0.14); i++) {
+      const span = a - ((i + 0.37) * 0.14) / slope
+      b.box(cladding, 0, h + 0.07 + 0.14 * i, s * f, span * 2, 0.137, 0.19)
+    }
+    b.box(p.rail, 0, h - 0.015, s * f, w + 0.51, 0.2, 0.22)
+  }
+  b.box(p.dark, 0, -0.34, 0.47, w, 0.49, d + 1.04)
+  b.box(p.rail, 0, -0.114, 0.6, w + 0.11, 0.19, d + 1.27)
+  const count = Math.ceil((d + 1.24) / 0.2)
+  for (let i = 0; i < count; i++) {
+    const size = (d + 1.24) / count
+    const zz = -f + (i + 0.5) * size
+    if (!sauna || zz > f - 0.05)
+      b.board(
+        zz > f ? p.smoked : i % 3 ? p.smokedLight : p.smoked,
+        0,
+        -0.036,
+        zz,
+        w + 0.05,
+        0.071,
+        size - 0.004,
+        0.004,
+      )
+  }
+  for (let i = 0; i < Math.floor(d / 0.113) + 1; i++) {
+    b.board(sauna ? p.carbon : p.smoked, 0, h - 0.096, -f + 0.051 + i * 0.113, w, 0.043, 0.111, 0.004)
+  }
+  for (const s of [-1, 1]) {
+    b.board(p.carbon, s * (a - 0.136), h - 0.128, 0, 0.059, 0.086, d - 0.2)
+    b.board(p.carbon, 0, h - 0.128, s * (f - 0.134), w - 0.269, 0.086, 0.054)
+    b.board(p.smoked, s * (a - 0.122), 0.055, 0, 0.046, 0.114, d - 0.2)
+    b.board(p.smoked, 0, 0.055, s * (-f + 0.122), w - 0.23, 0.114, 0.046)
+  }
+  b.box(p.rail, 0, h - 0.115, f + 1.1, w + 0.44, 0.197, 0.178)
+  b.box(p.rail, 0, h, 0, w, 0.15, d)
+  for (let j = 0; j < 2; j++)
+    b.board(p.smoked, 0, -0.101 - j * 0.079, f + 1.35 + j * 0.232, 2.23 + j * 0.21, 0.133, 0.306, 0.013)
+  for (const s of [-1, 1]) {
+    b.box(p.light, 0.663 * s, 1.08, f, 0.136, 2.19, 0.297)
+    b.box(p.dark, 0.591 * s, 1.08, f + 0.069, 0.042, 2.17, 0.238)
+    b.stick(p.rail, [(a - 0.18) * s, h - 0.87, f + 1.1], [(a - 1) * s, h - 0.13, f + 1.1], 0.085)
+    const length = Math.hypot(a + 0.58, (a + 0.58) * slope),
+      angle = -s * Math.atan(slope)
+    const mx = (a + 0.58) * s * 0.5,
+      my = peak - (a + 0.58) * slope * 0.5,
+      depth = d + 2.14
+    b.box(p.dark, mx, my, 0.51, length + 0.06, 0.22, depth, 0, 0, angle)
+    b.box(p.light, mx, my - 0.034, f + 1.602, length + 0.22, 0.17, 0.09, 0, 0, angle)
+    const blanket = new RoundedBoxGeometry(length + 0.24, 0.406, depth + 0.19, 5, 0.172)
+    const pos = blanket.attributes.position
+    for (let j = 0; j < pos.count; j++) {
+      const u = pos.getX(j),
+        v = pos.getZ(j)
+      const exposed = Math.max(0, (s * u) / length + 0.5)
+      const bank = 0.045 * Math.sin(v * 2.2 + s * 3.6) + 0.027 * Math.cos(v * 4.8 + u * 3.7)
+      pos.setXYZ(
+        j,
+        u + s * exposed * bank,
+        pos.getY(j) +
+          0.038 * Math.sin(u * 3.4 + v * 2.7) +
+          0.025 * Math.cos(v * 7 - u) +
+          exposed * bank * 0.71,
+        v,
+      )
+      blanket.attributes.uv.setXY(j, u * 0.63, (v + pos.getY(j)) * 0.63)
+    }
+    blanket.computeVertexNormals()
+    b.add(blanket, p.snow, mx, my + 0.261, 0.51, 0, 0, angle)
+    drift(b, p, mx, my + 0.224, f + 1.605, length + 0.256, 0.117, 0.183, 0, angle, s * a)
+    for (let i = 0; i < 65; i++) {
+      const t = random() * (a + 0.56)
+      const top = peak - t * slope
+      const len = 0.03 + random() ** 4 * 0.34
+      b.pole(p.snow, s * t, top - len / 2, f + 1.638, 0.006, len, 0, 0, 0.018 + random() * 0.015, 5)
+      if (i % 4 === 0) b.pole(p.snow, s * t, top + 0.04, f + 1.638, 0.026, 0.112, 0, 0, 0.04, 7)
+    }
+    if (!sauna) {
+      b.box(p.rail, s * 2.05, 0.88, f + 1.13, 2.06, 0.112, 0.125)
+      drift(b, p, s * 2.06, 0.962, f + 1.13, 2.117, 0.095, 0.082, 0, 0, s)
+      b.box(p.rail, s * 1.085, 0.54, f + 1.13, 0.14, 1.1, 0.14)
+      for (let j = 0; j < 9; j++) b.box(p.pine, s * (1.25 + j * 0.195), 0.422, f + 1.13, 0.056, 0.83, 0.06)
+      lantern(b, p, base, s * 1.085, 1.088, f + 1.13)
+    }
+  }
+  // Small festoon bulbs under the eave.
+  for (let i = 0; i <= 24; i++) {
+    const u = i / 24,
+      dx = (u - 0.5) * (w - 0.4),
+      y = h - 0.245 - 0.147 * Math.abs(Math.sin(u * tau))
+    if (i)
+      b.stick(
+        p.iron,
+        [dx - (w - 0.4) / 24, h - 0.245 - 0.147 * Math.abs(Math.sin((u - 1 / 24) * tau)), f + 1.23],
+        [dx, y, f + 1.23],
+        0.008,
+      )
+    b.pole(p.iron, dx, y - 0.027, f + 1.23, 0.018, 0.052)
+    b.oval(p.filament, dx, y - 0.07, f + 1.23, 0.032, 0.043, 0.032, 7)
+    glow(base, dx, y - 0.074, f + 1.253, 0.34, 0.51)
+  }
+  b.box(p.light, 0, 2.207, f, 1.57, 0.14, 0.307)
+  const door = new Batch()
+  for (let i = 0; i < 9; i++) door.board(p.smoked, (i + 0.5) * 0.13, 1.063, 0, 0.129, 2.126, 0.103, 0.006)
+  for (const s of [-1, 1]) {
+    for (const Y of [0.23, 1.88]) door.box(p.rail, 0.585, Y, s * 0.064, 1.17, 0.157, 0.052)
+    door.box(p.brass, 1.01, 1.046, s * 0.083, 0.082, 0.244, 0.048)
+    door.pole(p.brass, 0.951, 1.1, s * 0.144, 0.023, 0.19, 0, half)
+    door.pole(p.iron, 1.01, 1.093, s * 0.113, 0.024, 0.076, half)
+  }
+  entry(door, b, p, sauna, f, h)
+  const hinge = door.finish(base)
+  hinge.position.set(-0.586, 0, f + 0.11)
+  let firstFrame = true
+  light(base, 0, 2.39, f + 0.78, sauna ? 4.6 : 7, 5.8)
+  if (!sauna) {
+    light(base, -0.24, h - 0.59, 0.23, 4.1, 6.8, 0xffd5ae)
+    b.pole(p.graphite, -0.22, h - 0.29, 0.24, 0.009, 0.41)
+    b.pole(p.graphite, -0.22, h - 0.49, 0.24, 0.308, 0.194, 0, 0, 0.071, 48)
+    b.pole(p.brass, -0.22, h - 0.596, 0.24, 0.313, 0.018, 0, 0, 0.308, 48)
+    b.oval(p.filament, -0.22, h - 0.602, 0.24, 0.078, 0.091, 0.078, 20)
+    glow(base, -0.22, h - 0.61, 0.24, 1.13, 0.23)
+    downlight(base, b, p, -1.201, 2.765, -0.683, 4, 1.04, -1.85, -1.245)
+    downlight(base, b, p, 1.825, 2.765, 0.017, 3.9, 0.985, 1.81, 0.07)
+  }
+  const sx = sauna ? -1.34 : -2.04,
+    sz = sauna ? -0.9 : -1.78
+  const top = peak + 0.66
+  b.pole(p.iron, sx, top / 2 + 0.2, sz, 0.142, top - 0.4)
+  b.pole(p.iron, sx, top - 0.54, sz, 0.204, 1.02)
+  b.pole(p.iron, sx, top, sz, 0.274, 0.1, 0, 0, 0.207)
+  b.oval(p.snow, sx, top + 0.077, sz, 0.252, 0.071, 0.26)
+  stove(b, p, sx, sz, sauna)
+  const fire = flames(base, [sx, 0.238, sz + 0.466], 0.526, 2.9)
+  const chimney = vapor(base, [sx, top + 0.16, sz], 1.72, 0.99)
+  const steam = sauna ? vapor(base, [sx, 1.18, sz], 0.86, 0.57, 0xffead8) : null
+  const contents = new Group()
+  base.add(contents)
+  const furnishing = new Batch()
+  const needle = new Group(),
+    ladle = new Group()
+  const waterMatrix = new Matrix4()
+  const fallingWater = new InstancedMesh(
+    new SphereGeometry(0.006, 8, 6),
+    new SurfaceMaterial({
+      color: 0xadcee0,
+      metalness: 0.49,
+      roughness: 0.07,
+      transparent: true,
+      opacity: 0.66,
+    }),
+    96,
+  )
+  let candle: ReturnType<typeof interior> | undefined
+  if (sauna) {
+    saunaFurniture(contents, p)
+    // A mechanical sauna thermometer. Match the needle sweep to the printed scale.
+    const face = painted(384, 384, (ctx) => {
+      ctx.fillStyle = '#e4c594'
+      ctx.fillRect(0, 0, 384, 384)
+      ctx.translate(192, 192)
+      ctx.fillStyle = '#2b1d12'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = 'bold 27px Georgia'
+      for (let i = 0; i <= 50; i++) {
+        const a = i * 0.084 - 2.1
+        ctx.save()
+        ctx.rotate(a)
+        ctx.fillRect(-2, -174, 4, i % 5 ? 11 : 24)
+        ctx.restore()
+        if (i % 5 === 0) ctx.fillText(String(i * 2), Math.sin(a) * 122, -Math.cos(a) * 122)
+      }
+      ctx.font = 'bold 34px Georgia'
+      ctx.fillText('°C', 0, 98)
+      ctx.font = '20px Georgia'
+      ctx.fillText('S A U N A', 0, 137)
+    })
+    b.pole(p.graphite, 1.255, 1.625, -1.616, 0.194, 0.086, half, 0, 0.194, 64)
+    b.add(new TorusGeometry(0.182, 0.012, 12, 56), p.brass, 1.255, 1.625, -1.567)
+    b.add(
+      new CircleGeometry(0.174, 64),
+      new SurfaceMaterial({ map: face, roughness: 0.72 }),
+      1.255,
+      1.625,
+      -1.563,
+    )
+    needle.position.set(1.255, 1.625, -1.552)
+    const pin = new Batch()
+    pin.box(p.fabric, 0, 0.071, 0, 0.012, 0.212, 0.009)
+    pin.oval(p.brass, 0, 0, 0.009, 0.018, 0.018, 0.016)
+    pin.finish(needle, false)
+    const tool = new Batch()
+    tool.turn(p.brass, 0, 0, 0, [
+      [0, -0.043],
+      [0.038, -0.041],
+      [0.069, -0.023],
+      [0.084, -0.004],
+      [0.094, 0.033],
+      [0.092, 0.039],
+      [0.087, 0.038],
+      [0.079, 0.008],
+      [0.067, -0.012],
+      [0.034, -0.032],
+      [0, -0.035],
+    ])
+    tool.stick(p.brass, [0.083, 0.015, 0], [0.165, 0.138, 0.016], 0.013, 0.02)
+    tool.stick(p.ash, [0.152, 0.12, 0.013], [0.349, 0.428, 0.056], 0.019, 0.026, 18)
+    tool.oval(p.ash, 0.349, 0.428, 0.056, 0.026, 0.025, 0.026)
+    tool.add(new TorusGeometry(0.023, 0.003, 5, 18), p.smoked, 0.364, 0.455, 0.061)
+    tool.finish(ladle, false)
+    fallingWater.frustumCulled = false
+    base.add(needle, ladle, fallingWater)
+  } else {
+    candle = interior(contents, furnishing, p, sx, sz)
+    furnishing.finish(contents)
+  }
+  contents.traverse((o) => {
+    if (o instanceof Mesh) o.layers.set(1)
+  })
+  b.finish(base)
+  const source = sauna ? 'kiuas' : 'hearth'
+  return Object.assign(
+    (s: Evening, t: number, dt: number, wind: number, action?: Gesture) => {
+      condensation.update(t, sauna ? s.steam : 0)
+      const amount = Math.min(1, s.fuel[source] / 11)
+      fire(t, amount)
+      const doorAngle = s.door[id] ? -1.67 : 0
+      hinge.rotation.y = firstFrame
+        ? doorAngle
+        : hinge.rotation.y + (doorAngle - hinge.rotation.y) * (1 - Math.exp(-dt * 10))
+      firstFrame = false
+      const reaching = action?.id === 'candle' && action.progress < 0.468
+      candle?.(reaching ? !s.candle : s.candle, t, s.seconds)
+      chimney(t, amount, wind)
+      if (sauna) {
+        needle.rotation.z = 2.1 - s.heat * 0.042
+        const elapsed = 9 - s.steam
+        const arc = envelope(elapsed / 1.49, 0.347, 0.604)
+        const tilt = envelope((elapsed - 0.292) / 0.785, 0.32, 0.713)
+        ladle.position.set(-0.316 - 0.885 * arc, 1.265 + 0.412 * arc, -1.27 + 0.65 * arc)
+        ladle.rotation.z = -0.196 * arc - 1.101 * tilt
+        // A droplet's starting point is the lip at its release time. Keep the
+        // bowl over the stones until the last of the water has cleared the rim.
+        fallingWater.visible = elapsed > 0.512 && elapsed < 1.13
+        if (fallingWater.visible) {
+          for (let i = 0; i < fallingWater.count; i++) {
+            const f = (elapsed - 0.512 - i * 0.00317) / 0.296
+            const m = waterMatrix.makeScale(1, 1.09 + f * 2.49, 1)
+            if (f < 0 || f > 1) m.makeScale(0, 0, 0)
+            fallingWater.setMatrixAt(
+              i,
+              m.setPosition(
+                -1.139 + 0.044 * f + Math.sin(i * 24) * (0.004 + 0.035 * f),
+                1.602 - 0.444 * f * f,
+                -0.62 - 0.157 * f + (0.013 + 0.051 * f) * Math.cos(i * 7),
+              ),
+            )
+          }
+          fallingWater.instanceMatrix.needsUpdate = true
+        }
+        steam?.(t, elapsed > 0.803 ? Math.min(2, s.steam * 0.48) : 0)
+      }
+    },
+    { base, hinge, ladle },
+  )
+}

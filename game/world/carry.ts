@@ -1,0 +1,504 @@
+import {
+  CatmullRomCurve3,
+  CircleGeometry,
+  CylinderGeometry,
+  Float32BufferAttribute,
+  Geometry,
+  Group,
+  LatheGeometry,
+  PlaneGeometry,
+  RepeatWrapping,
+  RoundedBoxGeometry,
+  SurfaceMaterial,
+  TorusGeometry,
+  TubeGeometry,
+  Vector2,
+  Vector3,
+  type PerspectiveCamera,
+} from '../engine/index.ts'
+import type { Evening, Held } from '../evening.ts'
+import { clamp, type Point } from '../grounds.ts'
+import { smooth, type Gesture } from '../gesture.ts'
+import { hands } from './hands.ts'
+import { cut, vapor } from './hearth.ts'
+import { Batch, half, painted, sequence, tau, type Palette } from './kit.ts'
+import type { View } from './scene.ts'
+
+// Fired cobalt transfer on the outer wall. The glaze and rolled lip continue
+// over the rim, leaving the inside of the enamel mug unprinted.
+function enamel() {
+  const rnd = sequence(431)
+  const map = painted(1024, 320, (c) => {
+    c.fillStyle = '#afcdd5'
+    c.fillRect(0, 0, 1024, 320)
+    for (const center of [512, 40, 1064]) {
+      c.save()
+      c.translate(center, 148)
+      c.fillStyle = '#374e68'
+      for (const [x, y, h] of [
+        [-36, 34, 59],
+        [18, 34, 83],
+        [49, 36, 46],
+      ]) {
+        c.fillRect(x - 1, y - h, 3, h)
+        for (let j = 0; j < 5; j++) {
+          const tip = y - h + j * h * 0.133
+          const r = (0.115 + j * 0.048) * h
+          c.beginPath()
+          c.moveTo(x, tip)
+          c.lineTo(x - r, tip + h * 0.34)
+          c.quadraticCurveTo(x, tip + h * 0.23, x + r, tip + h * 0.34)
+          c.closePath()
+          c.fill()
+        }
+      }
+      c.beginPath()
+      c.moveTo(-75, 39)
+      c.quadraticCurveTo(0, 23, 75, 41)
+      c.quadraticCurveTo(0, 34, -75, 39)
+      c.fill()
+      c.beginPath()
+      c.arc(-17, -31, 12, 0, tau)
+      c.fill()
+      c.fillStyle = '#afcdd5'
+      c.beginPath()
+      c.arc(-12, -36, 11, 0, tau)
+      c.fill()
+      c.restore()
+    }
+    for (let i = 0; i < 1200; i++) {
+      c.fillStyle = rnd() < 0.5 ? '#34536728' : '#ffffff32'
+      c.fillRect(1024 * rnd(), 320 * rnd(), rnd() * 2, 1.5)
+    }
+  })
+  map.wrapS = RepeatWrapping
+  map.anisotropy = 8
+  return new SurfaceMaterial({ map, roughness: 0.22, metalness: 0.08 })
+}
+
+let glaze: SurfaceMaterial
+export function coffee(parent: Group, p: Palette) {
+  const b = new Batch()
+  const body = new LatheGeometry(
+    [
+      [0, -0.054],
+      [0.044, -0.054],
+      [0.055, -0.051],
+      [0.059, -0.042],
+      [0.061, 0.054],
+      [0.061, 0.056],
+      [0.056, 0.056],
+      [0.055, 0.051],
+      [0.053, -0.037],
+      [0.05, -0.042],
+      [0, -0.043],
+    ].map(([r, h]) => new Vector2(r, h)),
+    72,
+  )
+  const { position, uv } = body.attributes
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i)
+    uv.setXY(i, uv.getX(i) + 0.5, uv.getY(i) < 0.55 ? (y + 0.054) / 0.11 : 0.97)
+  }
+  glaze ??= enamel()
+  b.add(body, glaze, 0, 0, 0)
+  const handle = p.enamel.clone()
+  handle.color.set('#afcdd5')
+  b.add(new TorusGeometry(0.035, 0.0074, 14, 42, Math.PI), handle, 0.056, 0.003, 0, 0, 0, -half)
+  for (const y of [0.038, -0.032]) b.oval(handle, 0.06, y, 0, 0.006, 0.01, 0.012, 16)
+  b.add(new TorusGeometry(0.059, 0.0038, 12, 72), p.graphite, 0, 0.056, 0, half)
+  b.add(new TorusGeometry(0.056, 0.0012, 8, 72), p.nickel, 0, 0.055, 0, half)
+  for (const y of [-0.034, -0.029, 0.04])
+    b.add(new TorusGeometry(0.0599 + 0.02 * y, 0.00098, 8, 72), p.blue, 0, y, 0, half)
+  const cup = b.finish(parent, false)
+  const brown = new SurfaceMaterial({ color: '#36190a', roughness: 0.155 })
+  // Thin ripples move the glint of the sky. The meniscus climbs up the rim.
+  const ripple = { value: 0 }
+  brown.customize = (shader) => {
+    shader.uniforms.ripple = ripple
+    shader.fragmentShader =
+      'uniform float ripple;\n' +
+      shader.fragmentShader
+        .replace(
+          'float grain=roughness;',
+          `
+      vec2 q=st-.5;
+      float radius=length(q);
+      float ring=sin(radius*60.-ripple*4.)*.008 + cos(dot(q,vec2(22.,32.))+ripple*3.1)*.015;
+      vec2 slope=q*(ring+smoothstep(.443,.505,radius)*.19);
+      surfaceNormal=normalize(surfaceNormal+vec3(slope.x,0.,slope.y));
+      float grain=roughness;`,
+        )
+        .replace(
+          'float extinction=',
+          `
+      vec3 ray=reflect(-eye,surfaceNormal);
+      float edge=pow(1.-clamp(dot(eye,surfaceNormal),0.,1.),4.);
+      float arc=smoothstep(.29,.48,radius)*(.5+.5*ray.y);
+      vec3 sky=mix(vec3(.29,.43,.68),vec3(.41,.77,.73),smoothstep(.22,.78,ray.y));
+      result+=sky*(.025+edge*.245+arc*.037)+vec3(.048,.014,.004)*(1.-smoothstep(.14,.49,radius));
+      float extinction=`,
+        )
+  }
+  b.pole(brown, 0, 0, 0, 0.055, 0.0015, 0, 0, 0.055, 64)
+  b.add(new TorusGeometry(0.054, 0.0014, 6, 64), brown, 0, 0.001, 0, half)
+  const foam = new SurfaceMaterial({ color: '#c79052', roughness: 0.38 })
+  const rnd = sequence(1084)
+  for (let i = 0; i < 90; i++) {
+    const a = i * 2.399,
+      r = 0.0518 - 0.006 * rnd() ** 3
+    const d = 0.00046 + 0.00162 * rnd() ** 2
+    b.oval(foam, Math.cos(a) * r, 0.00085, Math.sin(a) * r, d, 0.62 * d, d, 6)
+  }
+  const surface = b.finish(cup, false)
+  const swirl = vapor(cup, [0, 0.054, 0], 0.139, 0.31, 0xf5ead5)
+  function steam(t: number, amount: number) {
+    ripple.value = t
+    swirl(t, amount)
+  }
+  return { cup, surface, steam }
+}
+
+// The origin is on the bottom of the pail. Taper the staves before turning
+// them about that origin so even the gaps between boards taper to the foot.
+export function bucket(parent: Group, p: Palette) {
+  const b = new Batch(),
+    rnd = sequence(3618)
+  const stave = [p.ash, p.pine, p.aspen].map((m) => {
+    const o = m.clone()
+    o.bumpScale = 0.00074
+    return o
+  })
+  for (let i = 0; i < 20; i++) {
+    const a = (tau * i) / 20
+    const g = new RoundedBoxGeometry(0.0356, 0.19 + 0.0018 * rnd(), 0.012, 2, 0.0015)
+    const { position, uv } = g.attributes
+    const offset = rnd() * 2
+    for (let j = 0; j < position.count; j++) {
+      const x = position.getX(j),
+        y = position.getY(j),
+        z = position.getZ(j)
+      const taper = 0.93 + 0.69 * y
+      position.setXYZ(j, x * taper, y, 0.112 * taper + z)
+      uv.setXY(j, offset + y / 0.426, offset + (x + z) / 0.38)
+    }
+    b.add(g, stave[i % 7 === 0 ? 2 : i % 4 === 0 ? 1 : 0], 0, 0.095, 0, 0, a)
+  }
+  b.pole(p.dark, 0, 0.009, 0, 0.095, 0.012, 0, 0, 0.095, 48)
+  for (const h of [0.025, 0.155]) {
+    const r = 0.114 * (0.93 + 0.69 * (h - 0.095)) + 0.006
+    b.add(new CylinderGeometry(r + 0.0008, r - 0.0008, 0.018, 60, 1, true), p.graphite, 0, h, 0)
+    for (const edge of [-1, 1])
+      b.add(new TorusGeometry(r + edge * 0.0008, 0.00115, 6, 60), p.nickel, 0, h + edge * 0.0087, 0, half)
+    for (let i = 0; i < 10; i++) {
+      const angle = ((i + 0.25) * tau) / 10
+      b.oval(p.brass, r * Math.sin(angle), h, r * Math.cos(angle), 0.0026, 0.0026, 0.0026, 10)
+    }
+  }
+  for (const sign of [-1, 1]) {
+    b.board(p.iron, sign * 0.118, 0.156, 0, 0.008, 0.047, 0.024, 0.003)
+    b.stick(p.nickel, [sign * 0.111, 0.169, 0], [sign * 0.132, 0.169, 0], 0.006, 0.006, 16)
+    b.oval(p.brass, sign * 0.132, 0.169, 0, 0.003, 0.008, 0.008, 18)
+    const bail = new CatmullRomCurve3([
+      new Vector3(sign * 0.125, 0.166, 0),
+      new Vector3(sign * 0.126, 0.229, 0),
+      new Vector3(sign * 0.091, 0.287, 0),
+      new Vector3(sign * 0.062, 0.3, 0),
+      new Vector3(sign * 0.029, 0.3, 0),
+    ])
+    b.add(new TubeGeometry(bail, 24, 0.004, 10), p.nickel, 0, 0, 0)
+    b.pole(p.brass, sign * 0.061, 0.3, 0, 0.013, 0.008, 0, half, 0.013, 24)
+    b.pole(p.iron, sign * 0.054, 0.3, 0, 0.014, 0.003, 0, half, 0.014, 24)
+  }
+  b.pole(p.ash, 0, 0.3, 0, 0.014, 0.122, 0, half, 0.014, 40)
+  for (let i = -7; i <= 7; i++) {
+    b.add(new TorusGeometry(0.0139, 0.0005, 6, 28), p.dark, i * 0.0065, 0.3, 0, 0, half)
+  }
+  const body = b.finish(parent, false)
+  const water = new SurfaceMaterial({ color: '#416e84', roughness: 0.18, metalness: 0.47 })
+  const clock = { value: 0 }
+  water.customize = (shader) => {
+    shader.uniforms.waveClock = clock
+    shader.fragmentShader =
+      'uniform float waveClock;\n' +
+      shader.fragmentShader.replace(
+        '/*pigment*/',
+        `
+      vec2 p=st-.5;
+      float d=length(p);
+      float w=sin(p.y*71.+4.*p.x+waveClock*3.)*.043
+             +sin(p.x*34.-17.*p.y+waveClock*2.1)*.028;
+      float arc=pow(max(0.,1.-abs(p.y+.19+w)*4.),3.);
+      float rim=smoothstep(.23,.49,d);
+      diffuseColor.rgb*=1.1-.53*rim;
+      totalEmissiveRadiance+=vec3(.133,.223,.28)*arc;
+      totalEmissiveRadiance+=vec3(.36,.54,.67)*smoothstep(.47,.498,d)*(.5+w*5.);
+    `,
+      )
+  }
+  b.add(new CircleGeometry(0.106, 72), water, 0, 0, 0, -half)
+  const surface = b.finish(body, false)
+  surface.position.y = 0.17
+  return { body, surface, clock }
+}
+
+let grain: SurfaceMaterial
+function cleavedPine() {
+  const rnd = sequence(7423)
+  const map = painted(768, 256, (ctx) => {
+    const gradient = ctx.createLinearGradient(0, 0, 0, 256)
+    gradient.addColorStop(0, '#b47439')
+    gradient.addColorStop(0.07, '#ebbf8a')
+    gradient.addColorStop(0.46, '#dca268')
+    gradient.addColorStop(0.8, '#f2c48a')
+    gradient.addColorStop(1, '#c5793c')
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, 768, 256)
+    // The fibres turn around a single dark knot near the unsplit edge.
+    for (let j = 0; j < 1120; j++) {
+      const y = rnd() * 266 - 5,
+        a = rnd() * 960 - 192,
+        b = a + 4 + rnd() ** 3 * 519
+      ctx.strokeStyle = rnd() > 0.5 ? '#64331235' : '#ffefc457'
+      ctx.lineWidth = 0.35 + 2 * rnd() ** 3
+      ctx.beginPath()
+      for (let x = a; x < b; x += 5) {
+        const arc = 25 * Math.exp(-(((x - 449) / 76) ** 2 + ((y - 98) / 53) ** 2))
+        ctx.lineTo(x, y + 2 * Math.sin(x * 0.019 + y * 0.024) + Math.sign(y - 98) * arc + 0.88 * rnd())
+      }
+      ctx.stroke()
+    }
+    ctx.translate(449, 98)
+    for (let i = 0; i < 18; i++) {
+      ctx.fillStyle = i % 2 ? '#6d351b' : '#b67943'
+      ctx.beginPath()
+      ctx.ellipse(0.4 * i, 0, 40 - i * 1.9, 19 - i * 0.92, 0.081, 0, tau)
+      ctx.fill()
+    }
+  })
+  map.anisotropy = 8
+  return new SurfaceMaterial({ map, bumpMap: map, bumpScale: 0.00083, roughness: 0.84 })
+}
+
+// One ragged perimeter is shared by the bark, the split face and both saw
+// cuts. The growth rings stay centred on the heartwood, even at the chips.
+export function firewood(parent: Group, p: Palette) {
+  const b = new Batch(),
+    rnd = sequence(127)
+  const bark = p.bark.clone(),
+    wood = (grain ??= cleavedPine()),
+    rings = cut().clone()
+  bark.bumpScale = 0.0018
+
+  rings.bumpScale = 0.00027
+  const n = 44,
+    around = 44,
+    top = 28
+  const furrow = Array.from({ length: around + top }, () => 0.004 * (rnd() - 0.5))
+  function contour(u: number, i: number): Point {
+    const j = i % (around + top)
+    const x = (2 * u - 1) * 0.19
+    const noise = furrow[j] + 0.0012 * Math.sin(j * 2.3 + u * 4)
+    const r = 0.062 + 0.002 * Math.sin(8 * u) + 0.001 * Math.cos(14 * u)
+    const a = (1 - (2 * j) / around) * 1.78
+    const f = (j - around) / top
+    const y = j <= around ? -Math.cos(a) * (r + noise) : -Math.cos(1.78) * r + noise * 0.57
+    const z = j <= around ? Math.sin(a) * (r + noise) : Math.sin(1.78) * r * (2 * f - 1)
+    return [x + noise * 0.73, y + 0.009, z]
+  }
+  for (const flat of [false, true]) {
+    const g = new PlaneGeometry(1, 1, n, flat ? top : around)
+    const { position, uv } = g.attributes
+    for (let k = 0; k < position.count; k++) {
+      const i = Math.floor(k / (n + 1)),
+        u = (k % (n + 1)) / n
+      const point = contour(u, flat ? around + i : i)
+      position.setXYZ(k, ...point)
+      uv.setXY(k, flat ? u : 0.28 + (i / around) * 0.46, flat ? i / top : 0.29 + u * 0.74)
+    }
+    b.add(g.computeVertexNormals(), flat ? wood : bark, 0, 0, 0)
+  }
+  for (const sign of [-1, 1]) {
+    const pos = [sign * 0.19, 0.009, 0],
+      uv = [0.5, 0.5],
+      tri: number[] = []
+    for (let k = 0; k <= around + top; k++) {
+      const point = contour((sign + 1) / 2, k)
+      pos.push(...point)
+      uv.push(0.5 + point[2] * 6.9, 0.5 + (point[1] - 0.009) * 6.9)
+      if (k) tri.push(0, sign > 0 ? k : k + 1, sign > 0 ? k + 1 : k)
+    }
+    const cap = new Geometry()
+      .setAttribute('position', new Float32BufferAttribute(pos, 3))
+      .setAttribute('uv', new Float32BufferAttribute(uv, 2))
+      .setIndex(tri)
+      .computeVertexNormals()
+    b.add(cap, rings, 0, 0, 0)
+  }
+  for (let i = 0; i < 9; i++) {
+    const u = rnd() * 0.85
+    const j = around + 1 + Math.floor(rnd() * (top - 2))
+    const v = contour(u + 0.02 + 0.1 * rnd(), j)
+    v[1] += 0.001 + 0.004 * rnd() ** 4
+    b.stick(p.ash, contour(u, j), v, 0.0009, 0.00016, 5)
+  }
+  const woodGroup = new Group()
+  parent.add(woodGroup)
+  b.finish(woodGroup, false).rotation.x = 0.029
+  return woodGroup
+}
+
+export function carryHands(camera: PerspectiveCamera, p: Palette) {
+  const rig = new Group()
+  // Same near-field scale as the action rig, inside the walker's collision radius.
+  rig.scale.setScalar(0.43)
+  camera.add(rig)
+  const { left, right } = hands(rig, p)
+  const mug = coffee(rig, p)
+  const log = firewood(rig, p)
+  const pail = bucket(rig, p)
+  rig.traverse((node) => node.layers.set(1))
+  rig.visible = false
+  const grip = new Vector3(),
+    offset = new Vector3()
+  let velocity = 0,
+    sit = 0,
+    equipped: Held = null,
+    raised = 1
+  return (
+    view: View | undefined,
+    t: number,
+    dt: number,
+    s: Evening,
+    held: Held,
+    hide: boolean,
+    action?: Gesture,
+  ) => {
+    if (!view || hide) {
+      rig.visible = false
+      velocity = 0
+      return
+    }
+    if (!rig.visible) {
+      equipped = held
+      raised = 1
+    }
+    rig.visible = true
+    // The action rig owns the working hands until the object is released.
+    // Don't bring the previous prop back between sipping and carrying.
+    if (action && action.id !== 'lamp') {
+      const u = action.progress
+      const drinking = action.id === 'sip'
+      if (drinking || u > 0.108) {
+        equipped = held
+        raised = (action.id === 'coffee' || drinking) && held === 'coffee' ? 1 : 0
+        mug.cup.visible = log.visible = pail.body.visible = false
+        right.hide()
+        left.hide()
+        return
+      }
+      raised = Math.min(raised, 1 - u / 0.108)
+    }
+    if (action?.id === 'lamp') {
+      equipped = null
+      raised = 1
+      held = null
+    }
+    // Change props below the picture edge. Holding a number key or switching
+    // back before the hand has settled simply reverses the current reach.
+    if (equipped !== held) {
+      raised = Math.max(0, raised - dt / 0.17)
+      if (raised === 0) equipped = held
+    } else if (!action) raised = Math.min(1, raised + dt / 0.29)
+    const drop = 0.46 * (1 - smooth(0, 1, raised))
+    const walking = view.mode === 'walk'
+    const settle = 1 - Math.exp(-dt * 8)
+    velocity += ((walking ? view.speed : 0) - velocity) * settle
+    sit += (Number(!walking) - sit) * settle
+    // Use the interpolated footfall cycle. Only the arm swing amplitude
+    // eases in and out independently of the feet.
+    const walk = Math.min(1, velocity / 2.42),
+      run = clamp((velocity - 2.42) / 2.1, 0, 1)
+    const phase = view.stride ?? 0
+    const gait = walk + 0.33 * run
+    const swing = gait * Math.sin(phase),
+      bounce = gait * Math.cos(phase * 2 - 0.34)
+    const breath = Math.sin(t * 1.58 + 0.17 * Math.sin(t * 0.67))
+    const drift = 0.0028 * breath - 0.0025 * bounce
+    const frame = clamp(camera.aspect / 1.56, 0.36, 1.13)
+    const reach = Math.max(1, 0.85 / camera.aspect)
+    function rest(sign: number) {
+      const hand = sign < 0 ? left : right
+      const stride = sign * swing
+      const ease = 0.012 * Math.sin(t * 1.14 + sign * 1.19)
+      hand.hold(
+        [
+          sign * ((0.247 - 0.047 * sit) * frame + 0.004 * stride) + 0.004 * sign * breath,
+          (-0.264 - 0.003 * sign + 0.008 * sit) * reach + drift + 0.0035 * stride - drop,
+          (-0.414 + 0.012 * sign - 0.008 * sit) * reach - 0.018 * stride - 0.002 * breath,
+        ],
+        [
+          -0.18 - 0.08 * sit + 0.04 * stride + ease,
+          sign * (0.5 - 0.04 * sign + 0.15 * sit + 0.039 * stride),
+          sign * (1.15 - 0.19 * sign + 0.1 * sit - 0.039 * stride + ease),
+        ],
+        0.345 + 0.11 * sit + ease - 0.035 * walk,
+        0.41,
+      )
+    }
+
+    mug.cup.visible = equipped === 'coffee'
+    log.visible = equipped === 'wood'
+    pail.body.visible = equipped === 'water'
+    if (s.lamp || action?.id === 'lamp') left.hide()
+    else if (equipped !== 'wood') rest(-1)
+    if (equipped === 'wood') {
+      const yaw = 0.72 + 0.019 * swing,
+        roll = -0.049 + 0.008 * breath + 0.01 * bounce
+      log.position.set(0.046 + 0.005 * swing, -0.178 * reach + drift - drop, -0.568 * reach - 0.004 * bounce)
+      log.rotation.set(0.058 + 0.007 * bounce, yaw, roll, 'YXZ')
+      for (const sign of [-1, 1]) {
+        grip
+          .set(sign * 0.11, -0.028, 0.044)
+          .applyQuaternion(log.quaternion)
+          .add(log.position)
+        const hand = sign < 0 ? left : right
+        hand.hold(grip.toArray(), [0.26, yaw + 0.18 * sign, roll - sign * 1.36], 0.49, 0.17)
+      }
+    } else if (equipped === 'water') {
+      const { body, surface, clock } = pail
+      const tilt = 0.16 + 0.024 * gait * Math.cos(phase - 0.58)
+      const yaw = -0.25 + 0.018 * swing
+      grip.set(0.291 * frame + 0.008 * swing, -0.088 * reach + drift - drop, -0.59 * reach + 0.009 * swing)
+      body.rotation.set(tilt, yaw, 0.015 + 0.055 * swing, 'YXZ')
+      offset.set(0, 0.3, 0).applyQuaternion(body.quaternion)
+      body.position.copy(grip).sub(offset)
+      right.hold(grip.toArray(), [0.052, yaw, 1.525])
+      clock.value = t
+      surface.visible = s.water > 0
+      surface.position.y = 0.095 + 0.025 * s.water
+      surface.scale.setScalar(0.94 + 0.018 * s.water)
+      surface.rotation.set(
+        0.012 * Math.cos(2.2 * t) - 0.036 * gait * Math.cos(phase - 0.88),
+        0,
+        -0.061 * swing,
+      )
+    } else if (equipped === 'coffee') {
+      const { cup, surface, steam } = mug
+      cup.position.set(
+        0.139 * frame + 0.003 * swing,
+        -0.177 * reach + drift - drop,
+        -0.442 * reach - 0.003 * swing,
+      )
+      cup.rotation.set(0.078 + 0.013 * bounce, -0.12 + 0.011 * swing, -0.019 + 0.013 * Math.sin(t * 2.7))
+      const fullness = s.coffee / 3
+      surface.visible = fullness > 0
+      surface.position.y = -0.039 + 0.078 * fullness
+      surface.rotation.set(-0.053 - 0.024 * bounce, 0, -cup.rotation.z + 0.027 * swing)
+      surface.scale.z = 1.013 / Math.cos(surface.rotation.x)
+      steam(t, 0.51 * fullness)
+      grip.set(0.105, 0.002, 0.009).applyQuaternion(cup.quaternion).add(cup.position)
+      right.hold(grip.toArray(), [cup.rotation.x, -0.91, -0.15])
+    } else rest(1)
+  }
+}

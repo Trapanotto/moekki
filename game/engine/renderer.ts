@@ -1,0 +1,351 @@
+import { Matrix4, Vector2, Vector3, Vector4 } from './math.ts'
+import {
+  BackSide,
+  Camera,
+  DirectionalLight,
+  DoubleSide,
+  HemisphereLight,
+  InstancedMesh,
+  Material,
+  Mesh,
+  Node3D,
+  PointLight,
+  Points,
+  Scene,
+  type Shader,
+} from './scene.ts'
+import { Device, type Program } from './gpu.ts'
+import { LightRig } from './light.ts'
+import { LakeMirror, RenderTarget, type FullScreenQuad } from './targets.ts'
+import { source } from './glsl.ts'
+
+type Variant = { program: Program; uniforms: Shader['uniforms'] }
+type Item = {
+  mesh: Mesh
+  style: Material
+  start: number
+  count: number
+  solid?: Variant
+  depth?: Variant
+  display?: Variant
+  z: number
+}
+const makeItem = (
+  mesh: Mesh,
+  style: Material,
+  start = 0,
+  count = mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count,
+): Item => ({ mesh, style, start, count, z: 0 })
+
+// For a roll-free camera above the lake, water lies below the horizon.
+// Include the largest wave displacement and the filtering footprint.
+export function mirrorRows(view: Matrix4, projection: Matrix4, height: number, margin: number) {
+  const v = view.elements
+  if (Math.abs(v[4]) > 1e-5 || v[5] < 0.0001) return height
+  const horizon = (v[6] * projection.elements[5]) / v[5]
+  return Math.min(height, Math.max(0, Math.ceil(height * (0.5 + 0.5 * horizon + margin)) + 20))
+}
+
+// Normalized frustum planes in world space. Test the largest scaled axis
+// of each batch so whole stands of trees can be discarded with six dots.
+function frustum(vp: Matrix4, top = 1) {
+  const m = vp.elements,
+    planes = []
+  for (let i = 0; i < 3; i++)
+    for (const sign of [-1, 1]) {
+      const edge = i === 1 && sign === -1 ? top : 1
+      const x = m[3] * edge + m[i] * sign,
+        y = m[7] * edge + m[i + 4] * sign,
+        z = m[11] * edge + m[i + 8] * sign
+      const len = Math.hypot(x, y, z)
+      planes.push(new Vector4(x / len, y / len, z / len, (m[15] * edge + m[i + 12] * sign) / len))
+    }
+  return planes
+}
+const center = new Vector3()
+function inFrame(o: Mesh, planes: Vector4[]) {
+  if (!o.frustumCulled) return true
+  const obj = o instanceof InstancedMesh ? o : o.geometry
+  const b = obj.bounds ?? obj.computeBoundingSphere()
+  center.copy(b.center).applyMatrix4(o.matrixWorld)
+  const m = o.matrixWorld.elements
+  const radius =
+    b.radius *
+    Math.sqrt(
+      Math.max(
+        m[0] ** 2 + m[1] ** 2 + m[2] ** 2,
+        m[4] ** 2 + m[5] ** 2 + m[6] ** 2,
+        m[8] ** 2 + m[9] ** 2 + m[10] ** 2,
+      ),
+    )
+  for (const p of planes) if (center.x * p.x + center.y * p.y + center.z * p.z + p.w < -radius) return false
+  return true
+}
+const identity = new Matrix4()
+const flip = new Matrix4().makeScale(1, -1, 1)
+const bias = new Matrix4().makeScale(0.5, 0.5, 0.5).setPosition(0.5, 0.5, 0.5)
+export class Renderer {
+  gl: WebGL2RenderingContext
+  device: Device
+  private lights: LightRig
+  private items = new WeakMap<Mesh, Item[]>()
+  private active: Item[] = []
+  private scene!: Scene
+  private mirror?: LakeMirror
+  private target: RenderTarget | null = null
+  private ratio = 1
+  private pass = 0
+  private view = new Matrix4()
+  private projection = new Matrix4()
+  private eye = new Vector3()
+  private mirrored = false
+  private modelView = new Matrix4()
+  private tint = new Vector4()
+  private glow = new Vector3()
+  private haze = new Vector4()
+  private stats = { frame: 0, calls: 0, triangles: 0, points: 0 }
+  info: {
+    render: { calls: number; frame: number; points: number; triangles: number }
+    memory: Device['memory']
+    reset: () => void
+  }
+  shadowMap = { needsUpdate: true }
+  toneMappingExposure = 1
+  constructor({
+    canvas,
+    shadows,
+    ...attrs
+  }: WebGLContextAttributes & { canvas: HTMLCanvasElement; shadows?: [number, number] }) {
+    const gl = canvas.getContext('webgl2', attrs)
+    if (!gl) throw Error('WebGL 2 required')
+    this.gl = gl
+    this.device = new Device(gl)
+    this.lights = new LightRig(gl, shadows?.[0], shadows?.[1])
+    gl.depthFunc(gl.LEQUAL)
+    this.info = {
+      render: this.stats,
+      memory: this.device.memory,
+      reset: () => {
+        this.stats.calls = this.stats.triangles = this.stats.points = 0
+        this.stats.frame++
+      },
+    }
+  }
+  setPixelRatio(r: number) {
+    this.ratio = r
+  }
+  setSize(w: number, h: number) {
+    const c = this.gl.canvas
+    c.width = Math.max(1, Math.floor(w * this.ratio))
+    c.height = Math.max(1, Math.floor(h * this.ratio))
+  }
+  getDrawingBufferSize(v: Vector2) {
+    return v.set(this.gl.drawingBufferWidth, this.gl.drawingBufferHeight)
+  }
+  setRenderTarget(t: RenderTarget | null) {
+    this.target = t
+  }
+  getRenderTarget() {
+    return this.target
+  }
+  private list(o: Mesh) {
+    let entries = this.items.get(o)
+    if (entries) return entries
+    const m = o.material
+    entries = Array.isArray(m)
+      ? o.geometry.groups.map((g) => makeItem(o, m[g.materialIndex], g.start, g.count))
+      : [makeItem(o, m)]
+    this.items.set(o, entries)
+    return entries
+  }
+  private variant(i: Item, shadow: boolean, display: boolean) {
+    const key = shadow ? 'depth' : display ? 'display' : 'solid'
+    if (i[key]) return i[key]
+    const { vertexShader, fragmentShader, uniforms } = source(i.mesh, i.style, this.scene, shadow, display)
+    return (i[key] = { program: this.device.program(vertexShader, fragmentShader), uniforms })
+  }
+  async compileAsync(scene: Scene) {
+    this.scene = scene
+    scene.traverse((o) => {
+      if (!(o instanceof Mesh)) return
+      for (const i of this.list(o)) {
+        this.variant(i, false, false)
+        if (!this.target) this.variant(i, false, true)
+        if (o.castShadow) this.variant(i, true, false)
+      }
+    })
+    await this.device.prepare()
+  }
+  private collect(o: Node3D) {
+    if (!o.visible) return
+    if (o instanceof Mesh) {
+      if (o instanceof LakeMirror) this.mirror = o
+      for (const item of this.list(o)) this.active.push(item)
+    } else if (o instanceof PointLight) this.lights.points.push(o)
+    else if (o instanceof HemisphereLight) this.lights.sky = o
+    else if (o instanceof DirectionalLight) this.lights.sun = o
+    for (const c of o.children) this.collect(c)
+  }
+  private draw(i: Item, shadow: boolean, display = false) {
+    const { mesh: o, style: m, start, count } = i
+    const gl = this.gl,
+      d = this.device
+    const { program, uniforms } = this.variant(i, shadow, display)
+    d.use(program)
+    if (program.pass !== this.pass) {
+      program.pass = this.pass
+      d.uniform('viewMatrix', this.view)
+      d.uniform('projectionMatrix', this.projection)
+      d.uniform('cameraPosition', this.eye)
+      d.uniform('mirrored', this.mirrored)
+      d.uniform('exposure', this.toneMappingExposure)
+      d.uniform('screenHeight', this.target?.height ?? gl.drawingBufferHeight)
+      if (program.bindings.has('sunTint')) {
+        this.lights.bind(d)
+        for (const [name, v] of Object.entries(this.scene.lighting.uniforms)) d.uniform(name, v.value)
+      }
+    }
+    d.uniform('modelMatrix', o.matrixWorld)
+    if (program.bindings.has('modelViewMatrix'))
+      d.uniform('modelViewMatrix', this.modelView.multiply(this.view, o.matrixWorld))
+    d.uniform('cut', m.alphaTest)
+    d.uniform('map', m.map)
+    if (!shadow) {
+      const fog = this.scene.fog
+      d.uniform('haze', this.haze.set(fog.color.r, fog.color.g, fog.color.b, m.fog ? fog.density : 0))
+      d.uniform('pointSize', m.size)
+      d.uniform('billboardAngle', m.rotation)
+      d.uniform('tint', this.tint.set(m.color.r, m.color.g, m.color.b, m.opacity))
+      d.uniform(
+        'glow',
+        this.glow.set(m.emissive.r, m.emissive.g, m.emissive.b).multiplyScalar(m.emissiveIntensity),
+      )
+      d.uniform('roughness', m.roughness)
+      d.uniform('metalness', m.metalness)
+      d.uniform('bumpScale', m.bumpScale)
+      d.uniform('relief', m.bumpMap)
+      d.uniform('emberMap', m.emissiveMap)
+      d.uniform('receive', o.receiveShadow)
+      d.uniform('sunDepth', this.lights.sunDepth)
+      d.uniform('indoorDepth', this.lights.indoorDepth)
+    }
+    for (const name in uniforms) d.uniform(name, uniforms[name].value)
+    if (m.depthTest) gl.enable(gl.DEPTH_TEST)
+    else gl.disable(gl.DEPTH_TEST)
+    gl.depthMask(shadow || m.depthWrite)
+    if (m.alphaToCoverage && !shadow) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
+    else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)
+    if (m.side === DoubleSide) gl.disable(gl.CULL_FACE)
+    else {
+      gl.enable(gl.CULL_FACE)
+      gl.cullFace((m.side === BackSide) !== shadow ? gl.FRONT : gl.BACK)
+    }
+    const e = o.matrixWorld.elements
+    const reversed =
+      e[0] * (e[5] * e[10] - e[6] * e[9]) -
+        e[4] * (e[1] * e[10] - e[2] * e[9]) +
+        e[8] * (e[1] * e[6] - e[2] * e[5]) <
+      0
+    gl.frontFace(reversed !== this.mirrored ? gl.CW : gl.CCW)
+    if (m.transparent && !shadow) {
+      gl.enable(gl.BLEND)
+      gl.blendFuncSeparate(
+        gl.SRC_ALPHA,
+        m.blending ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
+        gl.ONE,
+        gl.ONE_MINUS_SRC_ALPHA,
+      )
+    } else gl.disable(gl.BLEND)
+    const { indexType } = d.layout(o)
+    const n = o instanceof InstancedMesh ? o.count : 1
+    const mode = o instanceof Points ? gl.POINTS : gl.TRIANGLES
+    if (o.geometry.index)
+      gl.drawElementsInstanced(mode, count, indexType, start * o.geometry.index.array.BYTES_PER_ELEMENT, n)
+    else gl.drawArraysInstanced(mode, start, count, n)
+    this.stats.calls++
+    if (mode === gl.POINTS) this.stats.points += count * n
+    else this.stats.triangles += (count * n) / 3
+  }
+
+  private paint(view: Matrix4, projection: Matrix4, mask: number, shadow: boolean, mirror: boolean, top = 1) {
+    this.pass++
+    this.mirrored = mirror
+    this.view = view
+    this.projection = projection
+    if (!shadow) this.eye.set(0, 0, 0).applyMatrix4(view.clone().invert())
+    const planes = frustum(new Matrix4().multiply(projection, view), top)
+    const queue: Item[] = []
+    for (const i of this.active) {
+      const o = i.mesh
+      if (
+        !(o.layers.mask & mask) ||
+        (mirror && o === this.mirror) ||
+        (shadow && !o.castShadow) ||
+        !inFrame(o, planes)
+      )
+        continue
+      if (!shadow) {
+        const v = view.elements,
+          m = o.matrixWorld.elements
+        i.z = v[2] * m[12] + v[6] * m[13] + v[10] * m[14] + v[14]
+      }
+      queue.push(i)
+    }
+    if (!shadow)
+      queue.sort(
+        (a, b) =>
+          Number(a.style.transparent) - Number(b.style.transparent) ||
+          a.mesh.renderOrder - b.mesh.renderOrder ||
+          (a.style.transparent ? a.z - b.z : b.z - a.z),
+      )
+    const display = !shadow && !mirror && !this.target
+    for (const item of queue) this.draw(item, shadow, display)
+  }
+  screen(quad: FullScreenQuad) {
+    this.pass++
+    this.mirrored = false
+    this.device.targets.bind(this.target)
+    this.view = this.projection = identity
+    this.draw(this.list(quad)[0], false, !this.target)
+  }
+  render(scene: Scene, camera: Camera) {
+    this.scene = scene
+    scene.updateWorldMatrix(false, true)
+    this.active.length = 0
+    this.lights.points.length = 0
+    this.mirror = undefined
+    this.collect(scene)
+    this.lights.update(
+      this.shadowMap.needsUpdate ? (v, p) => this.paint(v, p, camera.layers.mask, true, false) : undefined,
+    )
+    this.shadowMap.needsUpdate = false
+    const view = camera.matrixWorld.clone().invert(),
+      projection = camera.projectionMatrix
+    this.paintLake(view, projection)
+    this.device.targets.bind(this.target)
+    this.paint(view, projection, camera.layers.mask, false, false)
+    this.device.targets.resolve(!!this.target?.depthTexture)
+  }
+  private paintLake(view: Matrix4, projection: Matrix4) {
+    const water = this.mirror
+    if (!water) return
+    const reflected = new Matrix4().multiply(view, flip)
+    const clip = new Matrix4().multiply(projection, reflected)
+    const project = new Matrix4().multiply(clip, water.matrixWorld)
+    water.project.multiply(bias, project)
+    this.device.targets.bind(water.target)
+    const gl = this.gl
+    const { width, height } = water.target
+    const rows = mirrorRows(view, projection, height, water.margin)
+    if (rows) {
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(0, 0, width, rows)
+      try {
+        this.paint(reflected, projection, water.reflection.layers.mask, false, true, (2 * rows) / height - 1)
+      } finally {
+        gl.disable(gl.SCISSOR_TEST)
+      }
+    }
+    this.device.targets.mipmaps(water.target)
+  }
+}

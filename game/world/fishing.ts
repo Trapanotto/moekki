@@ -1,0 +1,632 @@
+import {
+  DoubleSide,
+  Group,
+  Mesh,
+  PlaneGeometry,
+  ShaderMaterial,
+  SurfaceMaterial,
+  TorusGeometry,
+  UnlitMaterial,
+  Vector3,
+  type PerspectiveCamera,
+  type Shader,
+  type Scene,
+} from '../engine/index.ts'
+import { waterContact, type Fishing } from '../fishing.ts'
+import { smooth, envelope } from '../gesture.ts'
+import { seats, type Point } from '../grounds.ts'
+import { hands } from './hands.ts'
+import { Batch, half, painted, sequence, tau, type Palette } from './kit.ts'
+import type { View } from './scene.ts'
+
+function rod(parent: Group, p: Palette) {
+  const b = new Batch()
+  const lacquer = new SurfaceMaterial({ color: '#782e1b', roughness: 0.26 })
+  const silk = new SurfaceMaterial({ color: '#fff2cf', roughness: 0.48 })
+  // A turned birch grip and a brass reel seat. The hand closes around the origin.
+  b.turn(p.ash, 0, 0, 0, [
+    [0, -0.21],
+    [0.021, -0.21],
+    [0.024, -0.2],
+    [0.021, -0.177],
+    [0.018, -0.12],
+    [0.021, 0.033],
+    [0.02, 0.055],
+    [0.017, 0.062],
+    [0, 0.062],
+  ])
+  b.pole(p.graphite, 0, 0.103, 0, 0.016, 0.094, 0, 0, 0.016, 32)
+  b.pole(p.ash, 0, 0.19, 0, 0.02, 0.082, 0, 0, 0.014, 32)
+  for (const [y, r, length] of [
+    [-0.21, 0.023, 0.009],
+    [-0.066, 0.02, 0.003],
+    [0.063, 0.021, 0.011],
+    [0.14, 0.021, 0.02],
+    [0.231, 0.015, 0.006],
+  ]) {
+    b.pole(p.brass, 0, y, 0, r, length, 0, 0, r, 36)
+  }
+  b.pole(lacquer, 0, 0.074, 0, 0.017, 0.006, 0, 0, 0.017, 32)
+  for (let i = 0; i < 8; i++)
+    b.add(new TorusGeometry(0.0166, 0.001, 6, 32), p.nickel, 0, 0.102 + i * 0.003, 0, half)
+  const y = 0.096,
+    z = -0.086
+  b.stick(p.brass, [0, y, 0], [0, y, z], 0.011, 0.014, 12)
+  b.pole(p.graphite, -0.021, y, z, 0.058, 0.038, 0, half, 0.058, 40)
+  b.pole(silk, -0.024, y, z, 0.052, 0.044, 0, half, 0.052, 44)
+  for (const x of [0.002, -0.042]) b.add(new TorusGeometry(0.059, 0.003, 8, 48), p.brass, x, y, z, 0, half)
+  const base = b.finish(parent, false)
+  b.pole(p.graphite, 0, 0, 0, 0.059, 0.006, 0, half, 0.059, 48)
+  b.pole(p.brass, -0.007, 0, 0, 0.022, 0.01, 0, half, 0.022, 32)
+  b.pole(p.nickel, -0.015, 0, 0, 0.008, 0.008, 0, half, 0.008, 8)
+  for (let i = 0; i < 14; i++) {
+    const a = (i * tau) / 14
+    const dy = Math.cos(a) * 0.041,
+      dz = Math.sin(a) * 0.041
+    b.pole(p.black, -0.003, dy, dz, 0.006, 0.001, 0, half, 0.006, 14)
+    b.add(new TorusGeometry(0.0062, 0.0007, 6, 16), p.nickel, -0.003, dy, dz, 0, half)
+  }
+  b.stick(p.brass, [-0.011, -0.024, 0], [-0.011, 0.048, 0], 0.005)
+  b.stick(p.nickel, [-0.011, 0.045, 0], [-0.087, 0.045, 0], 0.004)
+  b.oval(p.dark, -0.063, 0.045, 0, 0.029, 0.011, 0.011, 20)
+  const reel = b.finish(base, false)
+  reel.position.set(-0.046, y, z)
+
+  // The rings, wraps and section of line on either side of each joint travel
+  // with the blank. The more flexible last sections take most of the load.
+  const sections: Group[] = []
+  let prev = base
+  let last: Point = [-0.024, -0.102, -0.045]
+  const lengths = [0.44, 0.36, 0.29, 0.24, 0.21, 0.17]
+  for (const [i, len] of lengths.entries()) {
+    const r = 0.009 - i * 0.001
+    const ring = 0.017 - i * 0.002
+    const center: Point = [0, len, -ring * 1.8]
+    b.pole(lacquer, 0, len / 2, 0, r, len, 0, 0, r - 0.001, 20)
+    b.pole(p.graphite, 0, len - 0.014, 0, r + 0.001, 0.03)
+    for (const dy of [-0.03, -0.024, 0]) b.pole(p.brass, 0, len + dy, 0, r + 0.0015, 0.003)
+    b.add(new TorusGeometry(ring, 0.0019, 7, 24), p.nickel, ...center, half)
+    for (const sign of [-1, 1]) b.stick(p.brass, [0, len - 0.025, 0], [ring * sign, len, center[2]], 0.0016)
+    b.stick(silk, last, center, 0.0008)
+    prev = b.finish(prev, false)
+    prev.position.y = lengths[i - 1] ?? 0.232
+    sections.push(prev)
+    last = [0, 0, center[2]]
+  }
+  const eye = new Vector3(0, lengths.at(-1)!, last[2])
+  return {
+    base,
+    reel,
+    bend(load: number, tip: Vector3) {
+      for (const [i, part] of sections.entries()) part.rotation.x = (-load * (i + 1)) / 21
+      prev.localToWorld(tip.copy(eye))
+    },
+  }
+}
+
+function tackle(water: Group, p: Palette) {
+  const b = new Batch()
+  const red = new SurfaceMaterial({ color: '#ff401c', emissive: '#de3608', roughness: 0.28 })
+  b.oval(p.enamel, 0, 0.021, 0, 0.034, 0.066, 0.034, 22)
+  b.pole(red, 0, 0.113, 0, 0.009, 0.112)
+  for (const y of [0.101, 0.134]) b.pole(p.white, 0, y, 0, 0.01, 0.012)
+  b.oval(red, 0, 0.168, 0, 0.018, 0.021, 0.018)
+  b.pole(red, 0, 0.047, 0, 0.034, 0.032, 0, 0, 0.027, 22)
+  b.pole(p.iron, 0, -0.051, 0, 0.005, 0.055)
+  const bob = b.finish(water, false)
+  const ribbon = new PlaneGeometry(1, 1, 1, 24)
+  const line = new Mesh(
+    ribbon,
+    new UnlitMaterial({
+      color: '#cceffe',
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.46,
+      side: DoubleSide,
+    }),
+  )
+  line.frustumCulled = false
+  line.layers.set(1)
+  water.add(line)
+  const end = new Vector3(),
+    pos = new Vector3(),
+    width = new Vector3()
+  const v = ribbon.attributes.position
+  return {
+    bob,
+    connect(tip: Vector3, eye: Vector3, sag: number) {
+      bob.localToWorld(end.set(0, 0.02, 0))
+      // Keep the thin, translucent monofilament broadside to the eye.
+      width.copy(tip).sub(eye).cross(pos.copy(end).sub(eye)).normalize()
+      for (let i = 0; i <= 24; i++) {
+        const f = i / 24
+        pos.copy(tip).lerp(end, f)
+        pos.y -= 4 * f * (1 - f) * sag
+        const r = Math.max(0.0008, pos.distanceTo(eye) * 0.0011)
+        for (const sign of [-1, 1])
+          v.setXYZ(
+            2 * i + (sign + 1) / 2,
+            pos.x + sign * r * width.x,
+            pos.y + sign * r * width.y,
+            pos.z + sign * r * width.z,
+          )
+      }
+      v.needsUpdate = true
+    },
+  }
+}
+
+function wake(water: Group) {
+  const age = { value: 0 },
+    strength = { value: 0 }
+  const ring = new Mesh(
+    new PlaneGeometry(2.4, 2.4),
+    new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { age, strength },
+      vertexShader: `out vec2 at;
+      void main(){at=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `in vec2 at;uniform float age,strength;
+      void main(){
+        float d=length(at),a=atan(at.x,at.y);
+        d+=.009*sin(7.*a+age*3.)+.003*sin(19.*a-age*4.);
+        float wave=0.;
+        for(int i=0;i<3;i++){
+          float t=mod(age+float(i)*.65,1.95);
+          float edge=abs(d-.044-t*.49);
+          wave+=smoothstep(0.,.1,t)*(1.-smoothstep(.16,1.88,t))
+            *(1.-smoothstep(.003,.014+fwidth(d),edge));
+        }
+        float sun=.77+.2*sin(a*2.+age*3.)+.1*sin(a*15.);
+        pixel=vec4(.36,.7,.79,wave*sun*strength);
+        /*display*/
+      }`,
+    }),
+  )
+  ring.rotation.x = -half
+  ring.layers.set(1)
+  water.add(ring)
+  return (at: Vector3, t: number, force: number) => {
+    ring.position.set(at.x, 0.007, at.z)
+    age.value = t
+    strength.value = force
+    ring.visible = force > 0
+  }
+}
+
+function perchSkin() {
+  const rnd = sequence(553)
+  const map = painted(1024, 512, (c) => {
+    const flank = c.createLinearGradient(0, 33, 0, 436)
+    flank.addColorStop(0, '#324c46')
+    flank.addColorStop(0.24, '#759251')
+    flank.addColorStop(0.51, '#bec078')
+    flank.addColorStop(0.79, '#e8dba6')
+    flank.addColorStop(1, '#f4f1dd')
+    c.fillStyle = flank
+    c.fillRect(0, 0, 1024, 512)
+    for (let i = 0; i < 6; i++) {
+      const x = 290 + 141 * i - i * i * 2 + 19 * rnd()
+      const dye = c.createLinearGradient(0, 90, 0, 327 + 46 * rnd())
+      dye.addColorStop(0, '#112529ef')
+      dye.addColorStop(0.65, '#183032b0')
+      dye.addColorStop(1, '#20392600')
+      c.save()
+      c.filter = 'blur(11px)'
+      c.fillStyle = dye
+      c.beginPath()
+      c.moveTo(x - 46, 0)
+      c.bezierCurveTo(x - 48, 125, x + 18, 225, x + rnd() * 75 - 25, 285 + rnd() * 120)
+      c.bezierCurveTo(x + 63, 262, x + 33, 183, x + 41, 0)
+      c.fill()
+      c.restore()
+    }
+    // A pale edge on the gill cover sits above a second, narrower fold.
+    c.beginPath()
+    c.moveTo(0, 0)
+    c.lineTo(213, 0)
+    c.bezierCurveTo(327, 163, 320, 361, 186, 401)
+    c.lineTo(0, 512)
+    const cheek = c.createLinearGradient(101, 99, 136, 356)
+    cheek.addColorStop(0, '#28453b')
+    cheek.addColorStop(0.36, '#637747')
+    cheek.addColorStop(0.57, '#c3b46d')
+    cheek.addColorStop(0.68, '#99905b')
+    cheek.addColorStop(0.84, '#e3d9a4')
+    cheek.addColorStop(1, '#fff5dc')
+    c.fillStyle = cheek
+    c.fill()
+    c.strokeStyle = '#162423b0'
+    c.lineWidth = 8
+    c.stroke()
+    c.beginPath()
+    c.moveTo(215, 136)
+    c.bezierCurveTo(202, 196, 279, 308, 160, 352)
+    c.lineWidth = 12
+    c.strokeStyle = '#56655388'
+    c.stroke()
+    c.lineWidth = 3
+    c.strokeStyle = '#fffec27a'
+    c.stroke()
+    // Offset rows of scales catch the light along their trailing edges.
+    for (let row = 0; row < 48; row++) {
+      for (let i = 0; i < 79; i++) {
+        const x = i * 13.5 + 6.75 * (row % 2) + rnd() * 2,
+          y = (row - 23) * (11 - 5 * smooth(618, 1010, x)) + 241 - 18 * Math.sin(x / 263) + rnd() * 2
+        c.globalAlpha = 0.15 + 0.85 * smooth(120, 320, x)
+        c.beginPath()
+        c.ellipse(x, y, 9, 7, -0.18, -1.25, 1.25)
+        c.lineWidth = 2
+        c.strokeStyle = rnd() < 0.5 ? '#1325234a' : '#bbeac85c'
+        c.stroke()
+        c.fillStyle = 'rgba(255,248,210,' + 0.23 * rnd() + ')'
+        c.fill()
+      }
+    }
+    c.beginPath()
+    c.globalAlpha = 1
+    c.moveTo(246, 224)
+    c.quadraticCurveTo(446, 130, 1024, 271)
+    c.lineWidth = 3
+    c.strokeStyle = '#ffeab87c'
+    c.stroke()
+    // Interrupted lateral line, mottling, eye socket and maxilla.
+    for (let i = 0; i < 56; i++) {
+      const t = i / 56
+      c.fillStyle = '#384c3dba'
+      c.fillRect(246 + 400 * t + 378 * t * t, 223 - 188 * t + 235 * t * t, 6, 3)
+    }
+    const shadow = c.createRadialGradient(153, 209, 22, 153, 209, 57)
+    shadow.addColorStop(0, '#10211de0')
+    shadow.addColorStop(1, '#34413600')
+    c.fillStyle = shadow
+    c.fillRect(82, 138, 155, 150)
+    c.beginPath()
+    c.moveTo(0, 237)
+    c.bezierCurveTo(65, 243, 113, 288, 145, 303)
+    c.quadraticCurveTo(115, 319, 69, 296)
+    c.lineWidth = 6
+    c.strokeStyle = '#73653e'
+    c.stroke()
+    c.fillStyle = '#ddc78e'
+    c.fill()
+    c.beginPath()
+    c.moveTo(0, 251)
+    c.bezierCurveTo(40, 249, 98, 290, 129, 300)
+    c.quadraticCurveTo(87, 297, 0, 268)
+    c.fillStyle = '#29241f'
+    c.fill()
+    for (let i = 0; i < 16500; i++) {
+      c.fillStyle = rnd() > 0.6 ? '#fff9cf42' : '#00130e35'
+      const x = rnd() * 1024,
+        y = rnd() * 512
+      c.fillRect(x, y, rnd() * 5, rnd() * 3)
+    }
+  })
+  return new SurfaceMaterial({ map, roughness: 0.21, metalness: 0.12, bumpMap: map, bumpScale: 0.00052 })
+}
+
+function perch(parent: Group, p: Palette) {
+  const b = new Batch()
+  // Cross sections from nose to caudal peduncle, in millimetres.
+  const sections = [
+    [-154, 3, -5, 4],
+    [-150, 6, -10, 9],
+    [-141, 9, -17, 15],
+    [-122, 22, -26, 21],
+    [-104, 32, -36, 24],
+    [-84, 42, -39, 26],
+    [-61, 48, -42, 28],
+    [-42, 49, -43, 28],
+    [-18, 46, -41, 27],
+    [4, 42, -38, 24],
+    [28, 33, -32, 19],
+    [54, 22, -22, 14],
+    [75, 14, -15, 10],
+    [92, 11, -11, 7],
+    [104, 12, -12, 5],
+    [111, 3, -3, 1],
+  ]
+  const body = new PlaneGeometry(1, 1, sections.length - 1, 36)
+  const { position, uv } = body.attributes
+  for (let i = 0; i < position.count; i++) {
+    const [x, top, bottom, width] = sections[i % sections.length]
+    const angle = (tau * Math.floor(i / sections.length)) / 36
+    const y = (top + bottom + (top - bottom) * Math.cos(angle)) / 2
+    position.setXYZ(i, x / 1000, y / 1000, (width * Math.sin(angle)) / 1000)
+    uv.setXY(i, (x + 154) / 265, 0.5 + y / 120)
+  }
+  body.computeVertexNormals()
+  b.add(body, perchSkin(), 0, 0, 0)
+  const iris = new SurfaceMaterial({ color: '#f1b83f', roughness: 0.19, metalness: 0.45 })
+  const pupil = new SurfaceMaterial({ color: '#0e1617', roughness: 0.17 })
+  for (const s of [-1, 1]) {
+    b.oval(pupil, -0.115, 0.011, 0.0201 * s, 0.0091, 0.0087, 0.004, 24)
+    b.oval(iris, -0.115, 0.011, 0.0207 * s, 0.0083, 0.0079, 0.0045, 24)
+    b.oval(pupil, -0.1156, 0.011, 0.0228 * s, 0.0051, 0.0047, 0.003, 18)
+    b.oval(p.enamel, -0.117, 0.013, 0.0253 * s, 0.001, 0.0005, 0.00035)
+    b.oval(pupil, -0.14, 0.004, 0.014 * s, 0.0011, 0.0005, 0.00065)
+  }
+  const fins = new SurfaceMaterial({ color: '#e85e27', side: DoubleSide, roughness: 0.42 })
+  const fan = new SurfaceMaterial({ color: '#6b815b', side: DoubleSide, roughness: 0.4 })
+  const spines = new SurfaceMaterial({ color: '#c6c7a1', roughness: 0.4 })
+  // Each ray stretches a membrane between its neighbours. The rear edge of
+  // the dorsal fin dips between the tips of the spines.
+  function fin(a: Point, end: Point, tips: Point[], dorsal = false) {
+    const n = tips.length - 1
+    const web = new PlaneGeometry(1, 1, n * 2)
+    const start = new Vector3(...a),
+      last = new Vector3(...end)
+    for (let i = 0; i <= n * 2; i++) {
+      const base = start.clone().lerp(last, i / (n * 2))
+      const tip = new Vector3(...tips[Math.floor(i / 2)]).lerp(new Vector3(...tips[Math.ceil(i / 2)]), 0.5)
+      if (i % 2) tip.lerp(base, dorsal ? 0.115 : 0.029)
+      else b.stick(dorsal ? spines : iris, base.toArray(), tip.toArray(), 0.00053, 0.00015, 5)
+      // One repeat per fin ray keeps the finer branching filaments radial.
+      web.attributes.uv.setXY(i, i * 0.5, 1)
+      web.attributes.uv.setXY(i + 2 * n + 1, i * 0.5, 0)
+      web.attributes.position.setXYZ(i, ...tip.toArray())
+      web.attributes.position.setXYZ(i + 2 * n + 1, ...base.toArray())
+    }
+    b.add(web.computeVertexNormals(), dorsal ? fan : fins, 0, 0, 0)
+  }
+  fin(
+    [-0.069, 0.044, 0],
+    [0.019, 0.032, 0],
+    [57, 67, 76, 80, 81, 79, 74, 68, 62, 56, 49, 42].map((h, i) => [i * 0.009 - 0.061, h / 1000, 0]),
+    true,
+  )
+  fin(
+    [0.018, 0.033, 0],
+    [0.065, 0.015, 0],
+    [45, 54, 52, 49, 44, 39, 32, 25].map((h, i) => [i * 0.006 + 0.035, h / 1000, 0]),
+    true,
+  )
+  fin(
+    [0.095, 0.01, 0],
+    [0.095, -0.01, 0],
+    [140, 149, 151, 149, 143, 136, 131, 129, 132, 139, 146, 151, 151, 149, 140].map((x, i) => [
+      x / 1000,
+      (7 - i) * 0.005,
+      0,
+    ]),
+  )
+  fin(
+    [0.014, -0.031, 0],
+    [0.049, -0.018, 0],
+    [
+      [0.032, -0.05, 0],
+      [0.048, -0.052, 0],
+      [0.059, -0.045, 0],
+      [0.071, -0.032, 0],
+    ],
+  )
+  for (const s of [-1, 1]) {
+    fin(
+      [-0.078, -0.007, s * 0.026],
+      [-0.069, -0.022, s * 0.025],
+      [4, 10, 16, 23, 28, 31].map((h, i) => [-0.024 - 0.001 * i * i, -h / 1000, s * 0.034]),
+    )
+    fin(
+      [-0.065, -0.035, s * 0.014],
+      [-0.042, -0.043, s * 0.01],
+      [
+        [-0.051, -0.058, s * 0.021],
+        [-0.037, -0.063, s * 0.018],
+        [-0.02, -0.058, s * 0.013],
+      ],
+    )
+  }
+  const fish = b.finish(parent, false)
+  const beat = { value: 0 }
+  fish.traverse((o) => {
+    if (!(o instanceof Mesh)) return
+    const membrane = o.material === fins || o.material === fan
+    const dorsal = o.material === fan
+    o.material = o.material.clone()
+    o.material.customize = (shader: Shader) => {
+      shader.uniforms.beat = beat
+      if (membrane)
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '/*pigment*/',
+          `
+        float ray = st.x + .021*sin(5.*st.y+st.x);
+        float filaments=.5+.5*cos(25.133*ray+sin(31.*st.y+ray)*.34);
+        float flecks=fract(83. * sin(dot(floor(st*vec2(19.,63.)),vec2(2.147,1.532))));
+        float ridges=.5+.5*cos(6.283*ray);
+        float thin=smoothstep(.0,.89,st.y);
+        float rim=smoothstep(.915,1.,st.y);
+        diffuseColor.rgb*=.27+.38*thin+.29*ridges+.17*flecks;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.96,.69,.37),rim*.32);
+        totalEmissiveRadiance+=${dorsal ? 'vec3(.083,.127,.12)' : 'vec3(.18,.049,.012)'}*
+            (thin*(.39+.22*filaments+.19*flecks)+rim*.34)*(.72+.24*ridges);
+      `,
+        )
+      // A thin wet layer reflects a wide strip of the bright sky. Resolve the
+      // highlights with the perturbed scale normal so they shift as it moves.
+      if (o.material.bumpMap) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          'float extinction=',
+          `
+          vec3 ray=reflect(-eye,surfaceNormal);
+          float band=ray.y-.4+.09*ray.x;
+          float coat=pow(max(.0,1.-dot(eye,surfaceNormal)),3.);
+          vec3 sheen=vec3(.34,.66,.74)*(.17+coat);
+          result+=sheen*(.42*exp(-22.*band*band)+.55*exp(-280.*band*band)+.12);
+          float extinction=`,
+        )
+      }
+      shader.vertexShader =
+        'uniform float beat;\n' +
+        shader.vertexShader.replace(
+          '/*deform*/',
+          `
+        float bend=smoothstep(-.04,.17,position.x);
+        float a=beat-position.x*16.;
+        transformed.z+=.039*bend*sin(a);
+        transformed.x-=.006*bend*sin(a)*sin(a);
+        transformed.y+=.006*bend*cos(a);
+      `,
+        )
+    }
+  })
+  return { fish, beat }
+}
+
+export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette) {
+  const rig = new Group(),
+    water = new Group()
+  camera.add(rig)
+  scene.add(water)
+  const { left, right } = hands(rig, p)
+  const { base, reel, bend } = rod(rig, p)
+  const tackleGroup = new Group()
+  water.add(tackleGroup)
+  const { bob, connect } = tackle(tackleGroup, p)
+  const ripples = wake(water)
+  const { fish, beat } = perch(water, p)
+  rig.traverse((o) => o.layers.set(1))
+  water.visible = rig.visible = false
+  const [x, , z] = seats.pier
+  const landing = new Vector3(x - 0.073, 0, z - 1.09)
+  const tip = new Vector3(),
+    grip = new Vector3(),
+    target = new Vector3()
+  const drops = new Group()
+  const bead = new Batch()
+  for (let i = 0; i < 16; i++) {
+    bead.oval(p.enamel, 0, 0, 0, 0.004, 0.012, 0.004, 6)
+    bead.finish(drops, false)
+  }
+  water.add(drops)
+  function splash(point: Vector3, seconds: number) {
+    drops.visible = seconds >= 0 && seconds < 0.58
+    if (!drops.visible) return
+    drops.position.set(point.x, 0, point.z)
+    for (const [i, drop] of drops.children.entries()) {
+      const a = i * 2.4
+      const radius = 0.026 + seconds * (0.65 + 0.23 * Math.cos(i * 6.8))
+      const height = seconds * (2.1 + 0.64 * Math.sin(8 * i) - 4.905 * seconds)
+      drop.position.set(Math.sin(a) * radius, height, Math.cos(a) * radius)
+      drop.visible = height > 0
+    }
+  }
+
+  return (game: Fishing, time: number, view: View) => {
+    water.visible = rig.visible = game.active && view.mode === 'pier'
+    if (!rig.visible) return
+    const { phase, progress: u, seconds } = game
+    const retrieving = phase === 'reel' || phase === 'empty'
+    const carrying = phase === 'catch' || phase === 'release'
+    const cast = phase === 'cast' ? u : 1
+    const take = retrieving ? u : 0
+    const strike = phase === 'bite' ? envelope(u, 0.064, 0.89) : 0
+    const pull = strike * (0.5 + 0.5 * Math.sin(11 * seconds + Math.sin(6 * seconds)))
+    const sway = 0.003 * Math.sin(time * 1.84)
+    const lower = smooth(0.54, 0.83, take)
+    const lift = phase === 'reel' ? smooth(0.75, 1, take) : Number(carrying)
+    const distance = Math.min(0.21, 0.21 * camera.aspect)
+    base.visible = tackleGroup.visible = !carrying
+    drops.visible = false
+    if (!carrying) {
+      const ready = smooth(0, 0.26, cast)
+      const windup = envelope(cast / 0.49, 0.59, 0.69)
+      const flick = envelope((cast - 0.34) / 0.42, 0.38, 0.44)
+      const haul = envelope(take, 0.26, 0.58)
+      const angle =
+        -1.13 +
+        windup * 1.27 -
+        flick * 0.32 +
+        0.33 * haul -
+        0.045 * pull -
+        (1 - ready + lower) * 1.2 +
+        sway * 2
+      const yaw = 0.027 + 0.092 * flick - 0.14 * haul
+      base.position.set(
+        distance + windup * 0.042 - haul * 0.072,
+        -0.125 - 0.36 * (1 - ready + lower) + 0.088 * windup + 0.044 * haul + sway,
+        -0.432 + 0.078 * windup - flick * 0.048,
+      )
+      const roll = 0.37 - 0.31 * haul
+      base.rotation.set(angle, yaw, roll, 'YXZ')
+      const load =
+        0.109 +
+        0.43 * pull +
+        0.24 * flick -
+        0.22 * windup +
+        haul * (phase === 'reel' ? 0.72 + 0.072 * Math.sin(time * 14) : 0.12)
+      bend(load, tip)
+      reel.rotation.x = tau * (smooth(0.39, 0.97, cast) * 3 - smooth(0.05, 0.86, take) * 4)
+      right.hold(base.position.toArray(), [angle, yaw, roll])
+      const reach = smooth(0.74, 1, cast) * (1 - smooth(0.59, 0.793, take))
+      reel.localToWorld(grip.set(-0.076, 0.045, 0))
+      rig.worldToLocal(grip).lerp(target.set(-0.216, -0.44, -0.276), 1 - reach)
+      left.hold(grip.toArray(), [-0.11, 0, 0.87], 0.6 * (1 - reach))
+
+      // Flight starts at the moving tip. Once the float has landed it rides
+      // the surface in lake coordinates, independent of the player's eyes.
+      const flight = Math.max(0, (cast - 0.43) / 0.57)
+      const draw = smooth(0, 0.88, take)
+      const floating = bob.position
+      floating.set(
+        x - 0.48 + 0.084 * Math.sin(time * 0.73) + strike * 0.082 * Math.sin(seconds * 5),
+        0.007 * Math.cos(time * 4.3) - 0.101 * pull - 0.028 * strike,
+        z - 4.48 + 0.033 * Math.sin(time * 1.5),
+      )
+      floating.lerp(target.set(x, 0, z - 0.69), draw)
+      floating.lerp(target.copy(tip).add(grip.set(0, -0.58, 0.21 * windup)), 1 - flight)
+      floating.y += 4.08 * flight * (1 - flight)
+      bob.rotation.set(
+        0.084 * Math.cos(time * 4) + 0.4 * pull + 0.79 * (1 - flight),
+        0,
+        0.078 * Math.sin(time * 3) + 0.44 * strike,
+      )
+      connect(tip, camera.position, (0.25 - 0.212 * strike) * (1 - draw) * flight)
+      const t = game.afloat
+      ripples(
+        floating,
+        t,
+        phase === 'cast' ? 0 : (0.19 + 0.71 * strike + 0.48 * (1 - smooth(0, 1.6, t))) * (1 - draw),
+      )
+      if (phase === 'wait') splash(floating, t)
+    } else {
+      const since = phase === 'release' ? seconds - waterContact : -1
+      ripples(landing, Math.max(0, since), since < 0 ? 0 : 0.93 * (1 - smooth(0.32, 0.7, since)))
+      splash(landing, since)
+    }
+    fish.visible = lift > 0
+    if (!fish.visible) return
+    const release = phase === 'release' ? seconds / waterContact : 0
+    const extend = smooth(0, 0.92, release)
+    const slip = smooth(0.53, 1.1, release)
+    const depth = Math.max(0.358, 0.292 / camera.aspect)
+    const y = -0.036 - 0.35 * (1 - lift) + sway - extend * 0.116
+    const zHand = -depth - 0.343 * extend
+    const separate = smooth(0.44, 0.98, release)
+    for (const s of [-1, 1]) {
+      const hand = s < 0 ? left : right
+      hand.hold(
+        [
+          s * (0.044 + 0.11 * separate) - 0.016,
+          y - 0.035 - 0.43 * smooth(0.77, 1.56, release),
+          zHand + 0.015,
+        ],
+        [0.235, 0.17 * s, -s * (1.32 - separate * 0.54)],
+        -0.26 - 0.43 * separate,
+      )
+    }
+    // The fish leaves both palms together and turns into the water head first.
+    const pos = fish.position
+    rig.localToWorld(pos.set(-0.012 * extend, y, zHand))
+    pos.lerp(landing, slip)
+    pos.y -= 0.35 * Math.max(0, release - 1)
+    pos.x -= 0.39 * Math.max(0, release - 1)
+    beat.value = time * 7.1 + 1.06 * Math.sin(time * 2.8) + 7 * slip
+    fish.rotation.set(
+      view.pitch + 0.071 * Math.sin(time * 3.8),
+      0.11 - slip * 0.61,
+      -0.059 + 0.032 * Math.cos(time * 5.2) + 0.61 * slip,
+    )
+  }
+}

@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mökki · Bilder im Vergleich</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #081521;
+        color: #f2f0e8;
+        font:
+          15px/1.5 'Segoe UI',
+          system-ui,
+          sans-serif;
+      }
+      main {
+        width: min(96vw, 1520px, max(76vw, (100svh - 150px) * 1.6));
+        margin: auto;
+        padding: 18px 0;
+      }
+      header,
+      nav,
+      footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      h1 {
+        font:
+          normal 40px/1 Georgia,
+          serif;
+        margin: 0;
+        letter-spacing: -2px;
+      }
+      button {
+        font: inherit;
+        color: #d0e0e8;
+        padding: 7px 11px;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #1b344a;
+      }
+      button[aria-pressed='true'] {
+        background: #f5ddaf;
+        color: #142337;
+      }
+      figure {
+        --cut: 45%;
+        position: relative;
+        margin: 16px 0;
+        overflow: hidden;
+        line-height: 0;
+        background: #142335;
+        box-shadow: 0 16px 65px #0005;
+        border-radius: 5px;
+      }
+      img {
+        width: 100%;
+        height: auto;
+        display: block;
+        pointer-events: none;
+      }
+      #previous {
+        position: absolute;
+        inset: 0;
+        clip-path: inset(0 calc(100% - var(--cut)) 0 0);
+      }
+      b {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        padding: 4px 12px;
+        color: white;
+        background: #091725c9;
+        border-radius: 4px;
+        font:
+          600 13px/1.6 'Segoe UI',
+          sans-serif;
+      }
+      b:last-of-type {
+        left: auto;
+        right: 12px;
+        color: #fce5b4;
+      }
+      i {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: var(--cut);
+        background: #fff7da;
+        width: 2px;
+        box-shadow: 0 0 8px #0009;
+      }
+      i:before {
+        content: '‹  ›';
+        display: grid;
+        place-content: center;
+        white-space: pre;
+        color: #172b3d;
+        background: #fff7da;
+        border-radius: 50%;
+        box-shadow: 0 2px 8px #0004;
+        width: 42px;
+        height: 42px;
+        position: absolute;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        font:
+          600 23px/1 'Segoe UI',
+          sans-serif;
+      }
+      input {
+        margin: 0;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        cursor: ew-resize;
+        appearance: none;
+        opacity: 0;
+        touch-action: none;
+      }
+      input::-webkit-slider-thumb {
+        appearance: none;
+        width: 1px;
+        height: 1px;
+      }
+      figure:has(:focus-visible) {
+        outline: 2px solid #f5ddaf;
+        outline-offset: 3px;
+      }
+      footer {
+        color: #b8c7cd;
+        font-size: 14px;
+        align-items: baseline;
+      }
+      #detail {
+        color: #f5ddaf;
+      }
+      a {
+        color: #eff5f7;
+        text-underline-offset: 3px;
+      }
+      @media (max-width: 800px) {
+        main {
+          width: 94vw;
+        }
+        nav {
+          gap: 1px;
+        }
+        button {
+          padding: 6px;
+        }
+        footer {
+          font-size: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Mökki</h1>
+        <nav aria-label="Motive"></nav>
+      </header>
+      <figure>
+        <img id="current" alt="Aktuelle Fassung" />
+        <img id="previous" alt="Frühere Fassung" />
+        <b>Vorher</b><b>Jetzt</b><i aria-hidden="true"></i>
+        <input type="range" min="0" max="100" value="45" aria-label="Anteil der früheren Fassung" />
+      </figure>
+      <footer>
+        <span id="detail" aria-live="polite"></span><a href="../rucksack.mp4">Rucksack mit Spielton ↗</a>
+      </footer>
+      <p style="color: #9bafb9; font-size: 13px">
+        Zum Vergleichen ziehen oder die Pfeiltasten benutzen. Die Aufnahmen stammen aus dem laufenden Spiel.
+        Wind, Tiere und Licht bewegen sich zwischen den Aufnahmen.
+      </p>
+    </main>
+    <script>
+      const scenes = [
+        [
+          'Start',
+          'start',
+          'start',
+          'Schnee auf den Zweigen, Preiselbeeren im Vordergrund und der Mond über dem Steg.',
+        ],
+        [
+          'Hände',
+          'hands',
+          'sturmlicht',
+          'Die linke Hand trägt die Laterne. Das warme Licht fällt auf die Ledernähte und den rechten Handschuh.',
+        ],
+        [
+          'Hütte',
+          'cabin',
+          'huette',
+          'Licht fällt zwischen die Möbel. Achte auf die Regalböden und die Decke am Ofen.',
+        ],
+        [
+          'Sauna',
+          'heat',
+          'sauna',
+          'Die Bank wirft weiche Schatten auf die unteren Stufen. Am Fenster sitzt Raureif.',
+        ],
+        [
+          'See',
+          'bay',
+          'pier',
+          'Die Wellen brechen das Spiegelbild des Mondes. Über dem Wasser zieht flacher Dunst.',
+        ],
+        ['Rentiere', 'rentiere', 'rentiere', 'Fellrichtung, Gelenke und die Haltung von Kopf und Ohren.'],
+        [
+          'Angeln',
+          'angeln',
+          'angeln',
+          'Genähte Lederhandschuhe mit beweglichen Fingern und gestrickten Bündchen.',
+        ],
+      ]
+      const el = (selector) => document.querySelector(selector)
+      for (const [name, before, after, detail] of scenes) {
+        const item = document.createElement('button')
+        item.textContent = name
+        item.onclick = () => {
+          el('#previous').src = before + '.jpg'
+          el('#current').src = '../' + after + '.jpg'
+          el('#detail').textContent = detail
+          for (const b of document.querySelectorAll('nav button'))
+            b.setAttribute('aria-pressed', String(b === item))
+        }
+        el('nav').append(item)
+      }
+      el('input').oninput = (e) => el('figure').style.setProperty('--cut', e.target.value + '%')
+      el('button').click()
+    </script>
+  </body>
+</html>
