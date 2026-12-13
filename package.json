@@ -13,7 +13,8 @@
     "build": "npm run check && vite build --base=./ && node scripts/offline.mjs",
     "test:dist": "node tests/distribution.mjs",
     "preview": "vite preview --host 127.0.0.1",
-    "test:browser": "node tests/play.mjs"
+    "test:browser": "node tests/play.mjs",
+    "test:stay": "node tests/stay.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "5.3.2",

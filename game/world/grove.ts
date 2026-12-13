@@ -1,5 +1,6 @@
 import type { Weather } from '../weather.ts'
 import { spindrift } from './spindrift.ts'
+import type { TravelMode } from '../player.ts'
 import {
   DataTexture,
   DoubleSide,
@@ -26,13 +27,22 @@ import {
   snow,
   type Grounds,
 } from '../grounds.ts'
-import { SnowMarks, visibleFraction, type SnowPrint } from './snowprint.ts'
+import {
+  SnowMarks,
+  visibleFraction,
+  type SnowPrint,
+  type MarkAnimal,
+  atlasSize,
+  snowPixel,
+  snowDensity,
+  snowProjection,
+} from './snowprint.ts'
 import { boughs, clearance } from './branches.ts'
 import { berryBeds, willows } from './understory.ts'
 import { mineral } from './mineral.ts'
 import { banks, lakesidePath, settledSnow } from './snowbanks.ts'
 import { Batch, sequence, random, type Maps, type Palette } from './kit.ts'
-import { pathDistance, island, northCoast, isleSnow, isleRadius, radius } from '../region.ts'
+import { pathDistance, island, northCoast, isleSnow, isleRadius } from '../region.ts'
 import { backcountry } from './backcountry.ts'
 import { woodlandWind } from './wind.ts'
 
@@ -279,6 +289,7 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
       z = beach(x) - 1.5 - 21 * random()
     pine(x, 0.072, z, 1.64 + random() * (4.51 + 1.53 * Math.cos(x * 0.24)), true)
   }
+  const flurries: number[][] = []
   for (const [x, z, h] of [
     [10.7, -3.6, 11],
     [10.33, 0.83, 8.8],
@@ -299,6 +310,7 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
     [-1.17, 11.47, 1.58],
   ]) {
     pine(x, snow(x, z), z, h)
+    flurries.push([x + Math.min(0.86, h * 0.092), z, snow(x, z) + h * 0.4])
   }
   reflected.finish(scene, false).traverse((node) => node.layers.set(2))
   branches.finish(scene)
@@ -458,18 +470,16 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
     }
   }
   // Project indentations directly onto the terrain. The mask follows the actual snow surface on slopes.
-  // Each step updates a 14×14 patch instead of uploading the entire surface.
-  const size = 4096,
-    span = 2 * (radius + 2),
-    density = size / span
+  const size = atlasSize,
+    density = 20
   const pixels = new Uint8Array(size * size * 4)
   const prints = new DataTexture(pixels, size, size)
   prints.minFilter = prints.magFilter = LinearFilter
   prints.colorSpace = SRGBColorSpace
   const brushCanvas = document.createElement('canvas')
-  brushCanvas.width = brushCanvas.height = 72
+  brushCanvas.width = brushCanvas.height = Math.ceil(1.28 * snowDensity(0)) * 2 + 6
   const ctx = brushCanvas.getContext('2d', { willReadFrequently: true })!
-  const powder = spindrift(scene)
+  const powder = spindrift(scene, flurries)
   const accumulation = { value: 0 }
   const marks = new SnowMarks(refresh)
   mat.customize = (s) => {
@@ -478,14 +488,14 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
     s.uniforms.accumulation = accumulation
     s.uniforms.tracks = { value: prints }
     s.vertexShader =
-      'out vec2 trackUV; uniform float accumulation; uniform highp sampler2D tracks;\n' +
+      snowProjection +
+      'uniform float accumulation; uniform highp sampler2D tracks;\n' +
       s.vertexShader.replace(
         '/*deform*/',
         `/*deform*/
-        trackUV=vec2(position.x,position.z)/${span.toFixed(1)}+.5;
         float strip=sin(position.x*1.64+sin(position.z*3.81)+position.z*4.2);
         float ripples=.7*strip+.3*cos(position.z*8.71+position.x*2.81);
-        vec4 imprint=textureLod(tracks,trackUV,0.);
+        vec4 imprint=textureLod(tracks,printUV(position.xz),0.);
         float shovel=smoothstep(.19,.71,imprint.g-imprint.b);
         float bank=smoothstep(.19,.71,imprint.r-imprint.b);
         float snowDepth=accumulation*(.012+.037*max(ripples,0.))*smoothstep(.02,.295,position.y)*color.r;
@@ -493,15 +503,16 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
         transformed.y+=imprint.a*mix(mix(-.027,-.066,shovel),.069,bank);`,
       )
     s.fragmentShader =
-      'in vec2 trackUV; uniform highp sampler2D tracks;uniform vec4 animal;uniform vec3 bunny;\n' +
+      snowProjection +
+      'uniform highp sampler2D tracks;uniform vec4 animal;uniform vec3 bunny;\n' +
       s.fragmentShader
         .replace(
           '/*pigment*/',
           `/*pigment*/
-      vec4 foot=texture(tracks,trackUV);
+      vec4 foot=texture(tracks,printUV(worldSurface.xz));
       float lane=smoothstep(.19,.71,foot.g-foot.b);
       float lip=smoothstep(.19,.71,foot.r-foot.b);
-      vec2 soil=(trackUV-.5)*${span.toFixed(1)};
+      vec2 soil=worldSurface.xz;
       float nearSnow=1.-smoothstep(5.,18.,length(vViewPosition));
       vec2 offset=soil-animal.xy;
       float paw=dot(offset,animal.zw);
@@ -567,23 +578,103 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
         lightSum.directDiffuse+=incident*vec3(.083,.155,.227)*forward*(1.-compacted);`,
         )
   }
-  const extent = (point: SnowPrint) => (point.radius ? Math.ceil((point.radius + 0.55) * density) + 2 : 7)
+  const extent = (point: SnowPrint) => (point.radius ? point.radius + 0.55 : point.gear ? 0.423 : 0.23)
   function refresh(mark: SnowPrint) {
-    const half = extent(mark)
-    const patch = 2 * half
-    const x0 = Math.floor(size / 2 + mark.x * density) - half,
-      z0 = Math.floor(size / 2 + mark.z * density) - half
-    ctx.clearRect(0, 0, patch, patch)
+    const reach = extent(mark)
+    const w = Math.ceil(reach * snowDensity(mark.x)) + 2,
+      h = Math.ceil(reach * snowDensity(mark.z)) + 2
+    const x0 = Math.floor(snowPixel(mark.x)) - w,
+      z0 = Math.floor(snowPixel(mark.z)) - h
+    ctx.clearRect(0, 0, 2 * w, 2 * h)
     for (const pt of marks.strokes) {
       // Redraw nearby prints when an old print in a crossed trail expires.
-      const margin = (half + extent(pt) + 1) / density
+      const margin = (reach + extent(pt)) * 1.27 + 0.24
       if (Math.abs(pt.x - mark.x) > margin || Math.abs(pt.z - mark.z) > margin) continue
       const opacity = visibleFraction(pt, marks.depth)
       if (!opacity) continue
       ctx.save()
       ctx.globalAlpha = opacity
-      ctx.translate(size / 2 + pt.x * density - x0, size / 2 + pt.z * density - z0)
+      ctx.translate(snowPixel(pt.x) - x0, snowPixel(pt.z) - z0)
+      ctx.scale(snowDensity(pt.x) / density, snowDensity(pt.z) / density)
       ctx.rotate(-pt.yaw)
+      if (pt.gear) {
+        ctx.scale(density, density)
+        if (pt.gear === 'ski') {
+          // Two shallow runners with packed bottoms and displaced powder
+          // outboard. Pad both ends so consecutive segments overlap.
+          for (const side of [-1, 1]) {
+            const x = side * 0.158
+            ctx.fillStyle = '#eeeef9d1'
+            ctx.fillRect(x + side * 0.069 - 0.018, -0.285, 0.036, 0.57)
+            ctx.fillStyle = '#31465fcf'
+            ctx.fillRect(x - 0.053, -0.285, 0.106, 0.57)
+            ctx.fillStyle = '#90a2bee9'
+            ctx.fillRect(x - 0.019, -0.285, 0.038, 0.57)
+          }
+        } else if (pt.gear === 'shoe') {
+          // A broad frame, transverse straps and a narrow trailing heel.
+          ctx.beginPath()
+          ctx.moveTo(0, -0.313)
+          ctx.bezierCurveTo(-0.161, -0.314, -0.161, 0.03, -0.069, 0.223)
+          ctx.lineTo(-0.054, 0.29)
+          ctx.lineTo(0.054, 0.29)
+          ctx.lineTo(0.069, 0.223)
+          ctx.bezierCurveTo(0.161, 0.03, 0.161, -0.314, 0, -0.313)
+          ctx.closePath()
+          ctx.fillStyle = '#637f99d0'
+          ctx.fill()
+          ctx.lineWidth = 0.039
+          ctx.strokeStyle = '#e1f0ffab'
+          ctx.stroke()
+          ctx.lineWidth = 0.02
+          ctx.strokeStyle = '#233248e8'
+          ctx.stroke()
+          ctx.fillStyle = '#1b2535d9'
+          for (let j = 0; j < 4; j++) ctx.fillRect(-0.086, -0.201 + 0.061 * j, 0.172, 0.024)
+          ctx.fillRect(-0.044, 0.058, 0.088, 0.099)
+        } else {
+          ctx.beginPath()
+          ctx.arc(0, 0, 0.041, 0, Math.PI * 2)
+          ctx.fillStyle = '#101825df'
+          ctx.fill()
+          ctx.strokeStyle = '#ebf6ff9b'
+          ctx.lineWidth = 0.017
+          ctx.stroke()
+        }
+        ctx.restore()
+        continue
+      }
+      if (pt.animal) {
+        // Stamp the actual foot contacts. A hare leaves two long parallel
+        // hind prints ahead of its small, staggered forefoot pair.
+        ctx.scale(density, density)
+        const imprint = (x: number, z: number, w: number, d: number, roll = 0) => {
+          ctx.beginPath()
+          ctx.ellipse(x, z, w, d, roll, 0, 2 * Math.PI)
+          ctx.lineWidth = 0.025
+          ctx.strokeStyle = '#abc5e78f'
+          ctx.stroke()
+          ctx.fillStyle = '#0c1621e7'
+          ctx.fill()
+        }
+        if (pt.animal === 'hare') {
+          for (const side of [-1, 1]) {
+            imprint(side * 0.067, -0.071, 0.038, 0.089, side * 0.148)
+            imprint(side * 0.026, 0.104 + side * 0.053, 0.031, 0.043)
+          }
+        } else if (pt.animal === 'fox') {
+          imprint(0, 0.019, 0.046, 0.037)
+          for (const side of [-1, 1]) {
+            imprint(side * 0.042, -0.016, 0.016, 0.021, side * 0.39)
+            imprint(side * 0.016, -0.046, 0.014, 0.021, side * 0.07)
+          }
+        } else {
+          if (pt.animal === 'calf') ctx.scale(0.76, 0.76)
+          for (const side of [-1, 1]) imprint(side * 0.042, 0, 0.032, 0.074, side * -0.181)
+        }
+        ctx.restore()
+        continue
+      }
       if (pt.radius) {
         const width = pt.radius * density
         const start = -0.57 * density
@@ -618,7 +709,7 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
         ctx.restore()
         continue
       }
-      const scale = (size * 42) / (span * 2048)
+      const scale = (density * 42) / 2048
       ctx.scale(scale, scale)
       const grad = ctx.createLinearGradient(-4, 0, 4, 0)
       grad.addColorStop(0, '#edf5ffeb')
@@ -645,21 +736,36 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
       }
       ctx.restore()
     }
-    const data = ctx.getImageData(0, 0, patch, patch).data
-    for (let row = 0; row < patch; row++) {
+    const data = ctx.getImageData(0, 0, 2 * w, 2 * h).data
+    for (let row = 0; row < 2 * h; row++) {
       const offset = ((z0 + row) * size + x0) * 4
-      pixels.set(data.subarray(row * patch * 4, (row + 1) * patch * 4), offset)
-      prints.addUpdateRange(offset, patch * 4)
+      pixels.set(data.subarray(row * w * 8, (row + 1) * w * 8), offset)
+      prints.addUpdateRange(offset, w * 8)
     }
     prints.needsUpdate = true
   }
-  function stamp(x: number, z: number, yaw: number, left: boolean) {
-    const side = left ? -0.107 : 0.107
-    marks.add(x + Math.cos(yaw) * side, z - Math.sin(yaw) * side, yaw + (left ? 0.088 : -0.088))
+  function ski(x: number, z: number, yaw: number) {
+    if (deckHeight(x, z) !== undefined || snow(x, z) < 0.045) return marks.endSki()
+    marks.ski(x, z, yaw)
+  }
+  function stamp(x: number, z: number, yaw: number, left: boolean, mode: TravelMode = 'foot') {
+    const side = (left ? -1 : 1) * (mode === 'shoe' ? 0.162 : mode === 'ski' ? 0.377 : 0.107)
+    if (mode !== 'ski') marks.endSki()
+    marks.add(
+      x + Math.cos(yaw) * side,
+      z - Math.sin(yaw) * side,
+      yaw + (left ? 0.088 : -0.088),
+      0,
+      undefined,
+      mode === 'ski' ? 'pole' : mode === 'shoe' ? 'shoe' : undefined,
+    )
   }
   function drawClear(x: number, z: number, yaw: number, radius = 0.5) {
     if (deckHeight(x, z) !== undefined || snow(x, z) < 0.05) return false
     return marks.add(x, z, yaw, radius)
+  }
+  const markAnimal: MarkAnimal = (x, z, yaw, kind) => {
+    if (deckHeight(x, z) === undefined && snow(x, z) > 0.045) marks.add(x, z, yaw, 0, kind)
   }
   function restoreTracks(data: unknown, depth = 0) {
     if (!marks.restore(data, depth)) return false
@@ -682,6 +788,22 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
       stamp(x + 0.05 * Math.sin(j * 0.87), z, Math.atan2(x - lakesidePath(z - 0.34), 0.34), j % 2 === 0)
     }
     for (let j = 0; j < 5; j++) stamp(-2.58 - 0.49 * j, 3.31 + 0.768 * j, -0.57, j % 2 !== 0)
+    // An incoming pair of tracks crosses the footpath, then turns uphill
+    // into the sheltered willows behind the cabin.
+    for (let j = 0; j < 17; j++) {
+      const t = j / 16,
+        x = 0.56 + 3.86 * t + 0.38 * Math.sin(t * 4.87)
+      const z = 6.33 + 4.09 * t * t
+      const yaw = Math.atan2(-3.86 - 1.85 * Math.cos(t * 4.87), -8.18 * t)
+      const side = (j % 2 ? 1 : -1) * 0.121
+      markAnimal(x + Math.cos(yaw) * side, z - Math.sin(yaw) * side, yaw, 'deer')
+      markAnimal(
+        x + Math.cos(yaw) * (side * 0.76 + 0.53),
+        z - Math.sin(yaw) * (side * 0.76 + 0.53),
+        yaw,
+        'calf',
+      )
+    }
     // First upload and full resets include all the cleared texels.
     prints.clearUpdateRanges()
     prints.needsUpdate = true
@@ -703,6 +825,9 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
   }
   return {
     stamp,
+    ski,
+    markAnimal,
+    surface: { texture: prints },
     resetTracks,
     exportTracks: () => marks.export(),
     restoreTracks,

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { source } from '../game/engine/glsl.ts'
+import { Device } from '../game/engine/gpu.ts'
+import { DataTexture } from '../game/engine/scene.ts'
 import { PlaneGeometry, Mesh, Scene, SurfaceMaterial, InstancedMesh, Texture } from '../game/engine/index.ts'
 
 const scene = new Scene()
@@ -9,6 +11,40 @@ const basic = new SurfaceMaterial()
 const grain = new Texture()
 const mapped = new SurfaceMaterial({ map: grain, bumpMap: grain, roughnessMap: grain })
 const plain = new Mesh(plane, basic)
+
+test('snow updates coalesce rows into independent rectangles and restore unpack state', () => {
+  const calls = [],
+    states = []
+  const noop = () => {}
+  const device = new Device({
+    TEXTURE_2D: 3553,
+    TEXTURE_3D: 32879,
+    getExtension: () => null,
+    createTexture: () => ({}),
+    bindTexture: noop,
+    pixelStorei: (name, value) => {
+      if (name === 'row') states.push(value)
+    },
+    UNPACK_ROW_LENGTH: 'row',
+    texImage2D: noop,
+    texParameteri: noop,
+    generateMipmap: noop,
+    texSubImage2D: (_t, _level, x, y, w, h, _f, _s, _data, offset) => calls.push([x, y, w, h, offset]),
+  })
+  const texture = new DataTexture(new Uint8Array(256), 8, 8)
+  device.bindTexture(texture)
+  for (const y of [1, 2, 3]) texture.addUpdateRange(y * 32 + 4, 16)
+  for (const y of [4, 5]) texture.addUpdateRange(y * 32 + 12, 12)
+  texture.needsUpdate = true
+  device.bindTexture(texture)
+  device.bindTexture(texture)
+  assert.deepEqual(states, [8, 0])
+  assert.deepEqual(calls, [
+    [1, 1, 4, 3, 36],
+    [3, 4, 3, 2, 140],
+  ])
+  assert.equal(texture.ranges.length, 0)
+})
 
 test('mapped, flat and instanced planks share one lighting fragment stage', () => {
   const a = source(plain, basic, scene)

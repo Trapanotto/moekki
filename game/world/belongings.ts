@@ -1,0 +1,345 @@
+import { Group, Vector3, type PerspectiveCamera, type Scene } from '../engine/index.ts'
+import type { Evening } from '../evening.ts'
+import type { View } from './scene.ts'
+import { type FocusTarget, type Grounds, floor, deckHeight, clamp } from '../grounds.ts'
+import { Stay, points } from '../life.ts'
+import { Batch, type Palette, plain, light, sequence } from './kit.ts'
+import { coffee, bucket, firewood } from './carry.ts'
+import { stormlight } from './stormlight.ts'
+import { vapor } from './hearth.ts'
+import { hands, knit } from './hands.ts'
+import { wilderness, cabinBedTarget, cabinDoorTarget } from './wilderness.ts'
+import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
+
+export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, world: Grounds) {
+  const room = keepsakes(scene, p, world)
+  const forest = wilderness(scene, p, world)
+  const entrance: FocusTarget = { id: 'door', pos: cabinDoorTarget(false), half: [0.65, 1.06, 0.06] }
+  const targets: FocusTarget[] = [
+    ...points,
+    { id: 'drawer', pos: drawerTarget, half: [0.34, 0.116, 0.114] },
+    { id: 'cupboard', pos: cupboardTarget, half: [0.24, 0.35, 0.1] },
+    entrance,
+    { id: 'refuge', pos: cabinBedTarget, half: [0.51, 0.242, 1.13] },
+  ]
+  const base = new Group()
+  scene.add(base)
+  const cup = coffee(base, p),
+    pail = bucket(base, p),
+    lamp = stormlight(base, p)
+  const places = { coffee: cup.cup, water: pail.body, wood: firewood(base, p), lamp: lamp.body }
+  const oil = light(scene, 0, 0, 0, 0, 3.5, 0xff993e)
+  const cookware = new Batch()
+  let lastStay: Stay | undefined
+  cookware.turn(
+    p.blue,
+    0,
+    0,
+    0,
+    [
+      [0, 0],
+      [0.113, 0],
+      [0.134, 0.02],
+      [0.14, 0.133],
+      [0.146, 0.137],
+      [0.146, 0.145],
+      [0.127, 0.145],
+      [0.126, 0.021],
+      [0, 0.021],
+    ],
+    44,
+  )
+  cookware.turn(
+    p.enamel,
+    0,
+    0.135,
+    0,
+    [
+      [0.141, 0],
+      [0.148, 0.003],
+      [0.148, 0.009],
+      [0.125, 0.009],
+      [0.125, 0.002],
+    ],
+    48,
+  )
+  for (const sign of [-1, 1]) {
+    for (const z of [-0.047, 0.047])
+      cookware.stick(p.graphite, [sign * 0.132, 0.098, z], [sign * 0.176, 0.112, z], 0.009)
+    cookware.stick(p.smoked, [sign * 0.176, 0.112, -0.057], [sign * 0.176, 0.112, 0.057], 0.014)
+  }
+  const pot = cookware.finish(scene)
+  pot.position.set(2.182, 1.548, -1.623)
+  const recipes = [0, 1].map((fish) => {
+    const soup = new Batch(),
+      rnd = sequence(958),
+      cream = plain(fish ? '#f2c87f' : '#d4af78')
+    soup.pole(cream, 0, 0.105, 0, 0.124, 0.006, 0, 0, 0.124, 40)
+    const colors = (
+      fish ? ['#fc944c', '#fff3c2', '#cf752e', '#547341'] : ['#f2d9b1', '#caa77c', '#a75d35', '#933647']
+    ).map(plain)
+    for (let i = 0; i < 86; i++) {
+      const r = Math.sqrt(rnd()) * 0.114,
+        a = rnd() * 6.28,
+        w = (0.003 + rnd() ** 3 * 0.009) * (fish ? 1 : 0.65)
+      soup.oval(colors[i % 4], r * Math.cos(a), 0.109, r * Math.sin(a), w, w * 0.51, w * 0.73, 6)
+    }
+    return soup.finish(pot, false)
+  })
+  const steam = vapor(pot, [0, 0.13, 0], 0.195, 0.26, 0xffeddb)
+  const shoeKit = [false, true].map((ski) =>
+    [-1, 1].map((sign) => {
+      const b = new Batch()
+      if (ski) {
+        b.board(p.red, 0, 0.022, 0, 0.08, 0.035, 1.68, 0.014)
+        for (const j of [-1, 1]) b.board(p.ash, j * 0.024, 0.04, 0, 0.005, 0.004, 1.664)
+        for (let j = 0; j < 6; j++) {
+          const ang = 0.084 + 0.12 * j
+          b.board(
+            p.red,
+            0,
+            0.025 + 0.0025 * j * j,
+            -0.83 - 0.04 * j,
+            0.079 - j * 0.005,
+            0.031,
+            0.055,
+            0.009,
+            0,
+            ang,
+          )
+        }
+        b.board(p.nickel, 0, 0.053, -0.168, 0.064, 0.037, 0.089, 0.009)
+        b.board(p.graphite, 0, 0.052, 0.116, 0.068, 0.019, 0.133)
+      } else {
+        const point = (j: number): [number, number, number] => [
+          0.113 * Math.cos((j * Math.PI) / 12),
+          0.025 + 0.048 * Math.max(0, -Math.sin((j * Math.PI) / 12)) ** 5,
+          0.389 * Math.sin((j * Math.PI) / 12),
+        ]
+        for (let j = 0; j < 24; j++) {
+          b.stick(p.ash, point(j), point(j + 1), 0.012)
+          b.stick(p.rail, point(j), point(17 - j), 0.003)
+        }
+        for (let j = 6; j < 18; j++) b.stick(p.rail, point(j), point(12 - j), 0.003)
+        b.board(p.smoked, 0, 0.037, 0, 0.139, 0.023, 0.24)
+      }
+      b.oval(p.linenDark, 0, 0.105, -0.043, 0.072, 0.076, 0.158, 12)
+      b.oval(p.graphite, 0, 0.069, -0.043, 0.074, 0.032, 0.164, 14)
+      b.oval(p.smoked, 0, 0.16, 0.023, 0.074, 0.119, 0.082, 12)
+      for (let i = 0; i < 4; i++)
+        b.stick(p.ash, [-0.051, 0.169, -0.108 + 0.023 * i], [0.051, 0.169, -0.079 + 0.023 * i], 0.003)
+      const body = b.finish(scene, false)
+      const cuff = new Batch()
+      cuff.turn(
+        p.linenDark,
+        0,
+        0,
+        0,
+        [
+          [0.068, -0.025],
+          [0.08, 0.004],
+          [0.077, 0.032],
+          [0.087, 0.055],
+          [0.078, 0.062],
+          [0.09, 0.09],
+          [0.083, 0.108],
+          [0.084, 0.19],
+          [0.078, 0.269],
+          [0.083, 0.355],
+          [0.075, 0.39],
+        ],
+        16,
+      )
+      cuff.turn(
+        p.graphite,
+        0,
+        0,
+        0,
+        [
+          [0.076, -0.005],
+          [0.081, 0.001],
+          [0.081, 0.016],
+          [0.078, 0.02],
+        ],
+        16,
+      )
+      cuff.stick(p.smoked, [sign * 0.079, 0.033, 0], [sign * 0.079, 0.35, 0], 0.004)
+      cuff.oval(p.linenDark, 0, 0.366, 0, 0.086, 0.098, 0.09, 16)
+      const shin = cuff.finish(body, false)
+      shin.position.set(0, 0.194, 0.015)
+      const pants = new Batch()
+      pants.turn(
+        p.linenDark,
+        0,
+        0,
+        0,
+        [
+          [0.073, -0.027],
+          [0.084, 0.012],
+          [0.085, 0.029],
+          [0.081, 0.037],
+          [0.09, 0.068],
+          [0.085, 0.086],
+          [0.099, 0.247],
+          [0.107, 0.407],
+          [0.094, 0.47],
+          [0, 0.48],
+        ],
+        24,
+      )
+      pants.stick(p.smoked, [sign * 0.083, 0.056, 0], [sign * 0.103, 0.4, 0], 0.004)
+      pants.board(p.linenDark, 0, 0.226, -0.093, 0.111, 0.139, 0.022, 0.012)
+      pants.board(p.graphite, 0, 0.281, -0.11, 0.118, 0.044, 0.013, 0.005)
+      pants.oval(p.nickel, 0, 0.272, -0.118, 0.005, 0.005, 0.003, 8)
+      const thigh = pants.finish(body, false)
+      return { body, sign, shin, thigh }
+    }),
+  )
+  // Continue the trousers under the hem. Taper the torso away from the
+  // eye so a steep downward view never sees the inside of the body mesh.
+  const pullover = new Batch()
+  pullover.turn(
+    knit(p),
+    0,
+    0,
+    0,
+    [
+      [0.243, 0.803],
+      [0.269, 0.852],
+      [0.277, 0.898],
+      [0.272, 0.91],
+      [0.273, 0.922],
+      [0.262, 0.973],
+      [0.228, 1.078],
+      [0.21, 1.22],
+      [0.178, 1.384],
+      [0.126, 1.525],
+      [0.12, 1.7],
+    ],
+    48,
+  )
+  const sweater = pullover.finish(scene, false)
+  sweater.scale.z = 0.8
+  const rig = new Group(),
+    tool = new Group()
+  camera.add(rig)
+  rig.scale.setScalar(0.49)
+  rig.add(tool)
+  const grip = hands(rig, p)
+  const blade = new Batch()
+  blade.stick(p.ash, [0, 0.21, 0.15], [0, -0.46, -0.75], 0.021)
+  blade.stick(p.iron, [0, 0.12, 0.03], [0, 0.23, 0.16], 0.026)
+  blade.board(p.red, 0, -0.519, -0.82, 0.44, 0.035, 0.364, 0.018, 0, -0.46)
+  blade.board(p.nickel, 0, -0.606, -0.994, 0.445, 0.022, 0.048, 0.005, 0, -0.46)
+  for (const i of [-1, 1]) blade.board(p.red, i * 0.218, -0.473, -0.829, 0.016, 0.094, 0.355, 0.008, 0, -0.46)
+  for (const i of [-1, 0, 1])
+    blade.board(p.iron, i * 0.107, -0.497, -0.82, 0.015, 0.02, 0.299, 0.006, 0, -0.46)
+  blade.finish(tool, false)
+  const load = new Batch()
+  for (let i = 0; i < 7; i++)
+    load.oval(p.snow, 0.1 * Math.sin(i * 7), -0.43, -0.834 + 0.053 * Math.cos(i * 2), 0.103, 0.061, 0.078)
+  const powder = load.finish(tool, false)
+  const point = new Vector3()
+  return (stay: Stay, s: Evening, t: number, dt: number, view: View | undefined, photo: boolean) => {
+    room.update(dt, stay.drawer, stay.cupboard)
+    forest.update(dt, stay.door)
+    entrance.pos = cabinDoorTarget(stay.door)
+    entrance.half = stay.door ? [0.069, 1.06, 0.65] : [0.65, 1.06, 0.06]
+    targets[2].pos = stay.drawer ? drawerTargetOpen : drawerTarget
+    targets[3].pos = stay.cupboard ? cupboardTargetOpen : cupboardTarget
+    if (!world.focusExtra || lastStay !== stay) {
+      lastStay = stay
+      world.focusExtra = () => (stay.targets.length ? targets.concat(stay.targets) : targets)
+    }
+    for (const key of ['wood', 'coffee', 'lamp', 'water'] as const) {
+      const m = stay.placed[key],
+        o = places[key]
+      o.visible = !!m
+      if (!m) continue
+      o.position.set(...m.pos)
+      o.rotation.y = m.yaw
+      if (key === 'wood') o.position.y += 0.057
+      if (key === 'water') {
+        pail.clock.value = t
+        pail.surface.position.y = 0.095 + 0.025 * m.quantity
+      }
+      if (key === 'coffee') {
+        o.position.y += 0.055
+        cup.surface.position.y = -0.039 + 0.026 * m.quantity
+        cup.steam(t, 0.114 * m.quantity)
+      }
+    }
+    oil.intensity = stay.placed.lamp ? 1.81 : 0
+    if (stay.placed.lamp) {
+      oil.position.copy(lamp.body.position)
+      oil.position.y += 0.14
+      lamp.burn(t)
+    }
+    recipes.forEach((food, i) => {
+      food.visible = i === stay.dish
+      food.position.y = 0.002 * Math.sin(t * 3)
+    })
+    steam(t, stay.dish < 0 ? 0 : Math.min(0.59, stay.simmer * 0.05, s.fuel.hearth * 0.15))
+    sweater.visible =
+      !!view &&
+      !photo &&
+      view.mode === 'walk' &&
+      view.pitch < -0.41 &&
+      deckHeight(view.x, view.z) === undefined &&
+      stay.gear !== 'foot'
+    if (sweater.visible && view) {
+      const { x, z, yaw } = view
+      sweater.position.set(x + 0.193 * Math.sin(yaw), floor(x, z), z + 0.193 * Math.cos(yaw))
+      sweater.rotation.y = yaw
+    }
+    for (const [i, set] of shoeKit.entries())
+      for (const { body, sign, shin, thigh } of set) {
+        body.visible =
+          !!view &&
+          !photo &&
+          view.mode === 'walk' &&
+          view.pitch < -0.41 &&
+          deckHeight(view.x, view.z) === undefined &&
+          stay.gear === (i ? 'ski' : 'shoe')
+        if (!body.visible || !view) continue
+        const a = view.yaw,
+          step = Math.sin(view.stride ?? 0) * Math.min(1, view.speed / 2.2) * sign
+        const side = sign * 0.129,
+          z = step * 0.193 - 0.071
+        const x = view.x + side * Math.cos(a) + z * Math.sin(a),
+          pz = view.z - side * Math.sin(a) + z * Math.cos(a)
+        body.position.set(x, floor(x, pz) + 0.026 + (i ? 0.014 : 0.12) * Math.max(0, step), pz)
+        const slope = Math.atan(
+          floor(x + Math.sin(a) * 0.52, pz + Math.cos(a) * 0.52) -
+            floor(x - Math.sin(a) * 0.52, pz - Math.cos(a) * 0.52),
+        )
+        body.rotation.set(-slope, a - sign * 0.031, 0, 'YXZ')
+        // Solve the two-link knee in the sagittal plane. The fixed hip moves
+        // relative to each sliding boot, with flexion on the lifted stride.
+        const rise = 0.773 - (body.position.y - floor(view.x, view.z)) + 0.011
+        const offset = 0.149 - z
+        const reach = Math.min(0.821, Math.hypot(rise, offset))
+        const bend = Math.acos(clamp((reach * reach + 0.366 ** 2 - 0.462 ** 2) / (0.732 * reach), -1, 1))
+        const shinAngle = slope + Math.atan2(offset, rise) - bend
+        const thighAngle = shinAngle + bend + Math.asin((0.366 / 0.462) * Math.sin(bend))
+        shin.rotation.x = shinAngle
+        thigh.position.set(0, 0.194 + 0.366 * Math.cos(shinAngle), 0.015 + 0.366 * Math.sin(shinAngle))
+        thigh.rotation.x = thighAngle
+      }
+    rig.visible = !!view && stay.shovel && !photo && view.mode === 'walk'
+    if (!rig.visible) return
+    const u = stay.digging,
+      cut = Math.sin(Math.PI * u),
+      toss = Math.max(0, Math.sin(2 * Math.PI * u))
+    tool.position.set(0.178 - 0.13 * cut - 0.265 * toss, -0.252 + 0.19 * toss, -0.476 - 0.203 * cut)
+    tool.rotation.set(0.301 + 0.24 * cut + 0.44 * toss, -0.08 + 0.47 * toss, 0.19 - 0.95 * toss)
+    powder.visible = u < 0.542 && u > 0.166
+    for (const [i, hand] of [grip.right, grip.left].entries()) {
+      point
+        .set(0, i ? -0.114 : 0.157, i ? -0.283 : 0.076)
+        .applyQuaternion(tool.quaternion)
+        .add(tool.position)
+      hand.hold([point.x + (i ? -0.03 : 0.033), point.y, point.z], [-0.52, 0.2, i ? 1.5 : -1.45], 0.07)
+    }
+  }
+}

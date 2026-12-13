@@ -20,6 +20,8 @@ import {
 } from '../engine/index.ts'
 import { clamp, snow, type Grounds } from '../grounds.ts'
 import { herd, reindeerPosition } from '../reindeer.ts'
+import type { Weather } from '../weather.ts'
+import type { MarkAnimal } from './snowprint.ts'
 import { sequence, tau, type Palette } from './kit.ts'
 
 type Ring = [x: number, y: number, z: number, radius: number, width?: number]
@@ -756,8 +758,10 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
   const start = reindeerPosition(calf ? -2.16 : 0)
   const space = { x: start.x, z: start.z, w: 0.76 * scale, d: 0.76 * scale }
   grounds.solids.push(space)
+  const planted = new Float32Array(legs.length)
   let gaze = 0,
     graze = 0,
+    resting = 0,
     shadowAt = -1
   return (
     t: number,
@@ -765,9 +769,11 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     viewer: Vector3,
     wind: number,
     state: ReturnType<ReturnType<typeof herd>>,
+    mark?: MarkAnimal,
   ) => {
     const time = t + (calf ? 3.75 : 0)
     const { animals, attention, distance, speed, pause } = state
+    resting += (state.resting - resting) * (1 - Math.exp(-dt * (attention > 0.4 ? 7 : 1.4)))
     const { x, z, yaw } = animals[calf ? 1 : 0]
     const cos = Math.cos(yaw),
       sin = Math.sin(yaw)
@@ -810,9 +816,15 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     body.rotation.x = walk * 0.028 * Math.sin(phase * tau)
     body.scale.z = 1 + rise * 0.012
     tail.rotation.y = 0.092 * Math.sin(time * 2.71) + 0.68 * Math.max(0, Math.sin(time * 1.33)) ** 20
-    const turn = gaze + 0.208 * Math.sin(time * 0.91) + 0.057 * Math.sin(time * 2.37)
+    const turn =
+      gaze + 0.208 * Math.sin(time * 0.91) + 0.057 * Math.sin(time * 2.37) + resting * (calf ? 0.83 : -0.51)
     const pitch =
-      0.788 + attention * 0.145 - 1.67 * graze + 0.043 * rise + walk * 0.055 * Math.sin(phase * 2 * tau - 0.4)
+      0.788 +
+      attention * 0.145 -
+      1.67 * graze -
+      0.43 * resting +
+      0.043 * rise +
+      walk * 0.055 * Math.sin(phase * 2 * tau - 0.4)
     neck.rotation.set(0, turn * 0.44, pitch, 'YXZ')
     head.rotation.set(
       0.05 * Math.sin(time * 1.19),
@@ -856,6 +868,12 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
         (1 - walk) * (0.061 * s * (fore ? 1 : -1) + (fore ? 0.019 : -0.046)) +
         rake * (0.13 + 0.175 * Math.sin(time * 6))
       const lateral = walk * (sin * px + cos * pz - side)
+      if (mark && walk > 0.16 && planted[i] > 0.64 && f < 0.32) {
+        const x0 = scale * (hip + forward),
+          z0 = scale * (side + lateral)
+        mark(x + cos * x0 + sin * z0, z + cos * z0 - sin * x0, yaw - Math.PI / 2, calf ? 'calf' : 'deer')
+      }
+      planted[i] = f
       const raised = walk * lift * 0.137 + rake * 0.11 * Math.max(0, Math.cos(time * 6))
       const hoofY = ground(hip + forward, side + lateral) + 0.078 + raised
       const hipY = height + hip * body.rotation.z
@@ -889,10 +907,18 @@ export function reindeer(scene: Scene, _p: Palette, grounds: Grounds) {
   const move = herd(),
     cow = animal(scene, grounds, false),
     calf = animal(scene, grounds, true)
-  return (t: number, dt: number, viewer: Vector3, wind: number) => {
-    const state = move(dt, viewer)
-    cow(t, dt, viewer, wind, state)
-    calf(t, dt, viewer, wind, state)
+  return (
+    t: number,
+    dt: number,
+    viewer: Vector3,
+    wind: number,
+    weather?: Weather,
+    mark?: MarkAnimal,
+    viewerSpeed = 0,
+  ) => {
+    const state = move(dt, viewer, weather, viewerSpeed)
+    cow(t, dt, viewer, wind, state, mark)
+    calf(t, dt, viewer, wind, state, mark)
     return state.animals
   }
 }

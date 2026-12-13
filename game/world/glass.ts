@@ -14,7 +14,7 @@ function rime() {
       const run = order === 2 ? 14 : order === 1 ? 6 : 3
       const curve = (rand() - 0.5) * 1.14
       c.lineWidth = order * 0.51 + 0.53
-      c.strokeStyle = order === 2 ? '#616161' : order === 1 ? '#474747' : '#252525'
+      c.strokeStyle = order === 2 ? '#610000' : order === 1 ? '#470000' : '#250000'
       c.beginPath()
       c.moveTo(x, y)
       for (let k = 0; k < run; k++) {
@@ -57,8 +57,29 @@ function rime() {
       const x = rand(),
         y = rand()
       if (Math.min(x, y, 1 - x, 1 - y) > 0.17) continue
-      c.fillStyle = rand() < 0.5 ? '#7f7f7f' : '#404040'
+      c.fillStyle = rand() < 0.5 ? '#7f0000' : '#400000'
       c.fillRect(x * 768, y * 768, 1, 1 + 2 * rand())
+    }
+    // Ice, dust and dried runoff occupy independent channels of one tile.
+    for (let j = 0; j < 4900; j++) {
+      const x = rand() * 768,
+        y = rand() * 768
+      c.fillStyle = rand() < 0.14 ? '#00de00' : '#007500'
+      c.fillRect(x, y, 0.62 + rand() ** 3 * 1.7, 0.74 + rand() ** 2 * 1.49)
+    }
+    for (let j = 0; j < 268; j++) {
+      const x = rand() * 768,
+        y = 768 - rand() ** 2 * 768
+      const span = 6 + rand() ** 3 * 149
+      c.strokeStyle = j % 5 ? '#000080' : '#0000b0'
+      c.lineWidth = 0.62 + rand() ** 3 * 2.29
+      c.beginPath()
+      c.moveTo(x, y)
+      c.bezierCurveTo(x - 1, y - span * 0.32, x + 1.6, y - span * 0.61, x + (rand() - 0.5) * 3, y - span)
+      c.stroke()
+      c.beginPath()
+      c.ellipse(x, y, 1.2 + rand(), 1.3 + rand() * 1.68, 0, 0, Math.PI * 2)
+      c.stroke()
     }
   })
 }
@@ -131,12 +152,15 @@ export function glassSurface(pane: UnlitMaterial) {
        // to the frame. A wider, softer layer scatters cold sky light.
        vec2 uv=st;
        if(plane.x+plane.z<0.)uv.x=1.-uv.x;
-       float dendrite=texture(frostMap,uv).r;
+       vec3 deposit=texture(frostMap,uv).rgb;
+       float dendrite=deposit.r;
        float rime=texture(frostMap,vec2(1.-uv.y,uv.x),1.67).r;
        float frost=clamp(dendrite*1.73+.56*rime,0.,1.);
        vec2 lamp=normalize(vec2(.45+reflected.x*.55,.58+reflected.y*.38));
        vec3 beads=dew(st,lamp);
        float moisture=humidity*(.21+.64*cold+.29*beads.x-.19*beads.z);
+       float dust=deposit.g*(.21+.62*cold);
+       float streak=deposit.b*(.10+.39*cold+.67*humidity);
        vec3 ice=vec3(.32,.49,.64);
        if(gl_FrontFacing) {
          diffuseColor.rgb*=vec3(.934,1.,1.16)*(1.-.31*cold);
@@ -155,8 +179,9 @@ export function glassSurface(pane: UnlitMaterial) {
          diffuseColor.a=clamp(.035+.15*cold+.62*frost+.2*grazing+.49*moisture+.34*sheen,.0,.79);
        }
        float glint=beads.y*(.093*cold+humidity);
-       diffuseColor.rgb+=vec3(1.17,.97,.73)*glint;
-       diffuseColor.a=min(.995,diffuseColor.a+.34*glint);
+       diffuseColor.rgb+=vec3(1.17,.97,.73)*(glint+streak*(.34+.73*grazing));
+       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.167,.146),dust);
+       diffuseColor.a=min(.995,diffuseColor.a+.34*glint+.49*streak+.48*dust);
      `,
         )
     }

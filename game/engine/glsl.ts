@@ -27,6 +27,7 @@ export const slots: Record<string, number> = {
   shape: 10,
   track: 11,
   cutFace: 12,
+  cutTag: 13,
 }
 const attributes = `
 layout(location=0) in vec3 position;
@@ -101,6 +102,7 @@ struct Lighting {vec3 directDiffuse,directSpecular,indirectDiffuse,indirectSpecu
 Lighting lightSum;
 vec3 albedo,f0;
 float width2,surfaceRoughness;
+float indoorTransmission=.03;
 
 float block(int layer,vec3 n){
  if(!receive)return 1.;
@@ -150,7 +152,7 @@ void illuminate(vec3 n,vec3 view,bool indoor,vec3 center,vec3 boxSize){
  vec3 env=mix(vec3(.039,.041,.058),vec3(.143,.168,.205),r.y*.5+.5);
  env+=vec3(.63,.392,.171)*pow(max(0.,dot(r,normalize(vec3(.66,.31,.67)))),mix(24.,2.,surfaceRoughness));
  lightSum.indirectSpecular=mix(f0,vec3(1.),edge*.74)*env;
- if(dot(n,sunAxis)>0.)direct(n,view,sunAxis,sunTint*(indoor?.03:block(0,n)));
+ if(dot(n,sunAxis)>0.)direct(n,view,sunAxis,sunTint*(indoor?indoorTransmission:block(0,n)));
  for(int i=0;i<32;i++){
    if(i>=lights)break;
    vec3 ray=lightPosition[i].xyz-worldSurface;

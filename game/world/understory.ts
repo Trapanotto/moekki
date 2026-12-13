@@ -7,10 +7,12 @@ import {
   SurfaceMaterial,
   Scene,
   Vector2,
+  type Texture,
 } from '../engine/index.ts'
 import { inHome, shore, snow, onPier, type Point } from '../grounds.ts'
 import { Batch, sequence, tau, type Palette } from './kit.ts'
 import { woodlandWind } from './wind.ts'
+import { snowProjection } from './snowprint.ts'
 
 // Low twiggy willows punctuate the spruce margin. Keep a broad opening
 // between the dock and the first thickets on either side of the inlet.
@@ -27,6 +29,9 @@ export const willows = [
   [-1.6, 11.39, 0.93],
   [-8.61, 9.75, 0.85],
   [8.59, -5.28, 0.76],
+  [3.34, 13.37, 1.02],
+  [5.3, 13.59, 0.83],
+  [6.56, 12.34, 0.69],
 ]
 
 export const berryBeds = [
@@ -37,11 +42,12 @@ export const berryBeds = [
   [9.41, -3.91, 1.01],
   [-10.4, 0.47, 0.81],
   [-2, 10.2, 0.75],
+  [4.48, 13.53, 0.46],
 ]
 
 // Curved leaves, sedges and cattail blades are tapered ribbons. Only their
 // tips move. Cluster geometry shares one vertex buffer and one material.
-export function understory(scene: Scene, p: Palette) {
+export function understory(scene: Scene, p: Palette, surface: { texture: Texture }) {
   const rnd = sequence(88179),
     sprig = sequence(349755)
   const stem = new Batch(),
@@ -226,6 +232,10 @@ export function understory(scene: Scene, p: Palette) {
     [1.73, 8.88],
   ])
     sedge(x, z, 0.39)
+  for (let i = 0; i < 17; i++) {
+    const a = ((i + 0.33) * Math.PI) / 17
+    sedge(4.47 + 1.66 * Math.cos(a), 11.81 + 1.46 * Math.sin(a), 0.15 + 0.08 * rnd())
+  }
   for (let i = 0; i < 57; i++) {
     const x = rnd() * 34 - 18
     if (x > -11 && x < -5.6) continue
@@ -299,6 +309,44 @@ export function understory(scene: Scene, p: Palette) {
       sedge(x + Math.cos(a) * 0.27, z + Math.sin(a) * 0.27, 0.23 + twig() * 0.16)
     }
   }
+  // Last year's seed heads poke through in small, asymmetric colonies.
+  // Keep their geometry in the same bendable batch as the willow shoots.
+  for (const [x, z] of [...berryBeds, ...willows]) {
+    const lean = tau * twig()
+    for (let i = 0; i < 8; i++) {
+      const a = lean + i * 2.39996
+      const r = 0.25 + 0.39 * twig()
+      const u = x + r * Math.sin(a),
+        v = z + r * Math.cos(a)
+      const y = snow(u, v) - 0.055,
+        h = 0.143 + 0.27 * twig()
+      const dx = h * 0.43 * Math.cos(lean),
+        dz = h * 0.43 * Math.sin(lean)
+      const bud: Point = [u + dx, y + h, v + dz]
+      stemlet(
+        [[u, y, v], [u + dx * 0.28, y + h * 0.66, v + dz * 0.28], bud],
+        [0.0032, 0.0025, 0.0016],
+        0xa46c38,
+        0.21,
+        y,
+      )
+      for (let k = 0; k < 3; k++) {
+        const turn = a + k * 2.094
+        const b: Point = [
+          bud[0] + Math.sin(turn) * 0.022,
+          bud[1] + 0.011 + twig() * 0.013,
+          bud[2] + Math.cos(turn) * 0.022,
+        ]
+        stemlet(
+          [bud, b, [b[0] + dx * 0.04, b[1] + 0.014, b[2] + dz * 0.04]],
+          [0.0008, 0.006, 0.003],
+          0xb5834c,
+          0.64,
+          y,
+        )
+      }
+    }
+  }
   const g = new Geometry()
   g.setAttribute('position', new Float32BufferAttribute(leaf, 3))
   g.setAttribute('color', new Float32BufferAttribute(shades, 3))
@@ -307,14 +355,25 @@ export function understory(scene: Scene, p: Palette) {
   g.computeVertexNormals()
   const blades = new SurfaceMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.91 })
   const gust = `
+    vec4 mark=textureLod(pressedSnow,printUV(position.xz),0.);
+    float scrape=smoothstep(.19,.71,mark.g-mark.b)*mark.a;
     float drift=clamp(position.y-.28,.0,.77);
     vec2 sway=breeze(sedgeWind.x,position,drift*.46).xz;
     transformed.xz+=sway*drift*drift*sedgeWind.y*.047;
+    vec2 away=position.xz-cameraPosition.xz;
+    float distance2=dot(away,away);
+    float stepped=(1.-smoothstep(.01,.217,distance2))*smoothstep(.0,.28,drift);
+    transformed.xz+=stepped*away*inversesqrt(.012+distance2)*.167;
+    transformed.y-=stepped*drift*.52;
+    transformed.y-=scrape*drift*.85;
+    transformed.x+=scrape*.56*drift;
   `
   blades.customize = (shader) => {
     shader.uniforms.sedgeWind = wind
+    shader.uniforms.pressedSnow = { value: surface.texture }
     shader.vertexShader =
-      'layout(location=9) in float bend;uniform vec2 sedgeWind;\n' +
+      'layout(location=9) in float bend;uniform vec2 sedgeWind;uniform highp sampler2D pressedSnow;\n' +
+      snowProjection +
       woodlandWind +
       shader.vertexShader.replace(
         '/*deform*/',
@@ -335,8 +394,12 @@ export function understory(scene: Scene, p: Palette) {
     const bark = n.material.clone()
     bark.customize = (shader) => {
       shader.uniforms.sedgeWind = wind
+      shader.uniforms.pressedSnow = { value: surface.texture }
       shader.vertexShader =
-        'uniform vec2 sedgeWind;\n' + woodlandWind + shader.vertexShader.replace('/*deform*/', gust)
+        'uniform vec2 sedgeWind;uniform highp sampler2D pressedSnow;\n' +
+        snowProjection +
+        woodlandWind +
+        shader.vertexShader.replace('/*deform*/', gust)
     }
     n.material = bark
   })

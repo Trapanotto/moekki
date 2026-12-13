@@ -31,7 +31,13 @@ export function carried(player: Player) {
   if (item === 'lamp') return 'Laterne'
   return goods[item][1] + ' × ' + player.s[item]
 }
-export function pack(materials: Palette, player: () => Player, equip: (item: Slot) => void) {
+export function pack(
+  materials: Palette,
+  player: () => Player,
+  equip: (item: Slot) => void,
+  locate: (item: Slot) => string,
+  labels: (message: string) => string,
+) {
   const canvas = document.querySelector<HTMLCanvasElement>('#model')!
   const panel = document.getElementById('pack')!
   const buttons = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-slot]'))
@@ -51,30 +57,33 @@ export function pack(materials: Palette, player: () => Player, equip: (item: Slo
     selected = item
     const p = player()
     const active = p.equipped === item
-    const reason = p.unavailable(item)
+    const placed = locate(item)
+    const reason = placed || p.unavailable(item)
     for (const btn of buttons) {
       const key = btn.dataset.slot as Slot
       btn.setAttribute('aria-pressed', String(key === item))
       btn.classList.toggle('carried', p.equipped === key)
-      btn.querySelector('small')!.textContent = quantity(p.s, key)
+      btn.querySelector('small')!.textContent = locate(key) ? 'Abgestellt' : quantity(p.s, key)
     }
     buttons[slots.indexOf(item)].focus({ preventScroll: true })
     const [fi, name, description] = goods[item]
     document.getElementById('finnish')!.textContent = fi
     document.getElementById('itemName')!.textContent = name
-    document.getElementById('advice')!.textContent = reason || description
+    document.getElementById('advice')!.textContent = labels(reason || description)
     action.disabled = !!reason
-    action.querySelector('span')!.textContent = reason
-      ? item !== 'lamp' && !p.s[item]
-        ? 'Kein Vorrat'
-        : 'Hände belegt'
-      : item === 'lamp'
-        ? active
-          ? 'Löschen'
-          : 'Anzünden'
-        : active
-          ? 'Verstauen'
-          : 'In die Hand nehmen'
+    action.querySelector('span')!.textContent = placed
+      ? 'Vor Ort aufnehmen'
+      : reason
+        ? item !== 'lamp' && !p.s[item]
+          ? 'Kein Vorrat'
+          : 'Hände belegt'
+        : item === 'lamp'
+          ? active
+            ? 'Löschen'
+            : 'Anzünden'
+          : active
+            ? 'Verstauen'
+            : 'In die Hand nehmen'
     if (failed) return
     try {
       model ??= inspection(canvas, materials)

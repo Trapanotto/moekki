@@ -316,8 +316,9 @@ export function rituals(
             -0.558,
           )
           grounds.rotation.set(0.151, 0, 1.914 * tipOver)
-          point.set(0.017, -0.009, 0.003).applyQuaternion(grounds.quaternion).add(grounds.position)
-          right.hold(point.toArray(), grounds.quaternion, 0.173, 0.146)
+          point.set(0.034, -0.004, 0.005).add(grounds.position)
+          right.elbowOffset.x = 0.177
+          right.hold(point.toArray(), [0.12, -0.21, 0.59 * tipOver], 0.173, 0.146)
           tip.set(-0.02, 0.026, 0).applyQuaternion(grounds.quaternion).add(grounds.position)
           brewer.stream(tip, level, smooth(0.638, 0.681, u) * (1 - smooth(0.747, 0.795, u)), true, t)
         }

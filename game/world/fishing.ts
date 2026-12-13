@@ -1,5 +1,7 @@
 import {
   DoubleSide,
+  Float32BufferAttribute,
+  Geometry,
   Group,
   Mesh,
   PlaneGeometry,
@@ -12,7 +14,7 @@ import {
   type Shader,
   type Scene,
 } from '../engine/index.ts'
-import { waterContact, type Fishing } from '../fishing.ts'
+import { waterContact, type Fishing, type Species } from '../fishing.ts'
 import { smooth, envelope } from '../gesture.ts'
 import { seats, type Point } from '../grounds.ts'
 import { hands } from './hands.ts'
@@ -195,33 +197,71 @@ function wake(water: Group) {
   }
 }
 
-function perchSkin() {
+const livery = {
+  perch: {
+    back: '#324c46',
+    flank: '#759251',
+    line: '#bec078',
+    belly: '#e8dba6',
+    cheek: '#99905b',
+    fins: '#e85e27',
+    dorsal: '#6b815b',
+    eye: '#f1b83f',
+    frequency: 7.1,
+  },
+  trout: {
+    back: '#37312f',
+    flank: '#997047',
+    line: '#c79d65',
+    belly: '#f3dc9e',
+    cheek: '#b79469',
+    fins: '#bd8359',
+    dorsal: '#83654d',
+    eye: '#d4b887',
+    frequency: 9.6,
+  },
+  whitefish: {
+    back: '#21384c',
+    flank: '#568294',
+    line: '#c5d9da',
+    belly: '#dfedeb',
+    cheek: '#95a9b6',
+    fins: '#89929e',
+    dorsal: '#546973',
+    eye: '#bed6e3',
+    frequency: 6.1,
+  },
+}
+
+function skin(kind: Species) {
   const rnd = sequence(553)
+  const tone = livery[kind]
   const map = painted(1024, 512, (c) => {
     const flank = c.createLinearGradient(0, 33, 0, 436)
-    flank.addColorStop(0, '#324c46')
-    flank.addColorStop(0.24, '#759251')
-    flank.addColorStop(0.51, '#bec078')
-    flank.addColorStop(0.79, '#e8dba6')
+    flank.addColorStop(0, tone.back)
+    flank.addColorStop(0.24, tone.flank)
+    flank.addColorStop(0.51, tone.line)
+    flank.addColorStop(0.79, tone.belly)
     flank.addColorStop(1, '#f4f1dd')
     c.fillStyle = flank
     c.fillRect(0, 0, 1024, 512)
-    for (let i = 0; i < 6; i++) {
-      const x = 290 + 141 * i - i * i * 2 + 19 * rnd()
-      const dye = c.createLinearGradient(0, 90, 0, 327 + 46 * rnd())
-      dye.addColorStop(0, '#112529ef')
-      dye.addColorStop(0.65, '#183032b0')
-      dye.addColorStop(1, '#20392600')
-      c.save()
-      c.filter = 'blur(11px)'
-      c.fillStyle = dye
-      c.beginPath()
-      c.moveTo(x - 46, 0)
-      c.bezierCurveTo(x - 48, 125, x + 18, 225, x + rnd() * 75 - 25, 285 + rnd() * 120)
-      c.bezierCurveTo(x + 63, 262, x + 33, 183, x + 41, 0)
-      c.fill()
-      c.restore()
-    }
+    if (kind === 'perch')
+      for (let i = 0; i < 6; i++) {
+        const x = 290 + 141 * i - i * i * 2 + 19 * rnd()
+        const dye = c.createLinearGradient(0, 90, 0, 327 + 46 * rnd())
+        dye.addColorStop(0, '#112529ef')
+        dye.addColorStop(0.65, '#183032b0')
+        dye.addColorStop(1, '#20392600')
+        c.save()
+        c.filter = 'blur(11px)'
+        c.fillStyle = dye
+        c.beginPath()
+        c.moveTo(x - 46, 0)
+        c.bezierCurveTo(x - 48, 125, x + 18, 225, x + rnd() * 75 - 25, 285 + rnd() * 120)
+        c.bezierCurveTo(x + 63, 262, x + 33, 183, x + 41, 0)
+        c.fill()
+        c.restore()
+      }
     // A pale edge on the gill cover sits above a second, narrower fold.
     c.beginPath()
     c.moveTo(0, 0)
@@ -229,11 +269,11 @@ function perchSkin() {
     c.bezierCurveTo(327, 163, 320, 361, 186, 401)
     c.lineTo(0, 512)
     const cheek = c.createLinearGradient(101, 99, 136, 356)
-    cheek.addColorStop(0, '#28453b')
-    cheek.addColorStop(0.36, '#637747')
-    cheek.addColorStop(0.57, '#c3b46d')
-    cheek.addColorStop(0.68, '#99905b')
-    cheek.addColorStop(0.84, '#e3d9a4')
+    cheek.addColorStop(0, tone.back)
+    cheek.addColorStop(0.36, tone.flank)
+    cheek.addColorStop(0.57, tone.line)
+    cheek.addColorStop(0.68, tone.cheek)
+    cheek.addColorStop(0.84, tone.belly)
     cheek.addColorStop(1, '#fff5dc')
     c.fillStyle = cheek
     c.fill()
@@ -249,6 +289,23 @@ function perchSkin() {
     c.lineWidth = 3
     c.strokeStyle = '#fffec27a'
     c.stroke()
+    if (kind === 'trout') {
+      // Irregular vermilion halos down the lateral line and dense dark
+      // spots above it, tapering towards the caudal peduncle.
+      for (let i = 0; i < 122; i++) {
+        const x = 65 + rnd() * 927
+        const crimson = i % 5 === 0 && x > 255
+        const y = crimson ? 231 + rnd() * 83 : 95 + 147 * rnd()
+        const r = (crimson ? 10 : 4) + rnd() * 7
+        const spot = c.createRadialGradient(x, y, 0, x, y, r)
+        spot.addColorStop(0, crimson ? '#b73215' : '#1a1917')
+        spot.addColorStop(0.53, crimson ? '#ab482e' : '#301e16')
+        spot.addColorStop(0.71, '#efe9c1d1')
+        spot.addColorStop(1, '#fffff000')
+        c.fillStyle = spot
+        c.fillRect(x - r, y - r, 2 * r, 2 * r)
+      }
+    }
     // Offset rows of scales catch the light along their trailing edges.
     for (let row = 0; row < 48; row++) {
       for (let i = 0; i < 79; i++) {
@@ -260,7 +317,7 @@ function perchSkin() {
         c.lineWidth = 2
         c.strokeStyle = rnd() < 0.5 ? '#1325234a' : '#bbeac85c'
         c.stroke()
-        c.fillStyle = 'rgba(255,248,210,' + 0.23 * rnd() + ')'
+        c.fillStyle = (kind === 'whitefish' ? 'rgba(208,247,255,' : 'rgba(255,248,210,') + 0.23 * rnd() + ')'
         c.fill()
       }
     }
@@ -304,13 +361,19 @@ function perchSkin() {
       c.fillRect(x, y, rnd() * 5, rnd() * 3)
     }
   })
-  return new SurfaceMaterial({ map, roughness: 0.21, metalness: 0.12, bumpMap: map, bumpScale: 0.00052 })
+  return new SurfaceMaterial({
+    map,
+    roughness: 0.21,
+    metalness: kind === 'whitefish' ? 0.27 : 0.12,
+    bumpMap: map,
+    bumpScale: 0.00052,
+  })
 }
 
-function perch(parent: Group, p: Palette) {
-  const b = new Batch()
-  // Cross sections from nose to caudal peduncle, in millimetres.
-  const sections = [
+// Stations from nose to caudal peduncle in millimetres: axial position,
+// back, belly and half width. The same contours support the two palms.
+const contours = {
+  perch: [
     [-154, 3, -5, 4],
     [-150, 6, -10, 9],
     [-141, 9, -17, 15],
@@ -327,29 +390,106 @@ function perch(parent: Group, p: Palette) {
     [92, 11, -11, 7],
     [104, 12, -12, 5],
     [111, 3, -3, 1],
-  ]
-  const body = new PlaneGeometry(1, 1, sections.length - 1, 36)
-  const { position, uv } = body.attributes
-  for (let i = 0; i < position.count; i++) {
-    const [x, top, bottom, width] = sections[i % sections.length]
-    const angle = (tau * Math.floor(i / sections.length)) / 36
-    const y = (top + bottom + (top - bottom) * Math.cos(angle)) / 2
-    position.setXYZ(i, x / 1000, y / 1000, (width * Math.sin(angle)) / 1000)
-    uv.setXY(i, (x + 154) / 265, 0.5 + y / 120)
+  ],
+  trout: [
+    [-154, 4, -4, 3],
+    [-148, 8, -8, 7],
+    [-133, 15, -14, 13],
+    [-115, 19, -19, 17],
+    [-95, 24, -24, 19],
+    [-74, 27, -28, 21],
+    [-57, 30, -30, 22],
+    [-36, 31, -31, 22],
+    [-15, 31, -30, 21],
+    [5, 30, -28, 19],
+    [23, 27, -24, 17],
+    [46, 21, -19, 14],
+    [66, 15, -15, 10],
+    [85, 12, -11, 7],
+    [100, 12, -10, 6],
+    [111, 3, -3, 1],
+  ],
+  whitefish: [
+    [-154, 0, -7, 3],
+    [-148, 8, -11, 7],
+    [-136, 14, -16, 11],
+    [-118, 21, -24, 16],
+    [-99, 28, -28, 18],
+    [-76, 35, -33, 21],
+    [-51, 38, -36, 23],
+    [-32, 39, -37, 23],
+    [-17, 37, -36, 22],
+    [5, 32, -33, 21],
+    [29, 25, -26, 17],
+    [46, 20, -20, 12],
+    [66, 14, -14, 9],
+    [85, 10, -10, 6],
+    [102, 11, -10, 5],
+    [111, 2, -2, 1],
+  ],
+}
+function contourAt(kind: Species, x: number, axis: number) {
+  const profile = contours[kind]
+  for (let i = 1; i < profile.length; i++) {
+    const right = profile[i],
+      left = profile[i - 1]
+    if (x <= right[0])
+      return left[axis] + (right[axis] - left[axis]) * Math.max(0, (x - left[0]) / (right[0] - left[0]))
   }
-  body.computeVertexNormals()
-  b.add(body, perchSkin(), 0, 0, 0)
-  const iris = new SurfaceMaterial({ color: '#f1b83f', roughness: 0.19, metalness: 0.45 })
+  return profile.at(-1)![axis]
+}
+
+// Share the vertices along the dorsal seam, then cap the snout and tail.
+// A closed surface avoids a slit in the wet highlight as the body twists.
+export function fishBody(kind: Species) {
+  const sections = contours[kind]
+  const scale = kind === 'perch' ? 120 : kind === 'trout' ? 78 : 96
+  const rings = 48,
+    n = sections.length
+  const positions: number[] = [],
+    coords: number[] = [],
+    index: number[] = []
+  for (let i = 0; i < rings; i++) {
+    const angle = (tau * i) / rings
+    for (const [j, [x, top, bottom, width]] of sections.entries()) {
+      const y = (top + bottom + (top - bottom) * Math.cos(angle)) / 2
+      positions.push(x / 1000, y / 1000, (width * Math.sin(angle)) / 1000)
+      coords.push((x + 154) / 265, 0.5 + y / scale)
+      if (j < n - 1) {
+        const a = i * n + j,
+          b = ((i + 1) % rings) * n + j
+        index.push(a, b, a + 1, a + 1, b, b + 1)
+      }
+    }
+    if (i > 0 && i < rings - 1) {
+      index.push(0, (i + 1) * n, i * n)
+      index.push(n - 1, (i + 1) * n - 1, (i + 2) * n - 1)
+    }
+  }
+  return new Geometry()
+    .setAttribute('position', new Float32BufferAttribute(positions, 3))
+    .setAttribute('uv', new Float32BufferAttribute(coords, 2))
+    .setIndex(index)
+    .computeVertexNormals()
+}
+
+function lakeFish(parent: Group, p: Palette, kind: Species) {
+  const b = new Batch()
+  const tone = livery[kind]
+  b.add(fishBody(kind), skin(kind), 0, 0, 0)
+  const iris = new SurfaceMaterial({ color: tone.eye, roughness: 0.19, metalness: 0.45 })
   const pupil = new SurfaceMaterial({ color: '#0e1617', roughness: 0.17 })
+  const eyeY = kind === 'perch' ? 0.011 : 0.007
+  const depth = 0.001 * contourAt(kind, -115, 3) * 0.91
   for (const s of [-1, 1]) {
-    b.oval(pupil, -0.115, 0.011, 0.0201 * s, 0.0091, 0.0087, 0.004, 24)
-    b.oval(iris, -0.115, 0.011, 0.0207 * s, 0.0083, 0.0079, 0.0045, 24)
-    b.oval(pupil, -0.1156, 0.011, 0.0228 * s, 0.0051, 0.0047, 0.003, 18)
-    b.oval(p.enamel, -0.117, 0.013, 0.0253 * s, 0.001, 0.0005, 0.00035)
-    b.oval(pupil, -0.14, 0.004, 0.014 * s, 0.0011, 0.0005, 0.00065)
+    b.oval(pupil, -0.115, eyeY, depth * s, 0.0091, 0.0087, 0.004, 24)
+    b.oval(iris, -0.115, eyeY, (depth + 0.0006) * s, 0.0083, 0.0079, 0.0045, 24)
+    b.oval(pupil, -0.1156, eyeY, (depth + 0.0027) * s, 0.0051, 0.0047, 0.003, 18)
+    b.oval(p.enamel, -0.117, eyeY + 0.002, (depth + 0.0052) * s, 0.001, 0.0005, 0.00035)
+    b.oval(pupil, -0.14, 0.004, contourAt(kind, -140, 3) * 0.00092 * s, 0.0011, 0.0005, 0.00065)
   }
-  const fins = new SurfaceMaterial({ color: '#e85e27', side: DoubleSide, roughness: 0.42 })
-  const fan = new SurfaceMaterial({ color: '#6b815b', side: DoubleSide, roughness: 0.4 })
+  const fins = new SurfaceMaterial({ color: tone.fins, side: DoubleSide, roughness: 0.42 })
+  const fan = new SurfaceMaterial({ color: tone.dorsal, side: DoubleSide, roughness: 0.4 })
   const spines = new SurfaceMaterial({ color: '#c6c7a1', roughness: 0.4 })
   // Each ray stretches a membrane between its neighbours. The rear edge of
   // the dorsal fin dips between the tips of the spines.
@@ -371,50 +511,79 @@ function perch(parent: Group, p: Palette) {
     }
     b.add(web.computeVertexNormals(), dorsal ? fan : fins, 0, 0, 0)
   }
-  fin(
-    [-0.069, 0.044, 0],
-    [0.019, 0.032, 0],
-    [57, 67, 76, 80, 81, 79, 74, 68, 62, 56, 49, 42].map((h, i) => [i * 0.009 - 0.061, h / 1000, 0]),
-    true,
-  )
-  fin(
-    [0.018, 0.033, 0],
-    [0.065, 0.015, 0],
-    [45, 54, 52, 49, 44, 39, 32, 25].map((h, i) => [i * 0.006 + 0.035, h / 1000, 0]),
-    true,
-  )
+  if (kind === 'perch') {
+    fin(
+      [-0.069, 0.044, 0],
+      [0.019, 0.032, 0],
+      [57, 67, 76, 80, 81, 79, 74, 68, 62, 56, 49, 42].map((h, i) => [i * 0.009 - 0.061, h / 1000, 0]),
+      true,
+    )
+    fin(
+      [0.018, 0.033, 0],
+      [0.065, 0.015, 0],
+      [45, 54, 52, 49, 44, 39, 32, 25].map((h, i) => [i * 0.006 + 0.035, h / 1000, 0]),
+      true,
+    )
+  } else {
+    const silvery = kind === 'whitefish'
+    const h = silvery ? 0.006 : 0
+    fin(
+      [-0.022, 0.028 + h, 0],
+      [0.025, 0.022 + h, 0],
+      [38, 52, 60, 58, 53, 49, 46, 42, 39, 36, 34].map((a, i) => [i * 0.0056 - 0.013, a * 0.001 + h, 0]),
+      true,
+    )
+    // Small fleshy adipose fin between the dorsal and the tail.
+    b.oval(fan, 0.078, 0.014, 0, 0.008, 0.0075, 0.0021, 12)
+    b.stick(fan, [0.069, 0.013, 0], [0.085, 0.022, 0], 0.0053, 0.0021, 12)
+    if (!silvery)
+      for (let i = 0; i < 13; i++) {
+        const x = 0.005 + (i % 6) * 0.0044,
+          y = 0.043 - Math.floor(i / 6) * 0.004
+        b.oval(pupil, x, y, 0, 0.00145, 0.00087, 0.00057, 6)
+      }
+  }
+  const tail = {
+    perch: [140, 149, 151, 149, 143, 136, 131, 129, 132, 139, 146, 151, 151, 149, 140],
+    trout: [137, 145, 149, 150, 149, 148, 146, 145, 146, 148, 149, 150, 149, 145, 137],
+    whitefish: [147, 151, 148, 143, 134, 127, 122, 120, 122, 127, 134, 143, 148, 151, 147],
+  }[kind]
   fin(
     [0.095, 0.01, 0],
     [0.095, -0.01, 0],
-    [140, 149, 151, 149, 143, 136, 131, 129, 132, 139, 146, 151, 151, 149, 140].map((x, i) => [
+    tail.map((x, i) => [
       x / 1000,
-      (7 - i) * 0.005,
+      (7 - i) * (kind === 'trout' ? 0.0042 : kind === 'whitefish' ? 0.0055 : 0.005),
       0,
     ]),
   )
+  const tailOffset = kind === 'perch' ? 0 : 0.026
   fin(
-    [0.014, -0.031, 0],
-    [0.049, -0.018, 0],
+    [0.014 + tailOffset, 0.00092 * contourAt(kind, 14 + tailOffset * 1000, 2), 0],
+    [0.049 + tailOffset, 0.00092 * contourAt(kind, 49 + tailOffset * 1000, 2), 0],
     [
-      [0.032, -0.05, 0],
-      [0.048, -0.052, 0],
-      [0.059, -0.045, 0],
-      [0.071, -0.032, 0],
+      [0.032 + tailOffset, -0.05 + tailOffset * 0.5, 0],
+      [0.048 + tailOffset, -0.052 + tailOffset * 0.5, 0],
+      [0.059 + tailOffset, -0.045 + tailOffset * 0.5, 0],
+      [0.071 + tailOffset, -0.032 + tailOffset * 0.5, 0],
     ],
   )
   for (const s of [-1, 1]) {
+    const at = contourAt(kind, -78, 3) * 0.001
     fin(
-      [-0.078, -0.007, s * 0.026],
-      [-0.069, -0.022, s * 0.025],
-      [4, 10, 16, 23, 28, 31].map((h, i) => [-0.024 - 0.001 * i * i, -h / 1000, s * 0.034]),
+      [-0.078, -0.007, s * at * 0.96],
+      [-0.069, -0.022, s * at * 0.71],
+      [4, 10, 16, 23, 28, 31].map((h, i) => [-0.024 - 0.001 * i * i, -h / 1000, s * (at + 0.008)]),
     )
+    const pelvic = kind === 'perch' ? 0 : 0.049
+    const below = contourAt(kind, -65 + pelvic * 1000, 2) * 0.00076
     fin(
-      [-0.065, -0.035, s * 0.014],
-      [-0.042, -0.043, s * 0.01],
+      [-0.065 + pelvic, below, s * 0.014],
+      [-0.042 + pelvic, below - 0.003, s * 0.01],
       [
-        [-0.051, -0.058, s * 0.021],
-        [-0.037, -0.063, s * 0.018],
-        [-0.02, -0.058, s * 0.013],
+        [-0.051 + pelvic, below - 0.026, s * 0.021],
+        [-0.037 + pelvic, below - 0.031, s * 0.018],
+        [-0.02 + pelvic, below - 0.026, s * 0.013],
       ],
     )
   }
@@ -485,11 +654,14 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
   water.add(tackleGroup)
   const { bob, connect } = tackle(tackleGroup, p)
   const ripples = wake(water)
-  const { fish, beat } = perch(water, p)
+  // Additional fish reuse the first material variants. Build a new body
+  // only if its species approaches the float, well before it surfaces.
+  const school = new Map<Species, ReturnType<typeof lakeFish>>()
+  let model = lakeFish(water, p, 'perch')
+  school.set('perch', model)
   rig.traverse((o) => o.layers.set(1))
   water.visible = rig.visible = false
-  const [x, , z] = seats.pier
-  const landing = new Vector3(x - 0.073, 0, z - 1.09)
+  const landing = new Vector3()
   const tip = new Vector3(),
     grip = new Vector3(),
     target = new Vector3()
@@ -514,15 +686,23 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
   }
 
   return (game: Fishing, time: number, view: View) => {
-    water.visible = rig.visible = game.active && view.mode === 'pier'
+    water.visible = rig.visible = game.active && (view.mode === 'pier' || view.mode === 'jetty')
     if (!rig.visible) return
+    const [x, , z] = seats[game.site]
+    landing.set(x - 0.073, 0, z - 1.09)
+    if (!school.has(game.kind)) school.set(game.kind, lakeFish(water, p, game.kind))
+    model.fish.visible = false
+    model = school.get(game.kind)!
+    const { fish, beat } = model
     const { phase, progress: u, seconds } = game
     const retrieving = phase === 'reel' || phase === 'empty'
-    const carrying = phase === 'catch' || phase === 'release'
+    const carrying = phase === 'catch' || phase === 'release' || phase === 'keep'
     const cast = phase === 'cast' ? u : 1
     const take = retrieving ? u : 0
     const strike = phase === 'bite' ? envelope(u, 0.064, 0.89) : 0
-    const pull = strike * (0.5 + 0.5 * Math.sin(11 * seconds + Math.sin(6 * seconds)))
+    const rhythm = livery[game.kind].frequency
+    const pull =
+      strike * (0.5 + 0.5 * Math.sin((rhythm + 4) * seconds + Math.sin(6 * seconds))) * (game.length / 33)
     const sway = 0.003 * Math.sin(time * 1.84)
     const lower = smooth(0.54, 0.83, take)
     const lift = phase === 'reel' ? smooth(0.75, 1, take) : Number(carrying)
@@ -597,19 +777,25 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
     }
     fish.visible = lift > 0
     if (!fish.visible) return
+    const scale = game.length / 30.5
+    fish.scale.setScalar(scale)
     const release = phase === 'release' ? seconds / waterContact : 0
+    const pack = phase === 'keep' ? smooth(0.01, 0.97, u) : 0
     const extend = smooth(0, 0.92, release)
     const slip = smooth(0.53, 1.1, release)
-    const depth = Math.max(0.358, 0.292 / camera.aspect)
-    const y = -0.036 - 0.35 * (1 - lift) + sway - extend * 0.116
-    const zHand = -depth - 0.343 * extend
+    const halfWidth = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect
+    const depth = Math.max(0.358, (game.length * 0.00575) / halfWidth)
+    const y = -0.036 - 0.35 * (1 - lift) + sway - extend * 0.116 - pack * 0.43
+    const zHand = -depth - 0.343 * extend + pack * 0.065
     const separate = smooth(0.44, 0.98, release)
     for (const s of [-1, 1]) {
       const hand = s < 0 ? left : right
+      const palm = s * 0.044 - 0.016
+      const below = 0.001 * contourAt(game.kind, palm * 1000, 2)
       hand.hold(
         [
-          s * (0.044 + 0.11 * separate) - 0.016,
-          y - 0.035 - 0.43 * smooth(0.77, 1.56, release),
+          scale * palm + s * 0.11 * separate,
+          y + scale * below + 0.004 - 0.43 * smooth(0.77, 1.56, release),
           zHand + 0.015,
         ],
         [0.235, 0.17 * s, -s * (1.32 - separate * 0.54)],
@@ -622,7 +808,7 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
     pos.lerp(landing, slip)
     pos.y -= 0.35 * Math.max(0, release - 1)
     pos.x -= 0.39 * Math.max(0, release - 1)
-    beat.value = time * 7.1 + 1.06 * Math.sin(time * 2.8) + 7 * slip
+    beat.value = time * rhythm + 1.06 * Math.sin(time * 2.8) + 7 * slip
     fish.rotation.set(
       view.pitch + 0.071 * Math.sin(time * 3.8),
       0.11 - slip * 0.61,

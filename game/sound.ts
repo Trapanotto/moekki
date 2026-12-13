@@ -1,12 +1,23 @@
 import { Radio } from './radio.ts'
 import { inHome, shore, targets, clamp, type Point } from './grounds.ts'
-import type { Evening, Target, Door, Held, Variant } from './evening.ts'
+import { forestCabin } from './region.ts'
+import type { Evening, Target, Held, Variant, Slot } from './evening.ts'
+import type { TravelMode } from './player.ts'
 import type { View } from './world/scene.ts'
 import { gust } from './weather.ts'
 import { recordings } from './recordings.ts'
 
-type Cue = keyof typeof recordings
+type Recording = keyof typeof recordings
+type Cue = Recording | 'owl' | 'finch'
 type Channel = { level: GainNode; eq: BiquadFilterNode; pan: StereoPannerNode }
+type Clip = { nature?: boolean; offset?: number; onset?: number }
+const shelterDoor: Point = [forestCabin.x, forestCabin.floor + 1.2, forestCabin.z - forestCabin.d / 2]
+function roomAt(x: number, z: number) {
+  if (Math.abs(x - forestCabin.x) < forestCabin.w / 2 && Math.abs(z - forestCabin.z) < forestCabin.d / 2)
+    return 'refuge'
+  if (inHome(x, z, 'sauna')) return 'sauna'
+  if (inHome(x, z, 'cabin')) return 'cabin'
+}
 const variation = (range = 0.07) => 1 + range * (2 * Math.random() - 1)
 const side = (v: View, [x, , z]: Point) =>
   ((x - v.x) * Math.cos(v.yaw) - (z - v.z) * Math.sin(v.yaw)) / (0.32 + Math.hypot(x - v.x, z - v.z))
@@ -19,6 +30,48 @@ export async function loadRecordings() {
   if (!response.ok) throw Error('Sound bank ' + response.status)
   // Decode once during loading. Playback remains locked until the player's click.
   return new OfflineAudioContext(2, 1, 44100).decodeAudioData(await response.arrayBuffer())
+}
+
+// Soft phrase contours instead of an oscillator left running on the mixer.
+// The two hand-scored calls have different breath, harmonics and pitch falls.
+function birds(ctx: AudioContext, owl: boolean) {
+  const rate = 24000
+  const notes = owl
+    ? [
+        [0, 0.45, 385, -48, 1],
+        [0.89, 0.14, 377, 31, 0.5],
+        [1.17, 0.75, 411, -57, 0.92],
+      ]
+    : [
+        [0, 0.09, 2710, 591, 0.64],
+        [0.114, 0.091, 3400, -1170, 0.85],
+        [0.26, 0.14, 2900, -836, 0.96],
+        [0.465, 0.076, 2807, 340, 0.65],
+        [0.559, 0.16, 3005, -849, 0.79],
+      ]
+  const buffer = ctx.createBuffer(1, rate * (owl ? 2 : 0.76), rate)
+  const samples = buffer.getChannelData(0)
+  for (const [start, length, freq, sweep, volume] of notes) {
+    let phase = 0,
+      breath = 0
+    const first = Math.round(start * rate),
+      count = Math.round(length * rate)
+    for (let i = 0; i < count; i++) {
+      const t = i / count,
+        seconds = i / rate
+      const rise = (owl ? 18 : 230) * Math.sin(Math.PI * t)
+      const wobble = (owl ? 3.1 : 43) * Math.sin(seconds * (owl ? 31 : 125))
+      phase += (Math.PI * 2 * (freq + sweep * t + rise + wobble)) / rate
+      const envelope = Math.sin(Math.PI * t) ** 1.36 * volume
+      breath = breath * 0.83 + (Math.random() - 0.5) * 0.17
+      samples[first + i] =
+        envelope *
+        ((0.63 + breath * 0.25) * Math.sin(phase) +
+          (owl ? 0.098 : 0.044) * Math.sin(phase * 2) +
+          breath * 0.041)
+    }
+  }
+  return buffer
 }
 
 // Two independent decays with distinct wall reflections for the wooden rooms.
@@ -46,22 +99,32 @@ export class Soundscape {
   ctx = new AudioContext({ latencyHint: 'interactive' })
   main = this.ctx.createGain()
   private bus = this.ctx.createGain()
-  private effects=this.ctx.createGain()
-  private surroundings=this.ctx.createGain()
-  private music=this.ctx.createGain()
+  private effects = this.ctx.createGain()
+  private surroundings = this.ctx.createGain()
+  private music = this.ctx.createGain()
   private radio = new Radio(this.ctx, this.music)
   private rooms = {
     cabin: room(this.ctx, 0.66, [0.013, 0.024, 0.031, 0.052]),
     sauna: room(this.ctx, 0.42, [0.006, 0.009, 0.018, 0.023]),
   }
   private bank: AudioBuffer
+  private calls = new Map<'owl' | 'finch', AudioBuffer>()
+  private muted = true
   private breeze: Channel
+  private canopy: Channel
+  private runners: Channel
   private waves: Channel
   private fires: Record<'pit' | 'kiuas' | 'hearth', Channel>
   private lastMix = -1
   private stroke = -1
   private heel = 0
   private plank = 0
+  private lastAir = -1
+  private nextForest = 0
+  private nextBird = 0
+  private nextBubble = 0
+  private refugeOpen = false
+  private drift = 0
   private pending = new Set<AudioBufferSourceNode>()
   constructor(bank: AudioBuffer) {
     this.bank = bank
@@ -74,13 +137,19 @@ export class Soundscape {
     limiter.ratio.value = 6
     limiter.attack.value = 0.004
     limiter.release.value = 0.18
-    for(const channel of [this.effects,this.surroundings,this.music])channel.connect(this.bus)
+    for (const channel of [this.effects, this.surroundings, this.music]) channel.connect(this.bus)
     this.bus.connect(limiter).connect(this.main)
     for (const { send, reverb } of Object.values(this.rooms)) {
       this.bus.connect(send)
       reverb.connect(limiter)
     }
     this.breeze = this.layer('air', 0.93)
+    this.canopy = this.layer('air', 1.47)
+    this.canopy.eq.type = 'bandpass'
+    this.canopy.eq.Q.value = 0.72
+    this.runners = this.layer('air', 1.84, this.effects)
+    this.runners.eq.type = 'bandpass'
+    this.runners.eq.Q.value = 0.75
     this.waves = this.layer('waves', 0.83)
     this.fires = {
       pit: this.layer('embers', 1.01),
@@ -88,7 +157,7 @@ export class Soundscape {
       kiuas: this.layer('embers', 1.16),
     }
   }
-  private layer(key: Cue, rate: number) {
+  private layer(key: Recording, rate: number, output = this.surroundings) {
     const c = this.ctx,
       source = c.createBufferSource(),
       eq = c.createBiquadFilter(),
@@ -102,17 +171,18 @@ export class Soundscape {
     source.loopStart = start
     source.loopEnd = start + duration
     source.playbackRate.value = rate
-    source.connect(eq).connect(level).connect(pan).connect(this.surroundings)
+    source.connect(eq).connect(level).connect(pan).connect(output)
     source.start(0, start + Math.random() * duration)
     return { level, eq, pan }
   }
-  mix(nature:number,effects:number,music:number){
-    const t=this.ctx.currentTime
-    adjust(this.surroundings.gain,nature,t,.027)
-    adjust(this.effects.gain,effects,t,.027)
-    adjust(this.music.gain,music,t,.027)
+  mix(nature: number, effects: number, music: number) {
+    const t = this.ctx.currentTime
+    adjust(this.surroundings.gain, nature, t, 0.027)
+    adjust(this.effects.gain, effects, t, 0.027)
+    adjust(this.music.gain, music, t, 0.027)
   }
   volume(gain: number) {
+    this.muted = gain <= 0
     adjust(this.main.gain, gain, this.ctx.currentTime, 0.031)
   }
   reset() {
@@ -120,63 +190,219 @@ export class Soundscape {
     this.pending.clear()
     this.radio.reset()
     this.stroke = -1
-    this.lastMix = -1
+    this.lastMix = this.lastAir = -1
+    this.nextForest = this.nextBird = this.nextBubble = 0
+    this.refugeOpen = false
+    this.drift = 0
+    for (const layer of [this.breeze, this.canopy, this.runners, this.waves, ...Object.values(this.fires)]) {
+      adjust(layer.level.gain, 0, this.ctx.currentTime, 0.028)
+    }
+    for (const { send } of Object.values(this.rooms)) adjust(send.gain, 0, this.ctx.currentTime, 0.028)
   }
-  private play(key: Cue, gain: number, rate = 1, delay = 0, side = 0, cutoff = 17000, part = 1) {
+  private play(
+    key: Cue,
+    gain: number,
+    rate = 1,
+    delay = 0,
+    side = 0,
+    cutoff = 17000,
+    part = 1,
+    clip: Clip = {},
+  ) {
+    if (this.muted || gain <= 0.0001) return
     const c = this.ctx,
       when = c.currentTime + delay
-    const [start, length] = recordings[key],
-      end = when + (length * part) / rate
+    let buffer = this.bank,
+      start = 0,
+      length: number
+    if (key === 'owl' || key === 'finch') {
+      buffer = this.calls.get(key) ?? birds(c, key === 'owl')
+      this.calls.set(key, buffer)
+      length = buffer.duration
+    } else {
+      ;[start, length] = recordings[key]
+    }
+    // Offsets sample different portions of a recording, never its neighbours.
+    const portion = clamp(part, 0.01, 1)
+    const offset = clamp(clip.offset ?? 0, 0, 1 - portion)
+    const end = when + (length * portion) / rate
     const source = c.createBufferSource(),
       pan = c.createStereoPanner(),
       eq = c.createBiquadFilter(),
       env = c.createGain()
-    source.buffer = this.bank
+    source.buffer = buffer
     source.playbackRate.value = rate
     pan.pan.value = side
     eq.frequency.value = cutoff
     eq.Q.value = -3
     env.gain.setValueAtTime(0, when)
-    env.gain.linearRampToValueAtTime(gain, when + 0.003)
+    env.gain.linearRampToValueAtTime(gain, when + Math.min(clip.onset ?? 0.003, (end - when) * 0.42))
     env.gain.setValueAtTime(gain, end - Math.min(0.08, (end - when) * 0.24))
     env.gain.linearRampToValueAtTime(0, end)
-    source.connect(eq).connect(env).connect(pan).connect(this.effects)
+    source
+      .connect(eq)
+      .connect(env)
+      .connect(pan)
+      .connect(clip.nature ? this.surroundings : this.effects)
     this.pending.add(source)
     source.onended = () => {
       this.pending.delete(source)
       pan.disconnect()
     }
-    source.start(when, start)
+    source.start(when, start + length * offset)
     source.stop(end)
   }
-  step(wood: boolean, effort: number, left: boolean) {
+  step(wood: boolean, effort: number, left: boolean, mode: TravelMode = 'foot', x = 0, z = 0, depth = 0) {
+    if (this.muted) return
     const weight = (0.42 + effort * 0.64) * variation(0.115)
     const pan = left ? -0.115 : 0.115
     const rate = (0.84 + 0.135 * effort) * variation(0.09)
+    // Wet shore crust, packed paths and open powder all react differently.
+    const bank = clamp((z - shore(x)) / 6, 0, 1)
+    const patch = Math.sin(x * 1.76 + z * 0.74) * Math.cos(0.84 * z - 0.26 * x)
+    const soft = clamp(0.23 + 0.32 * bank + 0.21 * patch + 0.36 * clamp(depth, 0, 1), 0, 1)
+    if (!wood && mode === 'ski') {
+      this.play('snow2', 0.155 * weight, rate * 1.23, 0, pan * 1.87, 6100 - soft * 1200, 0.29)
+      this.play('hiss', 0.104 * weight, rate * 0.81, 0.04, pan, 3900 - soft * 950, 0.184, {
+        offset: 0.2 + Math.random() * 0.4,
+        onset: 0.065,
+      })
+      this.play('creak', 0.042 * weight, rate * 1.45, 0.073, -pan, 2100, 0.42)
+      return
+    }
+    const inside = wood ? roomAt(x, z) : undefined
     this.heel = (this.heel + 1 + Math.floor(Math.random() * 5)) % 6
     this.play(
-      `heel${this.heel}` as Cue,
-      weight * (wood ? 0.44 : 0.18),
-      rate * 0.94,
+      `heel${this.heel}` as Recording,
+      weight * (wood ? (inside ? 0.41 : 0.34) : 0.2 - 0.069 * soft),
+      rate * (inside === 'sauna' ? 1.09 : 0.94),
       0,
       pan,
-      wood ? 4600 : 240,
+      wood ? (inside ? 4600 : 3300) : 340 - 145 * soft,
     )
     if (wood) {
       this.plank = (this.plank + 1 + Math.floor(Math.random() * 3)) % 4
-      this.play(`plank${this.plank + 1}` as Cue, weight * 0.26, rate, 0.025, pan, 7200)
-      if (Math.random() < 0.12) this.play('creak', 0.094, rate * 0.84, 0.064, pan * 3, 3200)
-    } else {
-      const soft = Math.random() < 0.5
+      const pitch = inside === 'sauna' ? 1.12 : inside === 'cabin' ? 1 : inside === 'refuge' ? 0.89 : 0.78
       this.play(
-        soft ? 'snow1' : 'snow2',
-        weight * (soft ? 0.356 : 0.254),
-        rate,
+        `plank${this.plank + 1}` as Recording,
+        weight * (inside ? 0.24 : 0.32),
+        rate * pitch,
+        0.026,
+        pan,
+        inside ? 6800 : 4100,
+      )
+      if (Math.random() < (inside ? 0.1 : 0.19)) this.play('creak', 0.089, rate * pitch, 0.064, pan * 3, 3200)
+    } else {
+      const snowshoe = mode === 'shoe'
+      const press = Math.random() < 0.29 + 0.4 * soft
+      this.play(
+        press ? 'snow1' : 'snow2',
+        weight * (press ? 0.34 : 0.25),
+        rate * (1.12 - 0.2 * soft) * (snowshoe ? 0.85 : 1),
         0.006,
         pan,
-        7450,
-        soft ? 0.61 : 0.72,
+        9400 - 3700 * soft,
+        press ? 0.57 : 0.67,
       )
+      // Shift weight onto the toe and shear off a separate layer of snow.
+      this.play(
+        press ? 'snow2' : 'snow1',
+        weight * (snowshoe ? 0.127 : 0.046 + 0.039 * soft),
+        rate * variation(0.16),
+        0.208 - 0.067 * effort,
+        pan * 1.54,
+        5100 + 2600 * soft,
+        snowshoe ? 0.46 : 0.29,
+        { offset: 0.25 + Math.random() * 0.2, onset: 0.036 },
+      )
+      if (snowshoe) this.play('creak', weight * 0.063, rate * 1.32, 0.055, pan * 1.5, 4850, 0.62)
+    }
+  }
+
+  detail(id: string, item?: Slot | boolean) {
+    if (this.muted) return
+    const play = (
+      key: Recording,
+      gain: number,
+      delay: number,
+      pitch = 1,
+      cutoff = 8200,
+      part = 1,
+      angle = 0.13,
+    ) => this.play(key, gain, pitch * variation(), delay, angle, cutoff, part)
+    if (id.endsWith('-placed')) {
+      item = id.split('-')[0] as Slot
+      id = 'pickup'
+    }
+    switch (id) {
+      case 'drawer':
+        play('creak', 0.185, 0, 1.23, 4600)
+        play('logs', 0.124, 0.022, 0.91, 1670, 0.61)
+        play('plank2', 0.22, 0.263, item === false ? 0.78 : 1.03, 3300)
+        break
+      case 'cupboard':
+        play('latch', 0.135, 0, 1.2, 6200)
+        play('hinge', 0.21, 0.048, 1.15, 4700)
+        if (item === false) play('shut', 0.24, 0.269, 1.36)
+        break
+      case 'door':
+        play('latch', 0.34, 0, 0.91)
+        play('creak', 0.29, 0.048, 0.78)
+        if (item === false) play('shut', 0.5, 0.315, 0.94)
+        break
+      case 'shovel':
+        play('puff', 0.145, 0, 0.94, 5300, 1, -0.27)
+        play('snow1', 0.35, 0.174, 0.79, 5700, 0.65, -0.1)
+        play('grate', 0.115, 0.194, 1.26, 2500, 0.51)
+        play('snow2', 0.27, 0.521, 1.15, 8500, 0.8, 0.46)
+        break
+      case 'cook':
+        play('clink', 0.152, 0, 0.87, 7500)
+        play('pour', 0.31, 0.133, 1.21, 5300, 0.73)
+        play('cup', 0.101, 0.744, 0.76)
+        break
+      case 'eat':
+        play('cup', 0.184, 0.052, 1.21, 8100)
+        play('swirl', 0.139, 0.2, 1.26, 2450, 0.44)
+        play('puff', 0.075, 0.74, 0.81, 2900)
+        break
+      case 'drop':
+      case 'pickup': {
+        const lift = id === 'pickup'
+        const delay = lift ? 0.035 : 0.178
+        play('puff', 0.083, lift ? 0.134 : 0, 0.82, 2700, 0.88)
+        if (item === 'water' || item === 'lamp')
+          play('clink', 0.153, delay, item === 'lamp' ? 1.15 : 0.81, 6800)
+        else if (item === 'coffee') play('cup', 0.14, delay, 1.05)
+        else play(item === 'wood' ? 'logs' : 'plank1', 0.168, delay, lift ? 1.08 : 0.88, 3720, 0.78)
+        if (item === 'water') play('swirl', 0.163, delay + 0.07, 1.11, 4850, 0.48)
+        break
+      }
+      case 'ski':
+      case 'foot':
+      case 'shoe':
+        play('puff', 0.123, 0, 0.74, 6200)
+        for (const sign of [-1, 1]) {
+          const at = sign === -1 ? 0.098 : 0.354
+          play(
+            id === 'shoe' ? 'creak' : 'latch',
+            0.168,
+            at,
+            id === 'ski' ? 1.39 : 0.94,
+            5480,
+            0.64,
+            sign * 0.25,
+          )
+          play('snow2', 0.153, at + 0.049, 0.88, 4700, 0.52, sign * 0.18)
+        }
+        break
+      case 'refuge':
+      case 'sleep':
+      case 'wake':
+        play('puff', 0.136, 0, 0.59, 1750)
+        play('creak', 0.16, 0.171, id === 'wake' ? 1.11 : 0.69, 2700, 1, -0.39)
+        if (id === 'wake') this.nextBird = this.ctx.currentTime + 2
+        break
     }
   }
 
@@ -310,9 +536,118 @@ export class Soundscape {
         play('creak', 0.21, 0.02, 0.94)
     }
     // Only silence cues owned by this gesture when the player backs away.
-    const cues = [...this.pending].filter(source => !playing.has(source))
+    const cues = [...this.pending].filter((source) => !playing.has(source))
     return () => {
       for (const source of cues) if (this.pending.has(source)) source.stop()
+    }
+  }
+  // Deadlines use the audio clock. Pausing the context also pauses calls
+  // and gusts. Resuming after a long gap never emits missed events in bulk.
+  ambience(
+    hour: number,
+    windSpeed: number,
+    v: View,
+    open = false,
+    simmer = false,
+    travel: TravelMode = 'foot',
+  ) {
+    this.refugeOpen = open
+    const now = this.ctx.currentTime
+    if (now - this.lastAir < 1 / 24) return
+    this.lastAir = now
+    const wind = clamp(windSpeed, 0, 4)
+    const room = roomAt(v.x, v.z)
+    const inWater = v.mode === 'dip' || v.mode === 'float'
+    const glide = travel === 'ski' && v.mode === 'walk' ? clamp(v.speed / 6, 0, 1.3) : 0
+    adjust(this.runners.level.gain, 0.171 * glide, now, 0.116)
+    adjust(this.runners.eq.frequency, 1100 + 1900 * glide, now, 0.095)
+    adjust(this.runners.pan.pan, 0.095 * Math.sin(v.stride ?? 0), now)
+    if (this.muted) return
+    if (!this.nextBird) this.nextBird = now + 7 + Math.random() * 13
+    if (!this.nextForest) this.nextForest = now + 3 + Math.random() * 6
+    if (simmer && now >= this.nextBubble) {
+      this.nextBubble = now + 1.3 + Math.random() * 2.2
+      const point = targets.hearth!
+      const range = Math.hypot(v.x - point[0], v.z - point[2])
+      if (range < 8) {
+        const volume = (room === 'cabin' ? 0.146 : 0.022) / (1 + 0.23 * range ** 1.7)
+        const pan = side(v, point) * 0.66
+        this.play('swirl', volume, 1.6 * variation(), 0, pan, room ? 3200 : 1200, 0.38, {
+          offset: 0.51 * Math.random(),
+          onset: 0.1,
+        })
+        this.play('hiss', volume * 0.6, 0.93 * variation(), 0.14, pan, 6100, 0.54, {
+          offset: 0.34 * Math.random(),
+          onset: 0.26,
+        })
+      }
+    }
+    if (now < this.nextForest && now < this.nextBird) return
+    const bearing = Math.cos(v.yaw + 2 * Math.PI * Math.random()) * 0.79
+    const reach = room ? (room === 'refuge' && open ? 0.44 : 0.18) : inWater ? 0.57 : 1
+    const ceiling = room && !(room === 'refuge' && open) ? 1260 : 8700
+    const nature = { nature: true }
+    if (now >= this.nextBird) {
+      const night = hour < 8.5 || hour > 16.2
+      this.nextBird = now + (night ? 24 : 16) + Math.random() * 31
+      if (wind < 1.83) {
+        const key = night ? 'owl' : 'finch'
+        const gain = (night ? 0.052 : 0.024) * reach * (1 - wind * 0.31)
+        const pitch = variation(0.085)
+        this.play(key, gain, pitch, 0, bearing, ceiling, 1, nature)
+        // A dim, distant return from the opposite bank.
+        this.play(key, gain * 0.17, pitch, 0.196, -bearing * 0.81, Math.min(ceiling, 2910), 1, nature)
+        if (!night && Math.random() < 0.53)
+          this.play(key, gain * 0.67, pitch * 1.092, 1.12 + Math.random(), bearing * 0.6, ceiling, 1, nature)
+      }
+    }
+    if (now >= this.nextForest) {
+      this.nextForest = now + 5 + (13 * Math.random()) / (1 + 0.5 * wind)
+      const pick = Math.random()
+      if (room && pick < 0.55) {
+        // Timber cooling in the rafters.
+        this.play('creak', 0.076, 0.52 * variation(0.24), 0, bearing, 2950, 0.74, nature)
+        this.play('plank3', 0.055, 0.61 * variation(), 0.49, bearing * 0.72, 1550, 0.74, nature)
+      } else if (pick < 0.36 + wind * 0.14) {
+        // A branch bends, followed a moment later by falling powder.
+        this.play(
+          'split',
+          0.062 * reach,
+          0.59 * variation(),
+          0,
+          bearing,
+          Math.min(ceiling, 4300),
+          0.53,
+          nature,
+        )
+        this.play('snow1', 0.133 * reach, 0.64 * variation(), 0.35, bearing, ceiling, 0.91, {
+          ...nature,
+          onset: 0.18,
+        })
+        this.play('puff', 0.19 * reach, 0.43 * variation(), 0.64, bearing * 0.83, ceiling, 1, nature)
+      } else {
+        const nearLake = v.z - shore(v.x) < 7
+        this.play(
+          nearLake ? 'hinge' : 'creak',
+          0.094 * reach,
+          nearLake ? 0.34 : 0.71,
+          0,
+          bearing,
+          1270,
+          0.91,
+          nature,
+        )
+        this.play(
+          'split',
+          0.058 * reach,
+          0.57 * variation(0.27),
+          0.43,
+          bearing * 0.91,
+          Math.min(ceiling, 3510),
+          0.62,
+          nature,
+        )
+      }
     }
   }
   update(v: View, s: Evening, time: number, windSpeed = gust(time)) {
@@ -321,28 +656,46 @@ export class Soundscape {
     this.lastMix = c
     this.radio.update(s.radio, v, s.door.cabin)
     const { x, z, yaw } = v
-    const room: Door | undefined = inHome(x, z, 'sauna')
-      ? 'sauna'
-      : inHome(x, z, 'cabin')
-        ? 'cabin'
-        : undefined
-    const opening = room && s.door[room]
-    const leak = room ? (opening ? 0.48 : 0.135) : 1
+    const room = roomAt(x, z)
+    const opening = room === 'refuge' ? this.refugeOpen : room && s.door[room]
+    const door = room === 'refuge' ? shelterDoor : room ? targets[room] : undefined
+    const doorway = door && opening ? 1 / (1 + 0.18 * Math.hypot(x - door[0], z - door[2]) ** 1.65) : 0
+    const leak = room ? 0.129 + 0.58 * doorway : 1
     const water = v.mode === 'dip'
-    const pan = room && opening ? side(v, targets[room]!) * 0.46 : 0
+    const pan = door ? side(v, door) * 0.59 * doorway : 0
     const move = ({ level, eq, pan }: Channel, volume: number, cutoff: number, angle: number) => {
       adjust(level.gain, volume, c, 0.17)
       adjust(eq.frequency, cutoff, c, 0.14)
       adjust(pan.pan, angle, c, 0.05)
     }
-    adjust(this.rooms.cabin.send.gain, room === 'cabin' ? 0.28 : 0, c)
-    adjust(this.rooms.sauna.send.gain, room === 'sauna' ? 0.235 : 0, c)
-    const wind = 0.37 + 0.61 * Math.sqrt(windSpeed)
-    move(this.breeze, 0.437 * wind * leak, room ? (opening ? 3200 : 720) : 10800, pan + 0.09 * Math.cos(yaw))
+    const reflection = 1 - 0.37 * doorway
+    adjust(
+      this.rooms.cabin.send.gain,
+      room === 'cabin' ? 0.28 * reflection : room === 'refuge' ? 0.226 * reflection : 0,
+      c,
+    )
+    adjust(this.rooms.sauna.send.gain, room === 'sauna' ? 0.235 * reflection : 0, c)
+    const speed = clamp(windSpeed, 0, 4)
+    const wind = 0.37 + 0.61 * Math.sqrt(speed)
+    const angle = Math.cos(yaw + 0.22 * Math.sin(time * 0.27))
+    this.drift += (speed - this.drift) * 0.043
+    const gusting = clamp(speed - this.drift, 0, 1)
+    move(
+      this.breeze,
+      0.413 * wind * leak,
+      room ? 720 + 3400 * doorway : water ? 1650 : 8200 + 650 * speed,
+      pan + 0.13 * angle,
+    )
+    move(
+      this.canopy,
+      (0.029 + 0.054 * speed + 0.143 * gusting) * leak * (water ? 0.13 : 1),
+      room ? 480 + 1100 * doorway : 870 + 380 * speed + 610 * gusting,
+      pan - angle * 0.28,
+    )
     move(
       this.waves,
       ((water ? 0.46 : 0.219) * leak) / (1 + 0.13 * Math.max(0, z - shore(x))),
-      water ? 1100 : room ? (opening ? 2400 : 550) : 9400,
+      water ? 1100 : room ? 550 + 2450 * doorway : 9400,
       room ? pan : Math.sin(yaw) * 0.31,
     )
     for (const key of ['pit', 'hearth', 'kiuas'] as const) {

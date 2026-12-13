@@ -8,18 +8,20 @@ import {
   cove,
   radius,
   waterLimit,
+  forestCabin,
   type XZ,
 } from './region.ts'
 import { snow } from './grounds.ts'
 import type { View } from './world/scene.ts'
 
-export function survey(canvas: HTMLCanvasElement, v: View) {
+export function survey(canvas: HTMLCanvasElement, v: Pick<View, 'x' | 'z' | 'yaw'>) {
   const ctx = canvas.getContext('2d')!
-  const scale = canvas.width / 192,
-    extent = (canvas.height * 0.5) / scale
+  const scale = Math.min(canvas.width, canvas.height) / (2 * (radius + 8)),
+    extent = (canvas.height * 0.5) / scale,
+    edgeX = Math.ceil((canvas.width * 0.5) / scale)
   ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2)
   ctx.fillStyle = '#102637'
-  ctx.fillRect(-96, -extent, 192, 2 * extent)
+  ctx.fillRect(-edgeX, -extent, 2 * edgeX, 2 * extent)
   ctx.lineCap = ctx.lineJoin = 'round'
   function line(points: readonly XZ[], ink: string, w = 0.4) {
     ctx.strokeStyle = ink
@@ -37,8 +39,11 @@ export function survey(canvas: HTMLCanvasElement, v: View) {
     ctx.fillStyle = ink
     ctx.fillText(t, x, z)
   }
-  const coastLine: XZ[] = Array.from({ length: 385 }, (_, i) => [i * 0.5 - 96, coast(i * 0.5 - 96)])
-  line([...coastLine, [96, extent], [-96, extent]], '#78b2b9', 0.68)
+  const coastLine: XZ[] = Array.from({ length: 4 * edgeX + 1 }, (_, i) => [
+    i * 0.5 - edgeX,
+    coast(i * 0.5 - edgeX),
+  ])
+  line([...coastLine, [edgeX, extent], [-edgeX, extent]], '#78b2b9', 0.68)
   ctx.fillStyle = '#203b40'
   ctx.fill()
   ctx.beginPath()
@@ -48,9 +53,9 @@ export function survey(canvas: HTMLCanvasElement, v: View) {
   // Contours are generated from the same height field as the walk.
   ctx.beginPath()
   for (let z = -31; z < extent; z += 1.2) {
-    let a = snow(-96, z),
-      b = snow(-96, z + 1.2)
-    for (let x = -96; x < 96; x += 1.2) {
+    let a = snow(-edgeX, z),
+      b = snow(-edgeX, z + 1.2)
+    for (let x = -edgeX; x < edgeX; x += 1.2) {
       const c = snow(x + 1.2, z),
         d = snow(x + 1.2, z + 1.2)
       const k = Math.ceil(Math.min(a, b, c, d) / 1.5) * 1.5
@@ -74,8 +79,8 @@ export function survey(canvas: HTMLCanvasElement, v: View) {
   ctx.strokeStyle = '#93c2aa38'
   ctx.stroke()
   for (let i = 0; i < 311; i++) {
-    const x = 91 * Math.sin(i * 377.61),
-      z = 90 * Math.cos(31.77 * i)
+    const x = radius * Math.sin(i * 377.61),
+      z = radius * Math.cos(31.77 * i)
     if (z < coast(x) - 3 && Math.hypot(x - island.x, z - island.z) > 15)
       line(
         [
@@ -108,7 +113,7 @@ export function survey(canvas: HTMLCanvasElement, v: View) {
   }
   ctx.setLineDash([0.7, 1.73])
   const edge: XZ[] = []
-  for (let x = -90; x <= 90; x++) {
+  for (let x = -radius; x <= radius; x++) {
     const z = Math.sqrt(Math.max(0, radius * radius - x * x))
     if (z >= coast(x) && Math.abs(x) <= radius) edge.push([x, z])
   }
@@ -170,6 +175,12 @@ export function survey(canvas: HTMLCanvasElement, v: View) {
   ctx.fillStyle = '#ffe4b3'
   ctx.fillRect(0.8, -2.8, 6.4, 5.6)
   ctx.fillRect(-4.4, -7.9, 4.4, 3.6)
+  ctx.fillRect(
+    forestCabin.x - forestCabin.w / 2,
+    forestCabin.z - forestCabin.d / 2,
+    forestCabin.w,
+    forestCabin.d,
+  )
   for (const { x, z } of [headland, summit, signal, { x: cove.x, z: -9.19 }]) {
     ctx.beginPath()
     ctx.arc(x, z, 1.69, 0, Math.PI * 2)
@@ -184,7 +195,8 @@ export function survey(canvas: HTMLCanvasElement, v: View) {
   label('Kap', -45, -21)
   label('Ostbucht', 51, -15)
   label('Hütte', 9, -7)
-  label('Höhe', 3, 63)
+  label('Höhe', 12, 62)
+  label('Kaarna', forestCabin.x, forestCabin.z + 8)
   label('S E E', 35, -47, '#96ccdd', 5.6)
   label('N', 76, -73, '#dfefeb', 4.2)
   line(

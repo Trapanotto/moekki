@@ -335,7 +335,7 @@ function wallClock(root: Group, b: Batch, p: Palette) {
     return hand
   })
   return (seconds: number) => {
-    const elapsed = seconds + 21 * 3600 + 36 * 60
+    const elapsed = seconds * 24 + 18 * 3600
     hands[0].rotation.z = -(elapsed / 43200) * tau
     hands[1].rotation.z = -(elapsed / 3600) * tau
     hands[2].rotation.z = -(Math.floor(elapsed) / 60) * tau

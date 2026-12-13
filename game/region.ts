@@ -1,7 +1,8 @@
 // Metres in the same frame as the yard. North is -Z. Terrain, trails,
 // navigation, collision and journal all use the same survey.
 export type XZ = readonly [number, number]
-export const radius = 84
+export const radius = 108
+export const forestCabin = { x: -26, z: 91, w: 5, d: 4, floor: 4.5 }
 export const waterLimit = 88
 export const island = { x: -8.2, z: -61, rx: 13, rz: 10 }
 export const landing = { x: island.x, z: -47 }
@@ -58,9 +59,15 @@ export function hills(x: number, z: number, dist: number) {
   const level = 1 - ease((Math.hypot(x - headland.x, z - headland.z) - 3.1) / 3.5)
   const beach = 1 - ease((Math.hypot(x - cove.x, z - cove.z) - 3) / 4)
   const hilltop = 1 - ease((Math.hypot(x - summit.x, z - summit.z) - 2) / 4)
+  const clearing = 1 - ease((Math.hypot(x - forestCabin.x, z - forestCabin.z) - 4.7) / 11)
   return (
     -0.16 +
-    sat(dist / 2.4) * (land * (1 - level - beach - hilltop) + 6.09 * level + 0.49 * beach + 14.8 * hilltop)
+    sat(dist / 2.4) *
+      (land * (1 - level - beach - hilltop - clearing) +
+        6.09 * level +
+        0.49 * beach +
+        14.8 * hilltop +
+        (forestCabin.floor + 0.055) * clearing)
   )
 }
 export const paths: XZ[][] = [
@@ -122,6 +129,26 @@ export const paths: XZ[][] = [
     [-8, 32],
     [-9, 39],
     [-12, 45],
+  ],
+  [
+    [8.45, 50.85],
+    [8.65, 55],
+    [4, 59],
+    [-4, 64],
+    [-12, 68],
+    [-19, 76],
+    [-26, 80],
+    [-26, 87.48],
+  ],
+  [
+    [-39, 29],
+    [-46, 38],
+    [-49, 48],
+    [-48, 54],
+    [-41, 61],
+    [-38, 71],
+    [-31, 78],
+    [-26, 80],
   ],
 ]
 const links = paths.flatMap((points) =>

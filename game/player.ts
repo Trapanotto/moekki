@@ -1,6 +1,6 @@
 import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
-import { inReach, landing, navigable, docked } from './region.ts'
+import { inReach, isBoardwalk, landing, navigable, docked } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
 import {
   commit,
@@ -33,6 +33,8 @@ import type { View } from './world/scene.ts'
 
 const walkSpeed = 2.42,
   runSpeed = 4.52
+export type TravelMode = 'foot' | 'ski' | 'shoe'
+const strideSpeed: Record<TravelMode, number> = { foot: 1, ski: 2, shoe: 0.88 }
 const seatAngles = {
   shelter: [-0.28, 0.09],
   ridge: [0.08, -0.16],
@@ -57,6 +59,11 @@ export class Player {
     boat: mooring(),
   }
   pace = 1
+  travelMode: TravelMode = 'foot'
+  get travel(): TravelMode {
+    const { mode, x, z } = this.view
+    return mode === 'walk' && deckHeight(x, z) === undefined ? this.travelMode : 'foot'
+  }
   keys = new Set<string>()
   world: Grounds
   s: Evening
@@ -113,6 +120,7 @@ export class Player {
   private turnRate = 0
   private vx = 0
   private vz = 0
+  private incline = 0
   private phase = 0.5
   private lastPhase = 0.5
   private vertical = new CameraSpring(27)
@@ -161,7 +169,7 @@ export class Player {
     this.keys.clear()
     this.rise = this.turn = this.tilt = 0
     this.ax = this.az = this.yawInput = this.turnRate = 0
-    this.vx = this.vz = this.lift = this.swaySide = 0
+    this.vx = this.vz = this.lift = this.swaySide = this.incline = 0
     this.vertical.reset()
     this.lateral.reset()
     if (this.view.mode === 'walk') this.view.speed = 0
@@ -207,7 +215,12 @@ export class Player {
       view.speed = Math.hypot(view.vx!, view.vz!)
       // Widen the lens only above this player's chosen walking speed.
       const cruising = walkSpeed * this.pace
-      view.sprint = clamp((view.speed - cruising) / (runSpeed - cruising), 0, 1)
+      // Transferring off skis onto a pier can briefly carry excess speed.
+      // Neither that nor a downhill glide should zoom the lens on its own.
+      view.sprint =
+        this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
+          ? clamp((view.speed / strideSpeed[this.travel] - cruising) / (runSpeed - cruising), 0, 1)
+          : 0
     }
     if (v.mode === 'float') {
       const [x, z, yaw] = this.oldBoat
@@ -216,7 +229,7 @@ export class Player {
       view.z = view.boat[1] + 0.863 * Math.cos(view.boat[2])
       view.yaw += view.boat[2] - v.boat[2]
     }
-    if (v.mode === 'pier' && this.aim > 0) {
+    if ((v.mode === 'pier' || v.mode === 'jetty') && this.aim > 0) {
       const line = smooth(0, 1, this.aim)
       const delta = Math.atan2(Math.sin(view.yaw), Math.cos(view.yaw))
       view.yaw -= delta * line
@@ -243,7 +256,9 @@ export class Player {
     const v = this.view
     if (this.s.memories.includes('sky')) return false
     const looking =
-      (v.mode === 'pier' || (v.mode === 'walk' && onPier(v.x, v.z))) &&
+      (v.mode === 'pier' ||
+        v.mode === 'jetty' ||
+        (v.mode === 'walk' && (onPier(v.x, v.z) || (v.z > -40 && isBoardwalk(v.x, v.z))))) &&
       !this.fishing.active &&
       !this.transfer &&
       cover < 0.68 &&
@@ -277,8 +292,16 @@ export class Player {
     return true
   }
   fish() {
-    if (this.photo || this.timer > 0 || this.view.mode !== 'pier') return
-    this.fishing.press()
+    const { mode } = this.view
+    if (this.photo || this.timer > 0 || (mode !== 'pier' && mode !== 'jetty')) return
+    this.fishing.press(mode, this.s.fish < 3)
+  }
+  keepFish() {
+    if (this.photo || this.timer > 0 || this.s.fish >= 3 || !this.fishing.keep()) return false
+    this.s.fish++
+    remember(this.s, 'fish')
+    this.onCommit('Fisch für die Hütte · ' + this.s.fish + ' / 3')
+    return true
   }
   look(dx: number, dy: number) {
     if (this.fishing.active) return
@@ -487,9 +510,13 @@ export class Player {
     }
     const len = Math.hypot(f, h)
     const fast = k('ShiftLeft') || k('ShiftRight')
-    const drive = (fast ? runSpeed : walkSpeed * this.pace) / (len || 1)
-    const forward = f * drive * (f < 0 ? 0.76 : 1),
-      side = h * drive * 0.87
+    const travel = this.travel
+    const skiing = travel === 'ski'
+    const speedScale = strideSpeed[travel]
+    const drive = (speedScale * (fast ? runSpeed : walkSpeed * this.pace)) / (len || 1)
+    const grade = skiing && f > 0 ? this.incline : 0
+    const forward = f * drive * (f < 0 ? (skiing ? 0.34 : 0.76) : 1 - 0.41 * grade),
+      side = h * drive * (skiing ? 0.37 : 0.87)
     const c = Math.cos(v.yaw),
       s = Math.sin(v.yaw)
     const targetX = side * c - forward * s,
@@ -497,7 +524,11 @@ export class Player {
     // Analytic critically damped velocity response. Carry acceleration
     // through turns and pace changes instead of kicking on the first frame.
     const reverse = this.vx * targetX + this.vz * targetZ < 0
-    const frequency = !len ? 57 : reverse ? 34 : fast ? 22 : 26
+    // Poles build momentum over several frames. After the last push a
+    // damped glide continues, with active counter-steering for braking.
+    const planting = this.pending && this.action?.id !== 'sip'
+    const glide = planting ? 37 : 6.5 + 2.3 * this.incline
+    const frequency = skiing ? (!len ? glide : reverse ? 15 : 9) : !len ? 57 : reverse ? 34 : fast ? 22 : 26
     const easing = Math.exp(-frequency * dt)
     const dx = this.vx - targetX,
       dz = this.vz - targetZ
@@ -536,11 +567,13 @@ export class Player {
     else v.z = nz
     const dist = Math.hypot(v.x - x, v.z - z)
     v.speed = dt > 0 ? dist / dt : 0
-    const walk = clamp(v.speed / walkSpeed, 0, 1)
-    const run = clamp((v.speed - walkSpeed) / (runSpeed - walkSpeed), 0, 1)
+    const effort = v.speed / speedScale
+    const walk = clamp(effort / walkSpeed, 0, 1)
+    const run = clamp((effort - walkSpeed) / (runSpeed - walkSpeed), 0, 1)
     // One phase per footfall. Distance, not the key state, drives heel strikes.
     const transverse = Math.abs(c * this.vx - s * this.vz) / Math.max(0.01, v.speed)
-    const stepLength = (0.77 + 0.34 * walk + 0.45 * run) * (1 - 0.115 * transverse * transverse)
+    const stride = skiing ? 1.7 + 1.31 * walk + 1.55 * run : 0.77 + 0.34 * walk + 0.45 * run
+    const stepLength = stride * (1 - 0.115 * transverse * transverse)
     this.phase += dist / stepLength
     if (this.phase >= 1) {
       this.phase -= 1
@@ -563,25 +596,33 @@ export class Player {
       const angle = Math.PI * (this.phase + Number(this.left))
       const load = sway * walk
       const compression = -Math.cos(2 * angle + 0.52) + 0.045 * Math.sin(angle)
-      this.lift = this.vertical.follow(compression * (0.0138 + 0.007 * run) * load, dt)
+      this.lift = this.vertical.follow(compression * (0.0138 + 0.007 * run) * load * (skiing ? 0.4 : 1), dt)
       const shift = Math.sin(angle + 0.61) * (1 - 0.64 * transverse * transverse)
-      this.swaySide = this.lateral.follow(shift * (0.0145 + 0.004 * run) * load, dt)
+      this.swaySide = this.lateral.follow(shift * (0.0145 + 0.004 * run) * load * (skiing ? 1.31 : 1), dt)
     }
     // A wider support area keeps frozen ripples out of the camera. A damped
     // spring then follows real changes in height without a kick at the first tread.
     const h0 = floor(v.x, v.z)
     if (v.speed === 0 && this.rise === 0 && v.y === h0 + eye) return
-    const area =
-      (support(v.x - 0.48, v.z) +
-        support(v.x + 0.48, v.z) +
-        support(v.x, v.z - 0.48) +
-        support(v.x, v.z + 0.48)) *
-      0.25
-    const target = eye + support(v.x, v.z) * 0.32 + area * 0.68
+    const west = support(v.x - 0.48, v.z),
+      east = support(v.x + 0.48, v.z)
+    const north = support(v.x, v.z - 0.48),
+      south = support(v.x, v.z + 0.48)
+    const area = (west + east + north + south) * 0.25
+    // At ski speeds the usual spring lag can put the eye almost a metre
+    // below the intended height on a climb. Feed the local rate of ascent
+    // into the spring, filtering out the small ripples in the snow.
+    const ascent = skiing ? ((east - west) * this.vx + (south - north) * this.vz) / 0.96 : 0
+    const slope = clamp(ascent / Math.max(1, v.speed), -0.54, 0.83)
+    const hill = Math.sign(slope) * Math.max(0, Math.abs(slope) - 0.21)
+    this.incline = skiing ? approach(this.incline, hill, 6, dt) : 0
+    const frequencyY = 10 + (skiing ? 1.47 * v.speed : 0)
+    const lead = clamp((1.67 * ascent) / frequencyY, -0.71, 0.71)
+    const target = eye + support(v.x, v.z) * 0.32 + area * 0.68 + lead
     const delta = v.y - target,
-      decay = Math.exp(-10 * dt),
-      j = this.rise + 10 * delta
-    this.rise = (this.rise - 10 * j * dt) * decay
+      decay = Math.exp(-frequencyY * dt),
+      j = this.rise + frequencyY * delta
+    this.rise = (this.rise - frequencyY * j * dt) * decay
     v.y = target + (delta + j * dt) * decay
   }
 }

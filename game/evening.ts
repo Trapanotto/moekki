@@ -9,7 +9,7 @@ export const moments = {
   sky: 'Nordlicht über dem Steg',
   row: 'Mit dem Boot auf dem See',
   radio: 'Musik am Hüttenfenster',
-  fish: 'Ein Barsch zurück im See',
+  fish: 'Ein Fang am Steg',
   reindeer: 'Rentiere am Waldrand',
 }
 export type Memory = keyof typeof moments
@@ -41,6 +41,7 @@ export type Evening = {
   wood: number
   water: number
   coffee: number
+  fish: number
   brew: number
   kettle: 'empty' | 'water' | 'coffee'
   heat: number
@@ -60,6 +61,7 @@ export function arrive(): Evening {
     wood: 0,
     water: 0,
     coffee: 0,
+    fish: 0,
     brew: 0,
     kettle: 'empty',
     heat: 12,
@@ -92,7 +94,8 @@ export function tick(s: Evening, dt: number, wind = 0) {
   if (s.kettle !== 'empty') {
     const heating = Math.min(dt, s.fuel.pit)
     const limit = s.kettle === 'water' ? boilTime : brewingTime
-    s.brew = Math.max(0, Math.min(limit, s.brew + heating) - (dt - heating) * 0.1)
+    const next = Math.max(0, Math.min(limit, s.brew + heating) - (dt - heating) * 0.1)
+    s.brew = limit - next < 1e-9 ? limit : next
   }
   for (const id of ['pit', 'hearth', 'kiuas'] as const) s.fuel[id] = Math.max(0, s.fuel[id] - dt)
 }
@@ -113,7 +116,7 @@ export const names: Record<Target, string> = {
   boat: 'Ins Boot steigen',
   shelter: 'Im Unterstand ausruhen',
   ridge: 'Auf die Gipfelbank setzen',
-  jetty: 'Am Oststeg sitzen',
+  jetty: 'Am Oststeg sitzen und angeln',
   log: 'Am Feuer sitzen',
   chair: 'Am Fenster sitzen',
   pier: 'Am Steg sitzen und angeln',
@@ -121,7 +124,12 @@ export const names: Record<Target, string> = {
   ...place,
 }
 export function prompt(s: Evening, id: Target): string {
+  const temperature = s.heat < hot ? Math.floor(s.heat) : Math.round(s.heat)
   switch (id) {
+    case 'chop':
+      return s.wood === maxWood ? 'Holzvorrat voll' : names.chop
+    case 'water':
+      return s.water === 3 ? 'Eimer voll · Drei Aufgüsse' : names.water
     case 'radio':
       return ['Radio einschalten · Kantele', 'Sender wechseln · Klavier', 'Radio ausschalten'][s.radio]
     case 'cabin':
@@ -136,14 +144,16 @@ export function prompt(s: Evening, id: Target): string {
       return (
         place[id] +
         (s.fuel[id] > 0 ? ' · Holz nachlegen' : s.laid[id] ? ' anzünden' : ' · Scheit einlegen') +
-        (id === 'kiuas' ? ' · ' + Math.round(s.heat) + ' °C' : '')
+        (id === 'kiuas' ? ' · ' + temperature + ' °C' : '')
       )
     case 'ladle':
-      return 'Aufguss · ' + Math.round(s.heat) + ' °C'
+      if (!s.water) return 'Wasser am Steg holen'
+      if (s.heat < hot && !s.fuel.kiuas) return 'Saunaofen anheizen'
+      return 'Aufguss · ' + temperature + (s.heat < hot ? ' / 60 °C' : ' °C')
     case 'coffee': {
       if (s.coffee) return 'Kaffee trinken'
       if (s.brew >= brewingTime) return names.coffee
-      if (!s.fuel.pit) return 'Kanne kalt · Lagerfeuer anzünden'
+      if (!s.fuel.pit) return s.laid.pit ? 'Lagerfeuer anzünden' : 'Holz unter die Kanne legen'
       if (s.kettle === 'empty') return 'Trinkwasser aufsetzen'
       if (s.kettle === 'water')
         return s.brew < boilTime
@@ -293,6 +303,7 @@ export function restore(json: string | null): Evening | null {
   try {
     const { version, state: s } = JSON.parse(json)
     if (s && !Object.hasOwn(s, 'radio')) s.radio = 0
+    if (s && !Object.hasOwn(s, 'fish')) s.fish = 0
     if (s && !Object.hasOwn(s, 'held')) s.held = s.coffee ? 'coffee' : null
     if (s && !Object.hasOwn(s, 'kettle')) s.kettle = s.brew > 0 ? 'coffee' : 'empty'
     if (s && !Object.hasOwn(s, 'laid')) s.laid = { hearth: false, kiuas: false, pit: false }
@@ -302,6 +313,7 @@ export function restore(json: string | null): Evening | null {
       !count(s.wood, maxWood) ||
       !count(s.water, 3) ||
       !count(s.coffee, 3) ||
+      !count(s.fish, 3) ||
       (s.held !== null && (!['wood', 'water', 'coffee'].includes(s.held) || !s[s.held])) ||
       !count(s.radio, 2) ||
       !within(s.brew, brewingTime) ||

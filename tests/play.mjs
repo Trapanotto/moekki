@@ -413,7 +413,10 @@ try {
   assert.equal(await page.innerText('#pageCount'), '1 / 2')
   await press('ArrowRight')
   assert.equal(await page.innerText('#pageCount'), '2 / 2')
-  assert.equal(await page.innerText('#sceneName'), 'Ein Barsch am Steg')
+  assert.match(
+    await page.innerText('#sceneName'),
+    /^(Ein Barsch|Eine Forelle|Eine Maräne) am (Hüttensteg|Oststeg)$/,
+  )
   await page.click('#return')
   await page.waitForSelector('#diary')
   await page.click('#return')
@@ -459,7 +462,10 @@ try {
   await page.waitForFunction(() => document.getElementById('print').naturalWidth === 1280)
   assert.equal(await page.innerText('#pageCount'), '1 / 2')
   await press('ArrowLeft')
-  assert.equal(await page.innerText('#sceneName'), 'Ein Barsch am Steg')
+  assert.match(
+    await page.innerText('#sceneName'),
+    /^(Ein Barsch|Eine Forelle|Eine Maräne) am (Hüttensteg|Oststeg)$/,
+  )
   const duplicate = page.waitForEvent('download')
   await page.click('#copy')
   assert.equal((await duplicate).suggestedFilename(), pictureOfCatch.suggestedFilename())

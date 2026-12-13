@@ -7,6 +7,7 @@ import {
   headland,
   summit,
   cove,
+  forestCabin,
   isBoardwalk,
   isleRadius,
   isleSnow,
@@ -103,6 +104,10 @@ export function support(x: number, z: number) {
 export function deckHeight(x: number, z: number) {
   if (isBoardwalk(x, z)) return 0.395
   if (onPier(x, z)) return 0.36
+  // Kaarna's veranda faces north, towards the lake.
+  const cabin = forestCabin
+  if (Math.abs(x - cabin.x) < cabin.w / 2 && z >= cabin.z - cabin.d / 2 - 1.48 && z <= cabin.z + cabin.d / 2)
+    return cabin.floor
   for (const id of doors) {
     const h = homes[id]
     const depth = z - h.z - h.d / 2
@@ -130,7 +135,7 @@ const grip: Partial<Record<Target, Point>> = {
   cabin: [0.585, 1.064, 0.077],
   sauna: [0.585, 1.064, 0.077],
   chop: [0.38, 0.38, 0.34],
-  hearth: [0.45, 0.57, 0.43],
+  hearth: [0.45, 0.17, 0.4],
   kiuas: [0.45, 0.61, 0.45],
   ladle: [0.27, 0.53, 0.27],
   vihta: [0.18, 0.32, 0.14],

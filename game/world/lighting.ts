@@ -1,11 +1,14 @@
 import { Group, Scene, SpotLight, Vector2, Vector3, Vector4 } from '../engine/index.ts'
 import { occupancy } from '../engine/volume.ts'
 import { homes } from '../grounds.ts'
+import { forestCabin } from '../region.ts'
 import { Batch, type Palette } from './kit.ts'
 
 // Two volumes insulate interior surfaces from the yard lights. The emissive coves
 // use the distance to the closest point on the strip instead of a row of point lights.
 const rooms = `
+#define ROOM_VAPOUR
+uniform float mistFilm;
 uniform highp sampler3D cabinField,saunaField,shoreField;
 uniform bool fineLight,bounced;
 // Integrate the density of a widening cone around the surface normal. The two
@@ -15,15 +18,24 @@ float visibility(highp sampler3D field,vec3 voxel, vec3 n,vec3 inv){
   vec3 v=cross(n,u);
   float blockage=0.;
   for(int i=0;i<2;i++){
-    float span=i==0?2.55:7.6;
-    float level=i==0?1.37:2.95;
+    float span=i==0?1.98:6.44;
+    float level=i==0?1.04:2.78;
     vec3 centre=(voxel+span*n)*inv;
     vec3 dx=u*inv*span*.97,dy=v*inv*span*.97;
     float density=textureLod(field,centre+dx,level).r+textureLod(field,centre-dx,level).r+
                   textureLod(field,centre+dy,level).r+textureLod(field,centre-dy,level).r;
-    blockage+=density*(i==0?.86:1.25);
+    blockage+=density*(i==0?.94:1.21);
   }
   return .198+.802*exp(-1.14*blockage);
+}
+// The broad irradiance cones miss the contact at the base of cups,
+// chair legs and feet. Resolve the first 6 cm at a narrower footprint
+// on upward-facing receivers, with a bias outside the occupied voxel.
+float sole(highp sampler3D field,vec3 voxel,vec3 n,vec3 inv){
+  if(n.y<.69)return 1.;
+  vec3 q=(voxel+vec3(.0,1.58,.0))*inv;
+  float close=textureLod(field,q,.39).r;
+  return 1.-.60*smoothstep(.055,.86,close)*smoothstep(.69,.98,n.y);
 }
 // Broad penumbra from the practical lamp. Sample farther along the ray
 // at larger footprints, ending before the emitter's own housing.
@@ -33,11 +45,11 @@ float practical(highp sampler3D field, vec3 voxel, vec3 n,vec3 delta, vec3 inv){
   if(dot(n,dir)<.01)return 1.;
   float occ=0.;
   for(int i=0;i<8;i++){
-    float d=2.6+float(i)*2.3+float(i*i)*.52;
+    float d=1.92+float(i)*2.14+float(i*i)*.55;
     float inFront=1.-smoothstep(dist-6.,dist-3.9,d);
     if(inFront<=0.)break;
-    float level=1.15+.24*float(i);
-    occ+=textureLod(field,(voxel+n*1.62+dir*d)*inv,level).r*inFront;
+    float level=.84+.276*float(i);
+    occ+=textureLod(field,(voxel+n*1.29+dir*d)*inv,level).r*inFront;
   }
   return .105+.895*exp(-3.2*occ);
 }
@@ -157,6 +169,23 @@ float projectionMask(vec3 p,vec2 size,vec3 lamp,bool bars){
 }
 `
 const illumination = `
+// The forest refuge is outside the yard's shadow atlas. Intersect a ray
+// with the front or side plane and resolve the crossbars and log reveal.
+float forestMoon(vec3 p,vec3 ray){
+  float front=(p.z+2.)/max(.001,-ray.z);
+  float side=(2.5-sign(ray.x)*p.x)/max(.001,abs(ray.x));
+  bool porch=front<side;
+  float t=min(front,side);
+  vec3 q=p+ray*t;
+  vec2 a=vec2(porch?abs(q.x)-1.542:q.z,q.y-1.5);
+  vec2 halfSize=vec2(porch?.455:.63,.5);
+  vec2 depth=.084*abs(vec2(porch?ray.x:ray.z,ray.y))/max(.01,abs(porch?ray.z:ray.x));
+  vec2 edge=abs(a)-halfSize+depth;
+  vec2 bars=abs(a-vec2(.0,.04))-.023-.56*depth;
+  float gap=min(-max(edge.x,edge.y),min(bars.x,bars.y));
+  float blur=.008+.012*t;
+  return smoothstep(-blur,blur,gap)*(1.-smoothstep(6.,8.,t));
+}
 // The warm ceiling above a lamp behaves as an area emitter. Trace the
 // receiver back to its centre and add the broad, dimmer return from glass.
 float projectPane(vec3 p,vec3 n,vec2 size,vec3 lamp,bool bars){
@@ -234,6 +263,8 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
     c+=vec3(.11,.251,.435)*windowFill(p-vec3(.05,1.45,-1.69),n,vec2(.87,.59));
     c+=vec3(.08,.17,.32)*windowFill((p-vec3(-2.09,1.4,.25)).zyx,n.zyx,vec2(.53,.55));
     c+=vec3(.124,.063,.027)*max(n.y,0.)*exp(-abs(p.y-.79)*1.5);
+    // The barrel and stone floor return a narrow cool edge from the lake.
+    c+=sky*(.27+.15*mistFilm)*windowFill((p-vec3(-2.09,1.4,.25)).zyx,n.zyx,vec2(.53,.55));
   }else{
     // Downward light through the pendant shade, and the softer return
     // from its brass lip, reflected by the rug and the table top.
@@ -247,6 +278,10 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
     float rugView=max(0.,dot(-fromRug,n)*inversesqrt(.01+dot(fromRug,fromRug)));
     c+=vec3(.319,.117,.029)*(.08+.92*rugView)/(1.+dot(fromRug,fromRug)*.61);
     c+=vec3(.27,.141,.055)*smoothstep(.83,1.04,p.y)/(1.+dot(fromTable,fromTable)*1.48);
+    // Reflected light from the brass pendant warms the ceiling above
+    // its shade, leaving the beams at the edge of the room in shadow.
+    c+=vec3(.68,.283,.085)*max(.0,-n.y)*smoothstep(2.3,2.72,p.y)
+       /(1.+dot(pendant.xz,pendant.xz)*1.63);
     c+=vec3(.18,.27,.41)*windowFill(p-vec3(0.,1.5,-2.68),n,vec2(.9,.62));
     c+=vec3(.095,.15,.26)*windowFill((p-vec3(-3.1,1.48,-.15)).zyx,n.zyx,vec2(.78,.72));
     float distanceToBed=length(max(abs(p.xz-vec2(1.779,-1.94))-vec2(1.055,.496),vec2(0.)));
@@ -273,13 +308,27 @@ vec3 cP=worldSurface-cabinOrigin;
 bool saunaRoom=all(lessThan(abs(sP.xz),vec2(2.135,1.735))) && sP.y<2.398 && sP.y>-.033;
 bool cabinRoom=all(lessThan(abs(cP.xz),vec2(3.135,2.735))) && cP.y<2.848 && cP.y>-.033;
 bool interior=saunaRoom||cabinRoom;
+const vec3 hutOrigin=vec3(${forestCabin.x.toFixed(2)},${forestCabin.floor.toFixed(2)},${forestCabin.z.toFixed(2)});
+vec3 hut=worldSurface-hutOrigin;
+bool refuge=abs(hut.x)<2.454 && abs(hut.z)<1.961 && hut.y>-.044 && hut.y<3.926-.523*abs(hut.x);
 vec3 center=saunaRoom?saunaOrigin:cabinOrigin;
 vec3 cell=saunaRoom?sP:cP;
 vec3 boxSize=saunaRoom?vec3(2.10,2.36,1.70):vec3(3.10,2.81,2.70);
+if(refuge){
+  indoorTransmission=.08+.89*forestMoon(hut,sunAxis);
+  center=hutOrigin;
+  boxSize=vec3(2.5,3.93,2.);
+}
 `
 
 const matte = `
-if(interior) {
+if(refuge) {
+  vec3 edge=vec3(2.411-abs(hut.x),hut.y,1.91-abs(hut.z))+.43*abs(surfaceNormal);
+  float corner=nearEdge(edge.x)*nearEdge(edge.y)*nearEdge(edge.z);
+  lightSum.indirectDiffuse=(.31*lightSum.indirectDiffuse+vec3(.061,.033,.017)*albedo)*corner;
+  lightSum.indirectSpecular*=.53*corner;
+  lightSum.directDiffuse*=mix(.37,1.,corner);
+}else if(interior) {
   vec3 n=surfaceNormal;
   vec3 wallDist=boxSize-abs(cell);
   wallDist.y=min(wallDist.y,cell.y);
@@ -326,7 +375,7 @@ if(interior) {
   }
   width2=oldWidth;
   lightSum.directDiffuse*=mix(.94,contact,.69);
-  lightSum.indirectSpecular*=.59;
+  lightSum.indirectSpecular*=.52;
   vec3 reflected=reflect(-eye,n);
   // Intersect the specular lobe with the actual back window plane.
   float r=max(.025,-reflected.z);
@@ -334,7 +383,7 @@ if(interior) {
   vec2 onPane=abs(cell.xy+reflected.xy*travel-vec2(0.,1.49));
   float softness=.021+travel*surfaceRoughness*surfaceRoughness*.61;
   float aperture=opening(onPane,saunaRoom?vec2(.86,.55):vec2(.86,.665),softness,!saunaRoom);
-  vec3 glassTint=vec3(.32,.586,.925);
+  vec3 glassTint=vec3(.38,.666,1.)*(.68+.46*min(1.,sunTint.b*.37));
   float grazing=pow(1.-clamp(dot(n,eye),0.,1.),4.);
   float fresnel=.066+grazing*.54+metalness*.58;
   lightSum.indirectSpecular+=glassTint*aperture*fresnel
@@ -353,6 +402,18 @@ if(interior) {
   float width=.005+.109*surfaceRoughness*surfaceRoughness;
   lightSum.indirectSpecular+=vec3(.68,.318,.104)*fresnel*width/(width+lobe*2.)/
     (1.+dot(fromLamp,fromLamp)*.27);
+  // The stove opening faces into the room. Occlude its reflected slit
+  // behind the firebox and let the flicker move across damp surfaces.
+  float fire=saunaRoom?fireLight.y:fireLight.z;
+  if(fire>.002 && reflected.z<-.05){
+    vec3 delta=cell-(saunaRoom?vec3(-1.34,.46,-.59):vec3(-2.04,.55,-.79));
+    float d=max(0.,-delta.z/reflected.z);
+    vec2 hit=delta.xy+reflected.xy*d;
+    hit.y-=.03*fireLight.w;
+    float radius=.033+.31*d*surfaceRoughness*surfaceRoughness;
+    float slit=opening(hit,vec2(.21,.187),radius,false);
+    lightSum.indirectSpecular+=vec3(3.56,1.12,.23)*fire*fresnel*slit*smoothstep(.01,.31,delta.z)/(1.+1.91*radius);
+  }
 }else if(worldSurface.y<3.37&&abs(worldSurface.x)<12.&&abs(worldSurface.z)<12.){
   vec3 n=surfaceNormal;
   vec3 p=worldSurface;
@@ -430,10 +491,16 @@ if(fineLight && !mirrored){
   vec3 cellC=(cP+roomOffset)*roomScale, cellS=(sP+roomOffset)*roomScale;
   if(all(lessThan(abs(cP.xz-vec2(0.,.62)),vec2(3.82,4.41))) && cP.y<3.46){
     occ=visibility(cabinField,cellC,n,roomTexel);
-    if(cabinRoom) lit=practical(cabinField,cellC,n,(vec3(-.24,2.29,.23)-cP)*roomScale,roomTexel);
+    if(cabinRoom) {
+      occ*=sole(cabinField,cellC,n,roomTexel);
+      lit=practical(cabinField,cellC,n,(vec3(-.24,2.29,.23)-cP)*roomScale,roomTexel);
+    }
   }else if(all(lessThan(abs(sP.xz-vec2(0.,.62)),vec2(2.84,3.49))) && sP.y<3.24){
     occ=visibility(saunaField,cellS,n,roomTexel);
-    if(saunaRoom) lit=practical(saunaField,cellS,n,(vec3(.084,1.68,.29)-sP)*roomScale,roomTexel);
+    if(saunaRoom) {
+      occ*=sole(saunaField,cellS,n,roomTexel);
+      lit=practical(saunaField,cellS,n,(vec3(.084,1.68,.29)-sP)*roomScale,roomTexel);
+    }
   }
   if(!interior && worldSurface.y<2.5 && all(lessThan(abs(worldSurface.xz-vec2(-4.,-4.)),vec2(7.,11.73)))){
     vec3 lawn=(worldSurface+vec3(12.,.5,16.))*10.;
@@ -441,8 +508,8 @@ if(fineLight && !mirrored){
   }
   lightSum.indirectDiffuse*=occ;
   lightSum.indirectSpecular*=mix(.20,1.,occ);
-  lightSum.directDiffuse*=mix(.48,1.,occ)*mix(.27,1.,lit);
-  lightSum.directSpecular*=mix(.61,1.,lit);
+  lightSum.directDiffuse*=mix(interior?.31:.48,1.,occ)*mix(.27,1.,lit);
+  lightSum.directSpecular*=mix(.61,1.,lit)*mix(.62,1.,occ);
 }
 
 `
@@ -451,7 +518,7 @@ type Lodge = { base: Group; hinge: Group }
 // innermost rooms and their voxel fields have been populated.
 export const roomShader = {
   functions: rooms + panes + illumination,
-  shade: roomInfo + '\n    illuminate(surfaceNormal,eye,interior,center,boxSize);\n  ' + matte,
+  shade: roomInfo + '\n    illuminate(surfaceNormal,eye,interior||refuge,center,boxSize);\n  ' + matte,
 }
 export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures: Group) {
   const room = (building: Lodge) => ({
@@ -475,6 +542,7 @@ export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures:
   const origin = (h: typeof homes.cabin) => ({ value: new Vector3(h.x, h.floor, h.z) })
   const fireLight = { value: new Vector4() }
   const doorLight = { value: new Vector2() }
+  const mistFilm = { value: 0 }
   scene.lighting = {
     ...roomShader,
     uniforms: {
@@ -483,11 +551,26 @@ export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures:
       bounced,
       fireLight,
       doorLight,
+      mistFilm,
       saunaOrigin: origin(homes.sauna),
       cabinOrigin: origin(homes.cabin),
     },
   }
-  return (t: number, pit: number, kiuas: number, hearth: number, fine: boolean, useBounce: boolean) => {
+  let previous = 0
+  return (
+    t: number,
+    pit: number,
+    kiuas: number,
+    hearth: number,
+    fine: boolean,
+    useBounce: boolean,
+    steam = 0,
+  ) => {
+    const dt = Math.min(0.2, Math.max(0, t - previous))
+    previous = t
+    const target = Math.min(1, steam / 4)
+    mistFilm.value +=
+      (target - mistFilm.value) * (1 - Math.exp(-dt * (target > mistFilm.value ? 0.82 : 0.056)))
     bounced.value = useBounce
     fineLight.value = fine
     doorLight.value.set(

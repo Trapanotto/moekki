@@ -4,7 +4,11 @@ import { Fishing } from '../game/fishing.ts'
 
 function outing() {
   const events = []
-  const game = new Fishing((event) => events.push(event))
+  // The midpoint of the wait distribution is 4.4 seconds in calm weather.
+  const game = new Fishing(
+    (event) => events.push(event),
+    () => 0.5,
+  )
   const tick = (n) => {
     for (let i = 0; i < n; i++) game.update(1 / 60)
   }

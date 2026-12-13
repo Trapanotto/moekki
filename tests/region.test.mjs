@@ -13,7 +13,9 @@ import {
   navigable,
   inReach,
   radius,
+  forestCabin,
 } from '../game/region.ts'
+import { cabinBedTarget, cabinDoorTarget, refugeWalls } from '../game/world/wilderness.ts'
 
 test('all trail segments stay on land and clear of the shelter, benches and cabin', () => {
   const g = new Grounds(),
@@ -33,12 +35,46 @@ test('all trail segments stay on land and clear of the shelter, benches and cabi
         assert.ok(Number.isFinite(snow(a, b)))
       }
     }
-  assert.ok(length > 220)
+  assert.ok(length > 310)
+})
+
+test('Kaarna can be reached by either trail, entered through the door and slept in', () => {
+  const g = new Grounds(),
+    s = arrive()
+  const { x, z, w, d, floor: height } = forestCabin
+  const swing = refugeWalls(g)
+  assert.equal(pathDistance(x, z - 3.52), 0)
+  assert.equal(floor(x, z - 3.45), height)
+  assert.equal(floor(x, z), height)
+  assert.ok(g.blocked(x, z - d / 2, s))
+  const closed = cabinDoorTarget(false)
+  const open = cabinDoorTarget(true)
+  const view = (u, v, target) => {
+    const [a, b, c] = target,
+      h = height + eye
+    return g.aim(s, u, h, v, Math.atan2(u - a, v - c), Math.atan2(b - h, Math.hypot(u - a, v - c)))
+  }
+  const bed = { id: 'refuge', pos: cabinBedTarget, half: [0.51, 0.242, 1.13] }
+  g.focusExtra = () => [bed, { id: 'door', pos: closed, half: [0.65, 1.06, 0.06] }]
+  assert.equal(view(x, z - 3.5, closed), 'door')
+  swing(1, true)
+  g.focusExtra = () => [bed, { id: 'door', pos: open, half: [0.069, 1.06, 0.65] }]
+  for (let v = z - 3.6; v <= z; v += 0.041)
+    assert.equal(g.blocked(x, v, s), false, 'entrance obstructed at ' + v)
+  assert.equal(g.blocked(open[0], open[2], s), true)
+  assert.equal(view(x, z - 1.44, open), 'door')
+  assert.equal(view(x, z, cabinBedTarget), 'refuge')
+  for (const side of [-1, 1]) {
+    assert.ok(g.blocked(x + (side * w) / 2, z, s))
+    assert.equal(view(x + side * (w / 2 + 0.44), z, cabinBedTarget), undefined)
+  }
+  swing(1, false)
+  assert.ok(g.blocked(x, z - d / 2, s))
 })
 test('the island and outer beaches separate deep water from walkable ground', () => {
   const g = new Grounds(),
     s = arrive()
-  assert.ok(g.blocked(0, 85, s))
+  assert.ok(g.blocked(0, radius + 1, s))
   assert.ok(g.blocked(island.x, -36, s))
   assert.ok(!g.blocked(island.x, island.z, s))
   assert.ok(!navigable(island.x, island.z))

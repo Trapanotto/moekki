@@ -12,7 +12,17 @@ import {
   type Scene,
 } from '../engine/index.ts'
 import { shore, snow, type Grounds } from '../grounds.ts'
-import { island, isleRadius, headland, summit, cove, pathDistance, signal } from '../region.ts'
+import {
+  island,
+  isleRadius,
+  headland,
+  summit,
+  cove,
+  pathDistance,
+  signal,
+  forestCabin,
+  radius,
+} from '../region.ts'
 import { Batch, sequence, tau, type Maps, type Palette } from './kit.ts'
 import { mineral } from './mineral.ts'
 import { woodlandWind } from './wind.ts'
@@ -37,6 +47,7 @@ const randTree = () => {
       if (
         Math.hypot(x - headland.x, z - headland.z) < 5.1 ||
         Math.hypot(x - cove.x, z) < 6.7 ||
+        Math.hypot(x - forestCabin.x, z - forestCabin.z) < 7.5 ||
         Math.hypot(x - summit.x, z - summit.z) < 6
       )
         return
@@ -101,6 +112,8 @@ export function backcountry(
   shade: (x: number, z: number, r: number, k: number) => void,
 ) {
   const trees = randTree()
+  shade(forestCabin.x, forestCabin.z - 0.9, 5.02, 0.85)
+  for (const side of [-1, 1]) shade(forestCabin.x + 2.278 * side, forestCabin.z - 3.283, 0.7, 0.53)
   const clock = { value: new Vector2() }
   const distant = new UnlitMaterial({ map: m.tree, alphaTest: 0.44, side: DoubleSide, alphaToCoverage: true })
   const near = distant.clone()
@@ -152,7 +165,7 @@ export function backcountry(
   const stones = new Batch()
   trees.forEach((tree, index) => {
     const { x, y, z, h, w } = tree
-    if (Math.hypot(x, z) < 86) grounds.scatter(x, z, 0.038 * h)
+    if (Math.hypot(x, z) < radius + 2) grounds.scatter(x, z, 0.038 * h)
     shade(x, z, 0.51 + w * 0.56, 0.72)
     shade(x, z, 0.47, 0.68)
     const thickness = 0.133 * h
@@ -167,7 +180,7 @@ export function backcountry(
       far.setMatrixAt(index * 2 + j, transform(tree, j * Math.PI * 0.5))
       far.setColorAt(index * 2 + j, tint(tree))
     }
-    if (rng() < 0.31 && Math.hypot(x, z) < 85) {
+    if (rng() < 0.31 && Math.hypot(x, z) < radius + 1) {
       const r = 0.28 + 0.83 * rng(),
         u = x + 0.39 * w,
         v = z + 0.43

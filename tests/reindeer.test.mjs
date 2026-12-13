@@ -5,6 +5,25 @@ import { Grounds } from '../game/grounds.ts'
 import { herd, reindeerPosition } from '../game/reindeer.ts'
 import { trail } from '../game/world/grove.ts'
 import { reindeer } from '../game/world/reindeer.ts'
+import { Weather } from '../game/weather.ts'
+
+test('a passing runner alerts the animals sooner, midnight snow keeps them under cover', () => {
+  const weather = new Weather()
+  weather.advance(0, 0, 'squall', 1, 900)
+  const still = herd(),
+    running = herd()
+  const p = reindeerPosition(0)
+  const nearby = { x: p.x, z: p.z - 2.77 }
+  assert.equal(still(0.1, nearby, weather, 0).speed, 0)
+  assert.ok(running(0.1, nearby, weather, 4).speed > 0)
+  const observer = { x: 0, z: 1 }
+  let resting = false
+  for (let i = 0; i < 500; i++) {
+    const state = still(0.1, observer, weather)
+    if (state.resting > 0.95 && state.animals[0].z > 11.7) resting = true
+  }
+  assert.ok(resting)
+})
 
 test('the calf follows the cow off the paths and the pair stop to feed', () => {
   const move = herd()
@@ -48,9 +67,14 @@ test('animated joints retain finite transforms while walking and grazing', () =>
     uniforms.push(shader.uniforms.pose.value)
   }
   assert.equal(uniforms.length, 2)
+  const tracks = []
   for (let i = 0; i < 300; i++) {
-    const animals = update(i / 10, 0.1, observer, 0.7)
+    const animals = update(i / 10, 0.1, observer, 0.7, undefined, (...mark) => tracks.push(mark))
     assert.equal(animals.length, 2)
+    if (i < 95) assert.equal(tracks.length, 0)
     for (const matrices of uniforms) assert.ok(matrices.every(Number.isFinite))
   }
+  assert.ok(tracks.length > 18 && tracks.length < 80)
+  assert.deepEqual(new Set(tracks.map((mark) => mark[3])), new Set(['deer', 'calf']))
+  assert.ok(tracks.every(([x, z, yaw]) => Number.isFinite(x + z + yaw) && trail(x, z) > 1))
 })

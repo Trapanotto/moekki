@@ -120,8 +120,20 @@ export class Device {
     gl.bindTexture(kind, resident.tex)
     if (t.revision === resident.revision) return
     if (resident.revision && t.data && t.ranges.length) {
-      // A footprint updates narrow rows of the existing terrain texture.
-      for (const { start, count } of t.ranges) {
+      // Patches occupy only a few columns of each row. Describe the
+      // source stride to WebGL and upload whole rectangles without a copy.
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, t.width)
+      for (let i = 0; i < t.ranges.length;) {
+        const { start, count } = t.ranges[i++]
+        let rows = 1
+        while (
+          i < t.ranges.length &&
+          t.ranges[i].start === start + rows * t.width * 4 &&
+          t.ranges[i].count === count
+        ) {
+          rows++
+          i++
+        }
         const offset = start / 4
         gl.texSubImage2D(
           kind,
@@ -129,13 +141,14 @@ export class Device {
           offset % t.width,
           Math.floor(offset / t.width),
           count / 4,
-          1,
+          rows,
           gl.RGBA,
           gl.UNSIGNED_BYTE,
           t.data,
           start,
         )
       }
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0)
     } else {
       const format = t.colorSpace === 'srgb' ? gl.SRGB8_ALPHA8 : gl.RGBA8
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !!t.image)

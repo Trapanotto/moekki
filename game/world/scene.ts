@@ -10,6 +10,8 @@ import {
 import { clamp, Grounds, inHome, start, floor, eye, type Point } from '../grounds.ts'
 import type { Evening, Held, Mode } from '../evening.ts'
 import type { Weather } from '../weather.ts'
+import type { Stay } from '../life.ts'
+import { belongings } from './belongings.ts'
 import { lightRooms, roomShader } from './lighting.ts'
 import { breath } from './breath.ts'
 import { rituals } from './rituals.ts'
@@ -89,6 +91,11 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   moon.shadow.bias = -0.00018
   moon.shadow.radius = 3
   const ambient = new HemisphereLight(0x9dbeff, 0x4f5874, 1.12)
+  const duskMoon = new Color(0xbfdbff),
+    dayMoon = new Color(0xffe6d5),
+    winterDawn = new Color(0xe4beaf)
+  const skyBlue = new Color(0x9dbeff),
+    skyDay = new Color(0xe1f0ff)
   const night = new Color(0x365575),
     whiteout = new Color(0x6685a4)
   scene.add(ambient, moon)
@@ -101,7 +108,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   const tracks = grove(scene, grounds, maps, materials)
   renderer.queue(scene, !lens.hdr)
   await stage('Tiere kommen ans Ufer')
-  const grass = understory(scene, materials)
+  const grass = understory(scene, materials, tracks.surface)
   const animals = wildlife(scene, tracks.animal, tracks.bunny)
   renderer.queue(scene, !lens.hdr)
   await stage('Hütten werden eingerichtet')
@@ -119,6 +126,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   const receiver = cabinRadio(scene, materials)
   const herd = reindeer(scene, materials, grounds)
   const angling = fishingGear(scene, camera, materials)
+  const home = belongings(scene, camera, materials, grounds)
   scene.add(camera)
   renderer.queue(scene, !lens.hdr)
   await stage('Schatten werden vorbereitet')
@@ -145,10 +153,11 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     dt: number,
     weather: Weather,
     fishing: Fishing,
-    view?: View,
-    action?: Gesture,
-    photo = false,
-    held: Held = null,
+    view: View | undefined,
+    action: Gesture | undefined,
+    photo: boolean,
+    held: Held | null,
+    stay: Stay,
   ) {
     const opacity = view?.fade ? String(1 - view.fade) : ''
     if (canvas.style.opacity !== opacity) canvas.style.opacity = opacity
@@ -192,7 +201,10 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
       camera.fov = fov
       camera.updateProjectionMatrix()
     }
-    const indoor = inHome(pos.x, pos.z, 'cabin') || inHome(pos.x, pos.z, 'sauna')
+    const indoor =
+      inHome(pos.x, pos.z, 'cabin') ||
+      inHome(pos.x, pos.z, 'sauna') ||
+      (Math.abs(pos.x + 26) < 2.56 && pos.z > 88.92 && pos.z < 93.1)
     const doors = String(s.door.cabin) + s.door.sauna
     if (doors !== oldDoors) {
       oldDoors = doors
@@ -213,27 +225,34 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     sky.reflections.value = optics.reflections
     sky.update(
       t,
-      view?.mode === 'pier',
+      view?.mode === 'pier' || view?.mode === 'jetty',
       weather,
       view?.boat,
       view?.mode === 'float' ? view.speed : 0,
       s.fuel.pit,
     )
-    animals(t, dt, camera.position)
-    const nearby = herd(t, dt, camera.position, weather.wind)
+    animals(t, dt, camera.position, weather, tracks.markAnimal, view?.speed ?? 0)
+    const nearby = herd(t, dt, camera.position, weather.wind, weather, tracks.markAnimal, view?.speed ?? 0)
     receiver(s.radio, t, dt)
     tracks.animate(t, weather, pos.x, pos.z)
     grass(t, weather.wind)
     const veil = weather.cover ** 2
     const aurora = (0.5 + 0.32 * Math.sin(0.065 * t) + 0.18 * Math.sin(0.17 * t)) * (1 - veil)
-    ambient.color.set(0x9dbeff)
+    const { blue, peach, midnight } = weather.light
+    ambient.color.lerpColors(skyBlue, skyDay, blue)
+    ambient.color.r += peach * 0.13
+    ambient.color.b -= peach * 0.12
+    moon.color.lerpColors(duskMoon, dayMoon, blue + peach * 0.33)
     ambient.color.g += 0.059 * aurora
     ambient.color.r -= 0.014 * aurora
-    ambient.intensity = 0.773 + veil * 0.69
-    moon.intensity = 4.35 - veil * 3.82
+    ambient.intensity = (0.773 + veil * 0.69) * (1 - 0.32 * midnight) + blue * 1.38 + peach * 0.15
+    moon.intensity = (4.35 - veil * 3.82) * (1 - 0.48 * midnight - 0.5 * blue)
     if (scene.fog instanceof FogExp2) {
       scene.fog.density = 0.0171 + veil * 0.041
       scene.fog.color.lerpColors(night, whiteout, veil)
+      scene.fog.color.lerpColors(scene.fog.color, winterDawn, 0.34 * blue + 0.22 * peach)
+      scene.fog.color.multiplyScalar(1 - 0.31 * midnight)
+      scene.fog.density += 0.003 * peach
     }
     house(s, t, dt, weather.wind, action)
     steamHouse(s, t, dt, weather.wind, action)
@@ -246,7 +265,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
       view?.mode === 'dip',
       action?.id === 'water' && action.progress > 0.35 && action.progress < 0.65,
     )
-    bounce(t, s.fuel.pit, s.fuel.kiuas, s.fuel.hearth, fine, optics.bounce)
+    bounce(t, s.fuel.pit, s.fuel.kiuas, s.fuel.hearth, fine, optics.bounce, s.steam)
     animate(s, t, dt, view, action, photo || fishing.active)
     carry(
       view,
@@ -254,9 +273,10 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
       dt,
       s,
       held,
-      !view || photo || fishing.active || view.mode === 'dip' || view.mode === 'float',
+      !view || photo || stay.shovel || fishing.active || view.mode === 'dip' || view.mode === 'float',
       action,
     )
+    home(stay, s, t, dt, view, photo)
     dust(t, pos.x, pos.z, lens.available && optics.shafts)
     exhale(view, dt, weather.wind, photo || indoor || fishing.active || !!action || !fine, s.lamp)
     if (view) angling(fishing, t, view)

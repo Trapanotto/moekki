@@ -159,10 +159,10 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
     s.uniforms.woodWear = { value: wear }
     s.uniforms.woodCut = { value: new Vector3(centre, span, polish) }
     s.vertexShader =
-      'layout(location=12) in vec4 cutFace; out vec4 plank;\n' +
-      s.vertexShader.replace('st=uv;', 'st=uv; plank=cutFace;')
+      'layout(location=12) in vec4 cutFace; layout(location=13) in float cutTag; out vec4 plank; flat out float sawn;\n' +
+      s.vertexShader.replace('st=uv;', 'st=uv; plank=cutFace; sawn=cutTag;')
     s.fragmentShader =
-      'in vec4 plank;uniform sampler2D woodWear;uniform vec3 woodCut;\n' +
+      'in vec4 plank; flat in float sawn; uniform sampler2D woodWear;uniform vec3 woodCut;\n' +
       s.fragmentShader.replace(
         '/*finish*/',
         `
@@ -176,7 +176,9 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
       vec2 margins=max(vec2(0.),plank.zw-abs(plank.xy));
       float border=min(margins.x,margins.y);
       float pixelSpan=fwidth(border);
-      float rim=step(.028,plank.z)*(1.-smoothstep(.001,.007+.011*wear.r,border));
+      float milled=step(.003,abs(sawn));
+      float seasoning=milled*(abs(sawn)-.51);
+      float rim=milled*(1.-smoothstep(.001,.007+.011*wear.r,border));
       rim*=1.-smoothstep(.014,.052,pixelSpan);
       float sanding=smoothstep(.10,.84,.7*wear.r+.3*fine.r);
       float scuff=clamp(wear.b*1.19+fine.b*.58,0.,1.);
@@ -184,10 +186,30 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
       float up=smoothstep(.64,.92,worldNormal.y);
       float lustre=woodCut.z*(.29+.71*up)*(.57+.65*sanding);
       float fibre=nearCut*(.61*wear.g+.49*fine.g);
-      diffuseColor.rgb*=1.+.117*fibre-.091*latewood-.084*sanding;
-      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.29+vec3(.096,.061,.038),splinter);
-      grain=clamp(mix(grain,roughness,.26)+.085*openPore+.116*scuff-.06*fibre-lustre-.061*rim,.285,.89);
-      float emboss=nearCut*(.00079*wear.g+.00033*fine.g-.00154*scuff+.00046*rim);
+      // The same cut retains its hue across faces. End grain absorbs more
+      // stain, and its growth rings continue across the bevel. Filter the
+      // bands before they reach the pixel frequency.
+      float endGrain=step(.003,-sawn);
+      vec2 heart=plank.xy+vec2(.11*seasoning,.092+.106*seasoning);
+      float rings=length(heart*vec2(.973,1.17))*(186.+64.*seasoning)+wear.r*.49;
+      float band=cos(rings*6.283185);
+      float porous=endGrain*(.5+.5*band*(1.-smoothstep(.24,.65,fwidth(rings))));
+      float hairline=nearCut*(1.-smoothstep(.002,.013+.009*sanding,border))*milled;
+      float stain=clamp(.5+.74*seasoning+.69*(wear.r-.39),0.,1.);
+      diffuseColor.rgb*=vec3(1.)+seasoning*vec3(.28,.37,.47);
+      diffuseColor.rgb*=1.+.193*fibre-.147*latewood-.159*sanding-.34*porous-.36*hairline;
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.27+vec3(.073,.051,.034),splinter*(1.-.79*hairline));
+      grain=clamp(mix(grain,roughness,.26)+.085*openPore+.116*scuff-.085*fibre-lustre-.067*rim+.13*porous+.109*(stain-.5),.273,.89);
+      #ifdef ROOM_VAPOUR
+      vec3 water=worldSurface-saunaOrigin;
+      if(all(lessThan(abs(water.xz),vec2(2.15,1.76))) && water.y<2.35){
+        float soak=smoothstep(.19,.74,.68*wear.r+.32*fine.r+.153*openPore);
+        float film=mistFilm*(.31+.65*soak)*(.65+.35*up);
+        diffuseColor.rgb*=vec3(1.)-film*vec3(.32,.44,.51);
+        grain=max(.23,grain-.36*film);
+      }
+      #endif
+      float emboss=nearCut*(.00098*wear.g+.00053*fine.g-.00183*scuff-.0013*hairline-.00062*porous+.00041*rim);
       surfaceNormal=raisedNormal(surfaceNormal,vec2(dFdx(emboss),dFdy(emboss)),.147);
       `,
       )
@@ -196,13 +218,15 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
 
 // Local metric coordinates along and across each board. They are kept
 // separate from the scan coordinates, whose phase changes for each cut.
-function cutCoordinates(g: BoxGeometry) {
+function cutCoordinates(g: BoxGeometry, tag: number) {
   const p = g.attributes.position
   const data = new Float32Array(4 * p.count)
+  const tags = new Float32Array(p.count)
   const extents = [0, 0, 0]
   for (let i = 0; i < p.count; i++)
     for (let axis = 0; axis < 3; axis++)
       extents[axis] = Math.max(extents[axis], Math.abs(p.array[i * 3 + axis]))
+  const longAxis = extents.indexOf(Math.max(...extents))
   for (let i = 0; i < p.count; i++) {
     const normal = g.attributes.normal
     // Standard sawn planks use equal subdivisions on all six faces.
@@ -214,12 +238,14 @@ function cutCoordinates(g: BoxGeometry) {
       g instanceof RoundedBoxGeometry ? Math.floor((i * 3) / p.count) : x > y && x > z ? 0 : y > z ? 1 : 2
     const u = axis === 0 ? 2 : 0,
       v = axis === 1 ? 2 : 1
+    tags[i] = axis === longAxis ? -tag : tag
     data[i * 4] = p.array[i * 3 + u]
     data[i * 4 + 1] = p.array[i * 3 + v]
     data[i * 4 + 2] = extents[u]
     data[i * 4 + 3] = extents[v]
   }
   g.setAttribute('cutFace', new Float32BufferAttribute(data, 4))
+  g.setAttribute('cutTag', new Float32BufferAttribute(tags, 1))
 }
 export type Mat = Material
 export const plain = (color: string) => new SurfaceMaterial({ color, roughness: 0.88 })
@@ -312,7 +338,10 @@ export class Batch {
   }
   pieces = new Map<Mat, Geometry[]>()
   add(g: Geometry, m: Mat, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
-    if (g instanceof BoxGeometry && m.map && lumber.has(m.map)) cutCoordinates(g)
+    if (g instanceof BoxGeometry && m.map && lumber.has(m.map)) {
+      const seed = Math.sin(x * 19.837 + y * 17.74 + z * 12.413) * 3547.378
+      cutCoordinates(g, 0.01 + seed - Math.floor(seed))
+    }
     g.applyMatrix4(new Matrix4().makeRotationFromEuler(new Euler(rx, ry, rz, 'YXZ')))
     g.translate(x, y, z)
     if (!this.pieces.has(m)) this.pieces.set(m, [])

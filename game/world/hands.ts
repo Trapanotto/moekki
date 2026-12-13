@@ -391,9 +391,14 @@ function deform(shader: Shader, uniforms: string, body: string) {
     uniforms +
     shader.vertexShader.replace('/*deform*/', body).replace('normal/max(norms', 'adjustedNormal/max(norms')
 }
-export function hands(parent: Group, p: Palette) {
+function patternFor(p: Palette) {
   const pattern = patterns.get(p) ?? makePattern()
   patterns.set(p, pattern)
+  return pattern
+}
+export const knit = (p: Palette) => patternFor(p).yarn
+export function hands(parent: Group, p: Palette) {
+  const pattern = patternFor(p)
   function build(sign: number) {
     const palm = new Group()
     const leather = pattern.leather.clone()

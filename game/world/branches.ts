@@ -123,6 +123,15 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
       transformed.xz+=vec2(dot(pressure,axis.xz), dot(pressure,instanceMatrix[2].xz))
         *inversesqrt(max(.01,dot(axis,axis)));
       transformed.z+=position.y*flex*.17*air.y;
+      // Brush the soft ends away from the moving shoulders. Both the
+      // needles and their snow caps share exactly the same deformation.
+      vec3 shoulder=base+mat3(instanceMatrix)*transformed-cameraPosition;
+      float pressureRadius=dot(shoulder.xz,shoulder.xz)+.62*shoulder.y*shoulder.y;
+      float press=(1.-smoothstep(.017,.51,pressureRadius))*reach*reach;
+      vec2 push=shoulder.xz*inversesqrt(.012+pressureRadius);
+      transformed.xz+=vec2(dot(push,axis.xz),dot(push,instanceMatrix[2].xz))
+        *(.293*press/max(.07,dot(axis,axis)));
+      transformed.y-=press*.091;
     `,
         )
         .replace(
@@ -137,7 +146,15 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
       `
       #ifdef ALBEDO
         float snow=smoothstep(.14,.57,texel.b);
+        float nearBranch=1.-smoothstep(.83,4.2,length(vViewPosition));
+        vec3 drift=worldSurface*vec3(12.4,24.6,16.3);
+        float ridge=sin(drift.x+drift.z)*cos(drift.y-.71*drift.x);
+        float crust=sin(2.41*drift.y-.63*drift.z+ridge)*.07+.087*ridge;
         diffuseColor.rgb*=mix(vec3(1.04,1.21,1.22),vec3(1.37,1.32,1.28),snow);
+        diffuseColor.rgb*=1.+crust*snow*nearBranch;
+        // An extra optical gap for the lens when ducking under a low bough.
+        if(length(vViewPosition)<.18) discard;
+        if(cut>0.)diffuseColor.a*=smoothstep(.16,.47,length(vViewPosition));
       #endif
     `,
     )
@@ -284,24 +301,25 @@ function spruceTips() {
   // below the snow sampled from the branch texture. Share the interior
   // vertices across both faces so there is no open seam in the crest.
   const indices = Array.from({ length: pos.length / 3 }, (_, i) => i)
-  const skirt = [0.17, 0.82, 1.16, 0.93, 0.46, 0.14]
-  const roof = [0.004, 0.046, 0.089, 0.078, 0.036, 0.002]
+  const skirt = [0.13, 0.68, 1.07, 0.89, 0.37, 0.12]
+  const roof = [0.004, 0.029, 0.062, 0.058, 0.023, 0.002]
   const columns = roof.length
-  for (let j = 0; j <= 10; j++) {
-    const t = j / 10,
+  const steps = 16
+  for (let j = 0; j <= steps; j++) {
+    const t = j / steps,
       x = 0.075 + t * 0.87
     const root = spine(x)
-    const profile = (0.13 + Math.sin(t * Math.PI) ** 0.56) * (0.75 + rnd() * 0.36) * (1.26 - 0.64 * t)
-    const offset = profile * (rnd() - 0.5) * 0.069
+    const profile = (0.05 + Math.sin(t * Math.PI) ** 0.65) * (0.73 + rnd() * 0.33) * (1.16 - 0.75 * t)
+    const offset = profile * (rnd() - 0.5) * 0.037
     for (let k = 0; k < columns; k++) {
       const i = pos.length / 3
       const side = (2 * k) / (columns - 1) - 1
       pos.push(
         x + profile * (rnd() - 0.5) * 0.044,
         root.y + profile * (roof[k] + 0.023 * rnd()),
-        root.z + offset + profile * side * (0.073 + 0.023 * rnd()),
+        root.z + offset + profile * side * (0.051 + 0.019 * rnd()),
       )
-      const g = skirt[k] * (0.82 + 0.25 * rnd()) * (j === 0 || j === 10 ? 0.43 : 1)
+      const g = skirt[k] * (0.82 + 0.25 * rnd()) * (j === 0 || j === steps ? 0.43 : 1)
       color.push(g, 0.97 * g, 0.92 * g)
       if (j && k) indices.push(i - columns - 1, i - 1, i - columns, i - columns, i - 1, i)
     }

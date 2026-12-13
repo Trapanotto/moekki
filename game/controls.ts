@@ -65,7 +65,9 @@ export function controls(onChange: () => void) {
   const buttons = new Map<string, HTMLButtonElement>()
   const texts = new Map(
     Array.from(
-      document.querySelectorAll<HTMLElement>('#guide b,#prompt kbd,#bag kbd,#toMap,#openCamera kbd'),
+      document.querySelectorAll<HTMLElement>(
+        '#guide b,#guide .note,#region b,#prompt kbd,#bag kbd,#toMap,#openCamera kbd,#equip kbd',
+      ),
     ).map((el) => [el, el.innerHTML]),
   )
   function refresh(save = false) {

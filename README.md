@@ -1,26 +1,16 @@
 # Mökki · Winter in Lappland
 
-Ein frei begehbarer Winterabend am See bei Inari. An der Feuerstelle zieht Kaffee, von der Saunabank aus sieht man den See, und über dem Steg bewegen sich Nordlichter. Du kannst bleiben, so lange du möchtest.
+[**Im Browser spielen**](https://trapanotto.github.io/moekki/) · [Steuerung](#steuerung) · [Technik](#technik)
 
-![Mondlicht im Hof von Mökki](docs/start.jpg)
+Am See bei Inari steht ein Feuer unter der Kaffeekanne. Wer am Steg einen Fisch fängt, kann ihn zurücksetzen oder auf dem Holzofen Suppe kochen. Hinter der Anhöhe führt ein Pfad zur Waldhütte Kaarna. Dort kannst du die Nacht verbringen und auf Skiern ins Morgenlicht hinausfahren.
 
-[Hof, Fensterlicht und See im direkten Vergleich](docs/vergleich/index.html) · [Kamera und Licht einstellen](docs/kamera.jpg) · [Leuchtfeuerinsel vom Wasser aus](docs/insel.jpg)
+![Verschneiter Hof mit Sauna, Feuerstelle und Nordlicht](docs/winterhof.jpg)
 
-[Rundgang zum Steg mit Spielton · 17 Sekunden](docs/lichtgang.mp4) · [Wanderkarte](docs/wanderkarte.jpg) · [Gipfelblick](docs/hoehe.jpg) · [Am Kap](docs/kap.jpg) · [Oststeg](docs/oststeg.jpg)
-
-[Frühere Fassung · Gang zum Steg mit Spielton](docs/spaziergang.mp4) · [Blick über den See](docs/see.jpg) · [Spiegelung beim Rudern](docs/ruder.jpg)
-
-![Licht der Fenster und der Kerze auf den Holzdielen](docs/wohnlicht.jpg)
-
-[23 Sekunden aus der ersten Rucksack-Version mit Spielton](docs/rucksack.mp4) · [3D-Inventar](docs/rucksack.jpg) · [Sturmlaterne](docs/laterne.jpg) · [Emailletasse](docs/kaffeetasse.jpg) · [Abend am Kamin](docs/wohnraum.jpg)
-
-[Vorher und nachher im interaktiven Vergleich](docs/vergleich/index.html) · [41 Sekunden im Spiel mit Ton](docs/winterabend.mp4) · [Erster Rundgang](docs/rundgang.mp4) · [Startansicht](docs/start.jpg) · [Kaffee](docs/kaffee.jpg) · [Aufguss](docs/aufguss.jpg) · [Wohnraum](docs/huette.jpg) · [Schneegestöber](docs/gestoeber.jpg) · [Nordlichter](docs/pier.jpg) · [Blick nach oben](docs/himmel.jpg) · [Mondlicht am Steg](docs/mondlicht.jpg) · [Ruderboot](docs/boot.jpg)
-
-[Rentierporträt](docs/portrait.jpg) · [Offene Blende am See](docs/barsch-fokus.jpg) · [Radio](docs/radio.jpg) · [Rentiere](docs/rentiere.jpg) · [Angelrute](docs/angeln.jpg) · [Barsch](docs/barsch.jpg) · [Fotoalbum](docs/fotoalbum.jpg)
+[Am Holzofen](docs/kalakeitto.jpg) · [Auf dem Weg nach Kaarna](docs/kaarna.jpg) · [Nordlicht am See](docs/kaamos.jpg) · [Früherer Rundgang mit Spielton](docs/lichtgang.mp4) · [Entwicklung des Lichts](docs/vergleich/index.html)
 
 ## Spielen
 
-Die gebaute Einzeldatei [dist/Moekki.html](dist/Moekki.html) lässt sich direkt in einem PC-Browser mit WebGL 2 öffnen. Für einen frischen Checkout brauchst du Node.js ab 22.18 und npm.
+Die beim Build erzeugte Einzeldatei `dist/Moekki.html` lässt sich direkt in einem PC-Browser mit WebGL 2 öffnen. Für einen frischen Checkout brauchst du Node.js ab 22.18 und npm.
 
 ```sh
 npm ci
@@ -32,29 +22,37 @@ Der Build erzeugt die Website in `dist` und die eigenständige HTML-Datei mit ei
 
 ## Rund um den See
 
-Mit **K** öffnest du die Wanderkarte. Der grüne Pfeil zeigt deinen Standort und deine Blickrichtung. Die gelben Linien verbinden auf knapp 318 Metern die Rastplätze rund um die Hütte. An den Wegen stehen Holzpfosten mit einer ockerfarbenen Markierung. Die blauen Punkte führen vom Hüttensteg zum Anleger auf der Insel.
+**K** öffnet die Wanderkarte. Der grüne Pfeil zeigt deinen Standort und deine Blickrichtung. Gelbe Markierungen verbinden die Rastplätze über rund 436 Meter Weg. Die blauen Punkte zeigen die Bootsroute.
 
-- **Westen** · Gehe am Rentierpfad nach rechts, wenn du von der Hütte in den Wald schaust. Auf dem Kap kannst du dich im offenen Holzunterstand mit **E** auf die Bank setzen.
-- **Süden** · Folge dem mittleren Pfad bergauf. Vom Steinmann aus siehst du über die Dächer bis zur Leuchtfeuerinsel.
-- **Osten** · Hinter dem Wald führt ein Steg in die Ostbucht. Auf der Bank kannst du sitzen und Kaffee trinken.
-- **Norden** · Steige am Hüttensteg ein und rudere mit **W** geradeaus. Sobald „An der Insel anlegen“ erscheint, drücke **E**. Vom Anleger aus kannst du bis zum Leuchtfeuer gehen. Schau zur Rückfahrt auf das Boot, steig mit **E** ein und rudere nach Süden oder kehre mit **E** direkt zur Hütte zurück.
+- **Westen** · Am Kap steht ein offener Unterstand mit Blick auf den See. Hinter der Landzunge biegt ein Waldweg Richtung Kaarna ab.
+- **Süden** · Folge dem mittleren Pfad bergauf. Vom Steinmann siehst du über die Dächer bis zur Leuchtfeuerinsel. Auf der Ostseite der Anhöhe beginnt der zweite Weg nach Kaarna.
+- **Osten** · Hinter dem Wald liegt der Oststeg. Auf der Bank kannst du sitzen, Kaffee trinken und angeln.
+- **Norden** · Steige am Hüttensteg ins Boot und rudere mit **W** geradeaus. Am Anleger drückst du **E**, um an Land zu gehen. Schau für die Rückfahrt auf das Boot, steig mit **E** ein und rudere nach Süden oder kehre mit **E** direkt zur Hütte zurück.
 
 ## Dein erster Abend
 
-Spalte Holz vor der großen Hütte. Ein Scheit reicht für den Kamin und eines für den Saunaofen. Den Wassereimer findest du am Steg. Schließe die Saunatür, warte auf 60 °C und wähle die Kelle neben dem Ofen. Zum Abkühlen kannst du über die Leiter ins Wasser. Wer lieber draußen bleibt, kann am Feuer Kaffee trinken oder direkt mit dem Boot losrudern.
+1. **Kaffee am Feuer** · Schau zur Kanne und drücke **E**. Sobald das Wasser kocht, mahlst du mit **E** die Bohnen. Warte, bis der Kaffee gezogen ist. Mit **E** schenkst du ein, mit **F** trinkst du. Die Wassermenge der Sauna bleibt unangetastet.
+2. **Holz und Sauna** · Spalte vor der großen Hütte Holz. Lege am Ofen ein Scheit ein, entzünde es und schließe die Saunatür. Fülle am Steg den Eimer. Bei 60 °C kannst du mit der Kelle aufgießen und den Birkenquast verwenden. Über die Leiter gelangst du ins kalte Wasser.
+3. **Angeln und kochen** · Setz dich mit **E** am Hüttensteg oder Oststeg hin. Wirf mit **R** aus und drücke **R**, wenn die Pose untertaucht. Entscheide am Fang mit **R** oder **F** über Freilassen oder Mitnehmen. Im Topf auf dem brennenden Holzofen kannst du Fischsuppe oder Haferbrei zubereiten. Nach 22 Sekunden über der Flamme ist das Essen fertig.
+4. **Übernachten** · Am Bett der Seehütte oder in Kaarna kannst du bis 09:00 Uhr schlafen oder bis 18:00 Uhr ruhen. Eine Stunde aktiver Spielzeit entspricht einem ganzen Tag. Öfen brennen weiter, Kaffee kühlt ab und Schnee füllt alte Spuren. Unter **J** stehen Tag, Uhrzeit und Temperatur.
 
-- **Im Rucksack** siehst du den Vorrat und kannst Holz, den Eimer, die Kaffeetasse und die Laterne von allen Seiten betrachten. Mit **I** oder **Tab** öffnest du ihn, mit **I** oder **Esc** schließt du ihn. Solange du im Rucksack bist, ruht der Abend. Wähle einen Gegenstand mit der Maus oder **1–4** aus, drehe ihn durch Ziehen oder mit den Pfeiltasten und nimm ihn mit **E** in die Hand. Leere Plätze verraten dir, wo es Nachschub gibt.
-- **Beim Sammeln** nimmst du die neuen Vorräte direkt in die Hand. Brennt die Laterne, bleibt sie in deiner Hand und die Vorräte wandern in den Rucksack. Du kannst am Ofen Holz nachlegen und in der Sauna Wasser aufgießen, auch wenn du die Vorräte verstaut hast.
-- **Am Steg** setzt du dich mit E an die Kante. R wirft die Angel aus. Wenn die Pose untertaucht, holst du die Schnur mit R ein. Mit R lässt du den Barsch zurück ins Wasser. Auch wenn du einen Biss verpasst, kannst du einfach sitzen bleiben und auf den nächsten warten.
-- **In der Hütte** steht am Fenster neben dem Bett ein Radio. Mit E wechselst du von der Kantele zum Klavier und schaltest das Radio wieder aus. Wenn du die Hüttentür schließt, klingt die Musik draußen gedämpft.
-- **Am südlichen Waldrand** weiden ein Rentier und sein Kalb. Bleib ein paar Schritte entfernt stehen und beobachte sie für einen Moment, um die Begegnung im Tagebuch festzuhalten.
+Öffne mit **I** den Rucksack, wähle mit **1–4** einen Gegenstand und drehe ihn mit Maus oder Pfeiltasten. Mit **E** nimmst du ihn in die Hand. Schau auf einen freien Platz und stelle ihn mit **G** ab. Tasse und Laterne passen auch auf den Tisch. Falls du etwas verlegst, zeigt der Rucksack Entfernung und Richtung an.
+
+**X** öffnet die Ausrüstung. Im Schnee kannst du mit der Schaufel und **E** eine Spur räumen. Beim Skilaufen gleitest du nach dem Anschub weiter. Auf dem Steg und in den Hütten wechselst du automatisch zu Fuß.
+
+## Steuerung
+
+Die Buchstabentasten lassen sich unter **Steuerung → Tasten belegen** tauschen. Die Tabelle zeigt die Standardbelegung.
 
 | Eingabe | Aktion |
 | --- | --- |
 | WASD, Umschalt | Gehen, schneller gehen |
 | Maus, Pfeiltasten | Blick bewegen. Ohne Mausfang mit gedrückter Maustaste ziehen |
 | E, Linksklick bei Mausfang | Gegenstand benutzen, aufstehen, aus dem Wasser steigen oder zum Steg zurückkehren |
-| R an der Stegkante im Sitzen | Auswerfen, einholen, Fisch freilassen |
+| Q | Handgriff vor dem entscheidenden Moment abbrechen |
+| G, X | Gegenstand abstellen, Ausrüstung wählen |
+| R, F beim Angeln | Auswerfen, einholen, Fisch freilassen oder mitnehmen |
+| H | Anzeigen ausblenden oder einblenden |
 | W und S, A und D im Boot | Rudern und steuern |
 | I oder Tab | Rucksack öffnen |
 | 1, 2, 3, 4 | Brennholz, Wasser, Kaffee oder Laterne auswählen. Erneut drücken zum Verstauen oder Löschen |
@@ -70,7 +68,7 @@ Mit **V** oder unter **Einstellungen → Kamera & Licht** stellst du die Weitwin
 
 Beim Anlaufen und Abbremsen federt die Kamera kurz nach. Beim normalen Gehen bleibt der Bildwinkel konstant. Die Körperbewegung steht standardmäßig auf 68 %. Bei 0 % verschwinden auch das Nachfedern und die Bewegungsunschärfe am Bildrand. Die Weitwinkellinse regelt auch die Abdunklung zum Bildrand. Bei 0 % sind alle geraden Linien unverzerrt. Wenn die Bildrate niedrig ist, kannst du Spiegelungen, indirektes Licht und Lichtstrahlen einzeln abschalten.
 
-Auf „Hoch“ mit HDR-Renderzielen spiegeln sich Fenster und Lichtquellen je nach Rauheit unterschiedlich deutlich auf Dielen, Metall und feuchten Oberflächen. Das Spiel nutzt dafür die im Bild sichtbaren Flächen. Am Bildrand blenden diese Reflexe weich aus. Auch die zusätzliche Aufhellung durch nahe Oberflächen, die automatische Lichtanpassung, Lichtstrahlen und Blendensterne setzen „Hoch“ und HDR-Renderziele voraus. Ohne HDR bleiben die manuelle Belichtung, Körperbewegung, das indirekte Licht und die Seespiegelungen einstellbar.
+Auf „Hoch“ oder „Ultra“ mit HDR-Renderzielen spiegeln sich Fenster und Lichtquellen je nach Rauheit unterschiedlich deutlich auf Dielen, Metall und feuchten Oberflächen. Das Spiel nutzt dafür die im Bild sichtbaren Flächen. Am Bildrand blenden diese Reflexe weich aus. Auch die zusätzliche Aufhellung durch nahe Oberflächen, die automatische Lichtanpassung, Lichtstrahlen und Blendensterne setzen „Hoch“ und HDR-Renderziele voraus. Ohne HDR bleiben die manuelle Belichtung, Körperbewegung, das indirekte Licht und die Seespiegelungen einstellbar.
 
 Im Fotomodus mit **B** die Blende öffnen und das Motiv in der Bildmitte anvisieren. Der Hintergrund wird weich. Die offene Blende setzt die Qualität „Hoch“ und HDR-Renderziele voraus. **+** und **−** ändern die Belichtung um bis zu zwei Stufen. Beim Verlassen des Fotomodus kehren Blende und Belichtung zum Ausgangswert zurück.
 
@@ -78,7 +76,7 @@ Mit **P** hältst du beim Angeln den Fang für ein Foto fest. **Eingabe** lädt 
 
 Mit leeren Händen hast du im Stand, beim Gehen und beim Sprinten freie Sicht, auch wenn du nach unten schaust. Nimmst du die Laterne in die Hand, schwingt sie beim Drehen nach. Die Finger greifen für Holz, Eimer und Tasse unterschiedlich zu. Im Freien siehst du auf der Grafikstufe „Hoch“ kleine Atemwolken. Im Fotomodus bleiben Hände und Atem ausgeblendet.
 
-Der Browser speichert den Abend automatisch lokal nach Aktionen, regelmäßig beim Spielen und beim Pausieren. Der Abend beginnt auf dem verschneiten Weg mit Blick auf Steg, Sauna und Feuerstelle. Beim Neuladen kehrst du zu diesem Aussichtspunkt zurück. Fortschritt, Türstellungen und Inventar bleiben erhalten. Beim Fortsetzen aus der Pause bleibst du an Ort und Stelle. Die Einzeldatei und die Website haben getrennte Speicherbereiche. Ein neuer Abend ersetzt den Spielstand nach Rückfrage. Audio startet erst nach einer Eingabe. Unter Einstellungen kannst du das Gehtempo von 65 bis 135 Prozent anpassen und über „Kamera & Licht“ die Körperbewegung regeln. Eine zuvor ausgeschaltete Kopfbewegung bleibt beim ersten Start der neuen Version ausgeschaltet.
+Der Browser speichert den Abend automatisch lokal nach Aktionen, regelmäßig beim Spielen und beim Pausieren. Der Abend beginnt auf dem verschneiten Weg mit Blick auf Steg, Sauna und Feuerstelle. Beim Neuladen kehrst du zu diesem Aussichtspunkt zurück. Mit **Zum letzten Standort** kehrst du auf dem Festland direkt an die letzte gespeicherte Gehposition zurück. Fortschritt, Türstellungen, Essen, Inventar und abgestellte Gegenstände bleiben erhalten. Beim Fortsetzen aus der Pause bleibst du an Ort und Stelle. Die Einzeldatei und die Website haben getrennte Speicherbereiche. Ein neuer Abend ersetzt den Spielstand nach Rückfrage. Audio startet erst nach einer Eingabe. Unter Einstellungen kannst du das Gehtempo von 65 bis 135 Prozent anpassen und über „Kamera & Licht“ die Körperbewegung regeln. Eine zuvor ausgeschaltete Kopfbewegung bleibt beim ersten Start der neuen Version ausgeschaltet.
 
 Das Wetter wechselt im Lauf des Abends. Unter **Einstellungen → Wetter** kannst du auch „Sternenklar“, „Schneefall“ oder „Schneegestöber“ wählen. Der Schneeregler bestimmt die Niederschlagsmenge. Bei Neuschnee füllen sich Fußabdrücke langsam wieder. Zwischen den Fichten biegen sich Weiden und Gräser in den Böen. Wenn du den Eimer eintauchst oder das Ruder hebst, breiten sich im Spiegelbild der Nordlichter Wellenringe aus. Halte Ausschau nach dem Schneehasen am Ufer und dem Gimpel auf der Veranda.
 
@@ -89,7 +87,8 @@ Die [eigene 3D-Engine](game/engine) verwendet WebGL 2 direkt. [Renderer](game/en
 ## Prüfen
 
 - `npm test` prüft Inventar, Handwechsel, Matrizen, Geometrie, Tierpfade, Wetterwechsel, Handgriffe, Spielregeln, Sichtlinien, Kollisionen, Zielauswahl, Baumkronen an den Gebäuden und Spielstände ohne Browser.
-- `npm run test:browser` führt mit Playwright einen Rundgang mit allen zehn Tagebucheinträgen, Inselüberfahrt und Wanderwegen aus. Für reproduzierbare Wege steuert der Test die normale Bewegung in festen Schritten und verwendet Tastendrücke für die Aktionen. Er öffnet den Rucksack, dreht die Laterne, prüft die Pause und verstaut Holz. Nach dem Neuladen prüft er auch das Fotoalbum und die Senderwahl. Die Prüfschnittstelle gibt es nur im Entwicklungsmodus mit `?inspect`.
-- `npm run test:dist` prüft nach dem Build den Unterpfad und die Einzeldatei bei abgeschaltetem Netzwerk. Beide Browsertests verwenden unter Windows Edge. Auf anderen Systemen verwenden sie Playwright Chromium, installierbar mit `npx playwright install chromium`. `BROWSER_CHANNEL` kann den Browser wählen.
+- `npm run test:browser` führt mit Playwright einen Rundgang mit den elf ursprünglichen Tagebucherinnerungen, Inselüberfahrt und Wanderwegen aus. Für reproduzierbare Wege steuert der Test die normale Bewegung in festen Schritten und verwendet Tastendrücke für die Aktionen. Er öffnet den Rucksack, dreht die Laterne, prüft die Pause und verstaut Holz. Nach dem Neuladen prüft er auch das Fotoalbum und die Senderwahl. Die Prüfschnittstelle gibt es nur im Entwicklungsmodus mit `?inspect`.
+- `npm run test:stay` prüft Ausrüstung, Schnee, Möbel, Tasse, Fischsuppe, Übernachten, Laden und beide Wege nach Kaarna. Mit der Umgebungsvariable `MOKKI_STILLS` als Zielordner entstehen dabei Bildschirmfotos.
+- `npm run test:dist` prüft nach dem Build den Unterpfad und die Einzeldatei bei abgeschaltetem Netzwerk. Die Browsertests verwenden unter Windows Edge. Auf anderen Systemen verwenden sie Playwright Chromium, installierbar mit `npx playwright install chromium`. `BROWSER_CHANNEL` kann den Browser wählen.
 
 [Audit und Architektur](docs/AUDIT.md) · [Materialien und Prompts](docs/art.md) · [Klangquellen und Mischung](docs/audio.md) · [Bedienoberfläche und Karte](docs/diary.jpg)

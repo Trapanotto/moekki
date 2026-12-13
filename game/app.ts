@@ -1,4 +1,6 @@
 import './ui.css'
+import { Stay, memories, dishes } from './life.ts'
+import { winter } from './almanac.ts'
 import { monitor, Resolution } from './budget.ts'
 import { factoryOptics, type Optics } from './camera.ts'
 import './pack.css'
@@ -154,15 +156,21 @@ async function run() {
     accumulator = 0,
     lastSave = 0,
     visualTime = 0
-  let state = restore(read(gameKey)),
+  const raw = read(gameKey)
+  let state = restore(raw),
     saved = !!state
+  const previous = state ? JSON.parse(raw!) : {}
+  let stay = Stay.restore(previous.stay, state ?? arrive())
+  if (previous.tracks) world.restoreTracks(previous.tracks, 0)
+  if (Number.isFinite(previous.time) && previous.time >= 0 && previous.time < 1e9) visualTime = previous.time
   const makePlayer = () =>
     new Player(
       state ?? arrive(),
       world.grounds,
       (x, z, yaw, left, wood, effort) => {
-        if (!wood) world.stamp(x, z, yaw, left)
-        audio?.step(wood, effort, left)
+        if (!wood) world.stamp(x, z, yaw, left, player.travel)
+        audio?.step(wood, effort, left, player.travel, x, z, weather.depth)
+        if (player.travel !== 'foot' && ++stay.walk > 9) stay.remember(player.travel)
       },
       (key, variant) => audio?.effect(key, player.s, player.view, variant),
       (key) => {
@@ -175,10 +183,18 @@ async function run() {
       },
     )
   let player: Player = makePlayer()
+  player.travelMode = stay.gear
   const bindings = controls(() => player.stop())
   let minimal = false
   const pictures = album()
   function equip(slot: Slot) {
+    if (stay.digging || stay.black) return
+    const location = stay.locate(slot, player)
+    if (location) {
+      toast(location)
+      return
+    }
+    stay.shovel = false
     const hint = player.equip(slot)
     if (hint) toast(hint)
     else if (slot !== 'lamp') audio?.handle(player.held)
@@ -191,6 +207,8 @@ async function run() {
       begin()
       equip(item)
     },
+    (item) => stay.locate(item, player),
+    bindings.text,
   )
   const bag = get('bag'),
     bagText = bag.querySelector('span')!
@@ -243,7 +261,16 @@ async function run() {
   }
   function save() {
     if (!entered) return
-    store(gameKey, encode(player.s))
+    if (player.view.mode === 'walk') stay.anchor = player.anchor()
+    store(
+      gameKey,
+      JSON.stringify({
+        ...JSON.parse(encode(player.s)),
+        stay: stay.serialize(),
+        tracks: world.exportTracks(),
+        time: visualTime,
+      }),
+    )
     saved = true
     lastSave = player.s.seconds
   }
@@ -333,6 +360,8 @@ async function run() {
     return [
       s.wood ? 'Holz × ' + s.wood : '',
       s.water ? 'Wasser × ' + s.water : '',
+      s.fish ? 'Fisch × ' + s.fish : '',
+      stay.dish >= 0 ? dishes[stay.dish] : '',
       s.coffee ? 'Kaffee × ' + s.coffee : '',
       s.lamp ? 'Laterne · L' : '',
     ]
@@ -343,6 +372,11 @@ async function run() {
     title.textContent = saved ? 'Fortsetzen' : 'Abend beginnen'
     get('subtitle').textContent = entered ? 'Pause am See' : 'Winter in Lappland'
     get('openPack').hidden = !entered
+    get('resumeAt').hidden =
+      entered ||
+      !stay.anchor ||
+      stay.anchor.z < -40 ||
+      Math.hypot(stay.anchor.x - player.view.x, stay.anchor.z - player.view.z) < 0.6
     get('journal').hidden = get('reset').hidden = !saved
     menu.classList.toggle('saved', saved)
   }
@@ -362,7 +396,12 @@ async function run() {
       get('where').textContent = locationName(player.view)
     }
     if (id === 'pack') backpack.open()
+    if (id === 'gear')
+      for (const b of document.querySelectorAll<HTMLButtonElement>('[data-tool]'))
+        b.setAttribute('aria-pressed', String(b.dataset.tool === (stay.shovel ? 'shovel' : stay.gear)))
     if (id === 'diary') {
+      const sky = winter(player.s.seconds)
+      get('dayInfo').textContent = 'Tag ' + sky.day + ' · ' + sky.clock + ' · ' + sky.frost + ' °C'
       if (Math.abs(player.view.x) > 15 || Math.abs(player.view.z) > 16) survey(map, player.view)
       else chart(map, player.view)
       get('moments').replaceChildren(
@@ -373,7 +412,14 @@ async function run() {
           return row
         }),
       )
-      get('inventory').textContent = inventory() || 'Am Hackklotz vor der Hütte kannst du Holz spalten.'
+      for (const id of stay.notes) {
+        const row = document.createElement('p')
+        row.textContent = memories[id]
+        row.className = 'seen'
+        get('moments').append(row)
+      }
+      get('inventory').textContent =
+        bindings.text(inventory()) || 'Am Hackklotz vor der Hütte kannst du Holz spalten.'
     }
     if (id && id !== 'pack') get('return').focus()
   }
@@ -403,7 +449,7 @@ async function run() {
     save()
     capture()
   }
-  function pause(target: 'camera' | 'region' | 'pack' | 'diary' | '' = '') {
+  function pause(target: 'camera' | 'region' | 'pack' | 'diary' | 'gear' | 'supper' | 'sleep' | '' = '') {
     if (!playing) return
     playing = false
     get('lens').hidden = true
@@ -451,9 +497,134 @@ async function run() {
       start.focus({ preventScroll: true })
     }
   }
+  let rest: 'sleep' | 'refuge' = 'sleep',
+    destination = 9
+  const fade = get('sleepFade')
+  function advanceStay(dt: number) {
+    const v = player.view
+    if (stay.digging > 0) {
+      const prev = stay.digging
+      stay.digging = Math.max(0, prev - dt / 1.12)
+      if (prev > 0.5 && stay.digging <= 0.5) {
+        if (world.drawClear(v.x - Math.sin(v.yaw) * 1.05, v.z - Math.cos(v.yaw) * 1.05, v.yaw, 0.53)) {
+          stay.remember('shovel')
+          audio?.detail('shovel')
+          save()
+        } else toast('Hier liegt kein lockerer Schnee.')
+      }
+    }
+    if (!stay.black) return
+    stay.black = Math.max(0, stay.black - dt)
+    fade.hidden = !stay.black
+    fade.style.opacity = String(Math.min(1, stay.black / 0.82, (2.8 - stay.black) / 0.74))
+    if (!stay.wake && stay.black < 1.54) {
+      stay.wake = true
+      const elapsed = stay.sleep(player.s, rest, destination)
+      player.s.candle = true
+      player.stop()
+      visualTime += elapsed
+      weather.depth += weather.density * elapsed * 0.00041
+      weather.advance(visualTime, 6, forecast.value as Sky, snow.valueAsNumber / 100, player.s.seconds)
+      get('toast').textContent = ''
+      fade.firstElementChild!.textContent = destination === 9 ? 'Hyvää huomenta' : 'Hyvää iltaa'
+      audio?.detail('wake')
+      save()
+    }
+  }
   function use(key?: 'sip' | 'lamp') {
+    if (player.photo || stay.black || stay.digging) return
+    const id = !key && player.extraFocus()
+    if (id) {
+      if (id.endsWith('-placed')) {
+        stay.shovel = false
+        toast(stay.pickup(id, player))
+        if (player.equipped === id.split('-')[0]) audio?.detail(id)
+      } else if (id === 'sleep' || id === 'refuge') {
+        rest = id
+        get('bedtime').textContent =
+          winter(player.s.seconds).clock + ' Uhr · Deine Sachen bleiben, wo du sie hingelegt hast.'
+        pause('sleep')
+        return
+      } else if (id === 'cook') {
+        if (stay.dish >= 0) {
+          toast(stay.eat(player.s))
+          if (stay.dish < 0) audio?.detail('eat')
+        } else if (!player.s.fuel.hearth) toast('Zünde zuerst das Feuer im Kamin an.')
+        else {
+          get('ingredients').textContent = player.s.fish
+            ? 'Frischer Fisch × ' + player.s.fish + ' · Kartoffeln, Sahne und Dill'
+            : 'Für die Suppe fehlt ein Fisch. Angle am Hüttensteg oder Oststeg.'
+          get<HTMLButtonElement>('soup').disabled = !player.s.fish
+          pause('supper')
+          return
+        }
+      } else if (id === 'drawer' || id === 'cupboard' || id === 'door') {
+        const v = player.view
+        if (id === 'door' && Math.abs(v.x + 26) < 0.8 && v.z > 87.6 && v.z < 89.29) {
+          toast('Tritt einen Schritt aus dem Türbogen.')
+          return
+        }
+        stay[id] = !stay[id]
+        if (id === 'drawer') stay.remember('drawer')
+        audio?.detail(id, stay[id])
+      }
+      save()
+      return
+    }
+    if (stay.shovel && !key && !player.focus() && !player.timer && player.view.mode === 'walk') {
+      stay.digging = 1
+      return
+    }
+    const target = key === 'sip' ? 'coffee' : (key ?? player.focus())
+    if ((target === 'water' || target === 'lamp' || target === 'coffee') && stay.placed[target]) {
+      toast(stay.locate(target, player))
+      return
+    }
+    if (target) stay.shovel = false
     toast(player.interact(key))
     save()
+  }
+  get('resumeAt').onclick = () => {
+    if (!stay.resume(player)) {
+      get('resumeAt').hidden = true
+      return
+    }
+    begin()
+  }
+  for (const name of ['morning', 'evening']) {
+    get(name).onclick = () => {
+      destination = name === 'morning' ? 9 : 18
+      stay.black = 2.8
+      stay.wake = false
+      fade.firstElementChild!.textContent = 'Hyvää yötä'
+      begin()
+      audio?.detail('sleep')
+    }
+  }
+  for (const name of ['oats', 'soup']) {
+    get(name).onclick = () => {
+      begin()
+      toast(stay.cook(player.s, name === 'oats' ? 0 : 1))
+      audio?.detail('cook')
+      save()
+    }
+  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
+    b.onclick = () => {
+      const tool = b.dataset.tool!
+      stay.shovel = tool === 'shovel'
+      stay.digging = 0
+      if (stay.shovel) {
+        player.s.held = null
+        player.s.lamp = false
+      }
+      stay.gear = tool === 'ski' || tool === 'shoe' ? tool : 'foot'
+      stay.walk = 0
+      player.travelMode = stay.gear
+      begin()
+      toast(stay.shovel ? 'E · Schnee räumen · X · Ausrüstung' : b.firstChild!.textContent!)
+      audio?.detail(tool)
+    }
   }
   get('audio').onclick = toggleSound
   get('pause').onclick = () => pause()
@@ -463,6 +634,12 @@ async function run() {
   get('reset').onclick = () => showPanel('restart')
   get('confirm').onclick = () => {
     state = null
+    stay = new Stay()
+    visualTime = 0
+    weather.depth = 0
+    toastEnd = 0
+    minimal = false
+    get('sleepFade').hidden = true
     player = makePlayer()
     entered = false
     toastEnd = 0
@@ -523,6 +700,7 @@ async function run() {
     if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return
     if (bindings.capture(e)) return
     const code = bindings.code(e.code)
+    if (playing && stay.black && code !== 'Escape' && code !== 'KeyM') return
     if (code === 'KeyV') {
       if (playing) pause('camera')
       else if (panel === 'camera') back()
@@ -530,6 +708,10 @@ async function run() {
       return
     }
     if (!playing) {
+      if (code === 'KeyX' && panel === 'gear') {
+        back()
+        return
+      }
       if (code === 'KeyK' && (panel === 'region' || panel === 'diary')) {
         if (panel === 'diary') showPanel('region')
         else back()
@@ -615,17 +797,35 @@ async function run() {
       pause('pack')
       return
     }
+    if (stay.black) return
+    if (stay.digging && code !== 'KeyQ') return
+    if (!player.photo && code === 'KeyX' && player.view.mode === 'walk' && !player.timer) {
+      pause('gear')
+      return
+    }
+    if (!player.photo && code === 'KeyG' && !player.timer && player.view.mode === 'walk') {
+      const before = player.equipped
+      toast(stay.put(player))
+      if (before && !player.equipped) audio?.detail('drop', before)
+      save()
+      return
+    }
     const slot = slotKey(code)
     if (slot && !player.photo) {
       equip(slot)
       return
     }
     if (code === 'KeyQ') {
+      if (stay.digging) {
+        stay.digging = 0
+        return
+      }
       if (player.cancel()) toast('Handgriff abgebrochen')
     } else if (code === 'KeyE') use()
     else if (code === 'KeyR') player.fish()
-    else if (code === 'KeyF') use('sip')
-    else if (code === 'KeyL') use('lamp')
+    else if (code === 'KeyF') {
+      if (!player.keepFish()) use('sip')
+    } else if (code === 'KeyL') use('lamp')
     else {
       if (code.startsWith('Arrow') || code === 'Space') e.preventDefault()
       if (code) player.keys.add(code)
@@ -658,8 +858,11 @@ async function run() {
       inside && s.steam < 8.17 ? Math.min(0.64, s.steam * 0.117) : v.mode === 'dip' ? 0.32 : 0,
     )
     if (player.photo) return
-    const angling = v.mode === 'pier'
-    const action = player.label()
+    const angling = v.mode === 'pier' || v.mode === 'jetty'
+    const extra = player.extraFocus()
+    const action = extra
+      ? stay.label(extra)
+      : player.label() || (stay.shovel && !player.timer && v.mode === 'walk' ? 'Schnee räumen' : '')
     const rodHint =
       angling && (!player.timer || player.fishing.active) ? bindings.text(player.fishing.label()) : ''
     const rod = get('rod')
@@ -674,13 +877,17 @@ async function run() {
         ? ''
         : s.seconds < tipEnd && s.seconds >= tipEnd - 6
           ? bindings.text(
-              'W A S D gehen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   J Tagebuch   ·   K Karte   ·   Esc Pause',
+              'W A S D gehen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause',
             )
           : v.mode === 'walk' && !action && inside
             ? 'Aufguss am Eimer   ·   ' + Math.round(s.heat) + ' °C'
             : ''
     if (get('tip').textContent !== hint) get('tip').textContent = hint
-    const item = carried(player)
+    const heldItem = carried(player)
+    const item =
+      heldItem && hints.checked && v.mode === 'walk' && !player.timer
+        ? heldItem + bindings.text('  ·  G abstellen')
+        : heldItem
     bag.hidden = !hints.checked && !item
     if (bagText.textContent !== item) bagText.textContent = item
     if (s.seconds >= toastEnd && get('toast').textContent) get('toast').textContent = ''
@@ -698,18 +905,32 @@ async function run() {
       if (playing) {
         accumulator += dt
         while (accumulator >= step) {
+          stay.advance(player.s, step)
+          advanceStay(step)
           tick(player.s, step, weather.wind)
           player.update(step, optics.movement * 0.01)
           accumulator -= step
         }
         if (player.s.seconds - lastSave >= 6) save()
+        if (player.travel === 'ski') world.ski(player.view.x, player.view.z, player.view.yaw)
         display()
         audio?.update(player.view, player.s, visualTime, weather.wind)
+        audio?.ambience(
+          weather.light.local,
+          weather.wind,
+          player.view,
+          stay.door,
+          stay.dish >= 0 && player.s.fuel.hearth > 0,
+          player.travel,
+        )
       }
       if (playing || !entered) {
         visualTime += dt
-        weather.advance(visualTime, dt, forecast.value as Sky, snow.valueAsNumber * 0.01)
+        weather.advance(visualTime, dt, forecast.value as Sky, snow.valueAsNumber * 0.01, player.s.seconds)
       }
+      player.fishing.conditions(weather.light.local, weather.cover, weather.wind)
+      const conditions = weather.light.clock + ' · ' + weather.light.frost + ' °C'
+      if (!playing && get('conditions').textContent !== conditions) get('conditions').textContent = conditions
       stats.hidden = !diagnostics.checked || !playing || player.photo || minimal
       if (playing && !player.photo && quality.value === 'adaptive' && adaptive.sample(dt)) resize()
       timing.begin()
@@ -723,9 +944,10 @@ async function run() {
         player.gesture(accumulator / step),
         player.photo,
         player.held,
+        stay,
       )
       timing.end(dt)
-      if (playing && player.observeSky(weather.cover, dt)) {
+      if (playing && player.observeSky(Math.max(weather.light.blue, weather.cover), dt)) {
         save()
         if (!player.photo && hints.checked) toast('Im Tagebuch · Nordlicht über dem Steg')
       }
@@ -735,7 +957,7 @@ async function run() {
       }
       if (takePhoto) {
         takePhoto = false
-        const caption = player.fishing.phase === 'catch' ? 'Ein Barsch am Steg' : locationName(player.view),
+        const caption = player.fishing.phase === 'catch' ? player.fishing.caption : locationName(player.view),
           stamp = Date.now()
         canvas.toBlob((blob) => {
           if (!blob) return
@@ -761,6 +983,10 @@ async function run() {
         },
         weather,
         stats: world.stats,
+        get stay() {
+          return stay
+        },
+        world,
       },
     })
   }

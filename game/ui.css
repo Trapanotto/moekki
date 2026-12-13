@@ -77,14 +77,18 @@ svg {
   height: 100%;
   object-fit: cover;
   pointer-events: none;
-  transition: opacity .55s ease;
+  transition: opacity 0.55s ease;
 }
 #arrival.ready {
   opacity: 0;
   visibility: hidden;
-  transition: opacity .55s ease, visibility 0s .55s;
+  transition:
+    opacity 0.55s ease,
+    visibility 0s 0.55s;
 }
-#start:disabled svg { display: none }
+#start:disabled svg {
+  display: none;
+}
 #start:disabled {
   cursor: progress;
   color: var(--warm);
@@ -103,10 +107,18 @@ svg {
   border-radius: 50%;
   animation: spin 1.1s linear infinite;
 }
-@keyframes spin { to { transform: rotate(360deg) } }
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  #start:disabled::after { animation: none }
-  #arrival.ready { transition: none }
+  #start:disabled::after {
+    animation: none;
+  }
+  #arrival.ready {
+    transition: none;
+  }
 }
 #mist,
 #hud {
@@ -276,13 +288,43 @@ footer div {
   overflow: auto;
   padding: 10px;
 }
-#keyList { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 30px }
-#keyList div { display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff26;padding:7px 0;font-size:14px }
-#keyList button {width:42px;height:34px;border:1px solid #fff3;border-radius:6px;justify-content:center;color:var(--warm)}
-#keyList button:hover, #keyList button[aria-pressed=true] {color:#142132;background:var(--warm)}
-#resetKeys {margin-top:20px}
-#configureKeys {margin-bottom:2vh}
-@media(max-width:550px){#keyList {grid-template-columns:1fr}}
+#keyList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 30px;
+}
+#keyList div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #ffffff26;
+  padding: 7px 0;
+  font-size: 14px;
+}
+#keyList button {
+  width: 42px;
+  height: 34px;
+  border: 1px solid #fff3;
+  border-radius: 6px;
+  justify-content: center;
+  color: var(--warm);
+}
+#keyList button:hover,
+#keyList button[aria-pressed='true'] {
+  color: #142132;
+  background: var(--warm);
+}
+#resetKeys {
+  margin-top: 20px;
+}
+#configureKeys {
+  margin-bottom: 2vh;
+}
+@media (max-width: 550px) {
+  #keyList {
+    grid-template-columns: 1fr;
+  }
+}
 #openCamera {
   width: 100%;
   justify-content: space-between;
@@ -448,20 +490,76 @@ select {
   font-size: 15px;
   text-shadow: 0 1px 6px #010812;
 }
-#stats {
-  position:fixed;
-  left:22px;
-  bottom:22px;
-  z-index:6;
-  pointer-events:none;
-  border-radius:9px;
-  padding:12px 16px;
-  background:#0a1726be;
-  white-space:pre;
-  font:13px/1.6 Consolas,monospace;
+#gearList button {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 72px;
+  padding: 12px 15px;
+  margin: 6px 0;
+  border-radius: 5px;
+  gap: 14px;
+  background: #ffffff0b;
+  border: 1px solid #ffffff26;
+  text-align: left;
 }
-#options input[type=range] {margin-left:auto;max-width:31vw}
-#options output {font-variant-numeric:tabular-nums;min-width:3em}
+#gearList small {
+  font-size: 13px;
+  text-align: right;
+  color: #c0d9ea;
+}
+#gearList [aria-pressed='true'] {
+  background: #edc78d26;
+  border-color: #ffddaebf;
+  color: var(--warm);
+}
+#gearList button:hover {
+  background: #fff2;
+}
+#gear .kicker,
+#supper .kicker,
+#sleep .kicker {
+  margin-bottom: 1.8vh;
+}
+#dayInfo {
+  margin-bottom: 2vh;
+  letter-spacing: 0.1em;
+}
+body:has(#menu:not([hidden])) #sleepFade {
+  display: none;
+}
+#sleepFade {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #030a12;
+  color: var(--warm);
+  font: 500 clamp(46px, 6vw, 104px) var(--display);
+  pointer-events: none;
+  z-index: 22;
+}
+#stats {
+  position: fixed;
+  left: 22px;
+  bottom: 22px;
+  z-index: 6;
+  pointer-events: none;
+  border-radius: 9px;
+  padding: 12px 16px;
+  background: #0a1726be;
+  white-space: pre;
+  font:
+    13px/1.6 Consolas,
+    monospace;
+}
+#options input[type='range'] {
+  margin-left: auto;
+  max-width: 31vw;
+}
+#options output {
+  font-variant-numeric: tabular-nums;
+  min-width: 3em;
+}
 #lens {
   position: fixed;
   left: 50%;
@@ -638,19 +736,50 @@ kbd {
   display: grid;
   grid-template-columns: minmax(0, min(56vw, 76vh)) minmax(280px, 380px);
   align-items: center;
-  gap: clamp(22px,4vw,76px);
+  gap: clamp(22px, 4vw, 76px);
 }
-#survey { width:100%; border-radius: 5px; border:1px solid #d9efef42; }
-#region h2 {font-size:clamp(36px,4vw,68px); margin-bottom:12px}
-#region h3 {font-size:clamp(15px,1.3vw,19px); margin:2.1vh 0 4px; color:#ffe2b6}
-#region p {font-size:clamp(13px,1.05vw,17px); margin:0; line-height:1.57; color:#e2eef6}
-#region #where {color:#a8ffdb; font-weight:650}
-#region #where:before {content:'◆'; font-size:.8em; margin-right:10px}
-@media(max-width:760px){
-  #region:not([hidden]) {display:block}
-  #survey {max-height:63vh; width:auto; max-width:100%; margin-bottom:18px}
+#survey {
+  width: 100%;
+  border-radius: 5px;
+  border: 1px solid #d9efef42;
 }
-#toMap, #toAlbum {
+#region h2 {
+  font-size: clamp(36px, 4vw, 68px);
+  margin-bottom: 12px;
+}
+#region h3 {
+  font-size: clamp(15px, 1.3vw, 19px);
+  margin: 2.1vh 0 4px;
+  color: #ffe2b6;
+}
+#region p {
+  font-size: clamp(13px, 1.05vw, 17px);
+  margin: 0;
+  line-height: 1.57;
+  color: #e2eef6;
+}
+#region #where {
+  color: #a8ffdb;
+  font-weight: 650;
+}
+#region #where:before {
+  content: '◆';
+  font-size: 0.8em;
+  margin-right: 10px;
+}
+@media (max-width: 760px) {
+  #region:not([hidden]) {
+    display: block;
+  }
+  #survey {
+    max-height: 63vh;
+    width: auto;
+    max-width: 100%;
+    margin-bottom: 18px;
+  }
+}
+#toMap,
+#toAlbum {
   font-size: 15px;
   color: #ffdfac;
 }

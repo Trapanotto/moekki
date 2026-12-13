@@ -19,6 +19,9 @@ import {
 import { clamp, snow } from '../grounds.ts'
 import { painted, sequence, tau } from './kit.ts'
 import { trail } from './grove.ts'
+import type { Weather } from '../weather.ts'
+import type { MarkAnimal } from './snowprint.ts'
+import { smoothstep } from '../engine/math.ts'
 
 type Section = [number, number, number, number]
 const rand = sequence(89452)
@@ -452,18 +455,28 @@ function fox(scene: Scene, shadow: Vector4) {
     speed = 0,
     rest = 6.5,
     next = 0.98,
+    paw = 0,
     alert = 0
-  return (t: number, dt: number, viewer: Vector3) => {
-    const proximity = root.position.distanceTo(viewer)
-    const startled = proximity < 3.36
+  root.position.copy(route.getPointAt(0))
+  return (t: number, dt: number, viewer: Vector3, weather?: Weather, mark?: MarkAnimal, viewerSpeed = 0) => {
+    const rush = smoothstep(viewerSpeed, 1.25, 3.75)
+    const storm = smoothstep(weather?.cover ?? 0, 0.54, 0.91)
+    const day = weather?.light.blue ?? 0
+    const dx = viewer.x - root.position.x,
+      dz = viewer.z - root.position.z
+    const startled = Math.hypot(dx, dz) < 2.5 + 2.33 * rush
     alert = Math.max(startled ? 2.84 : 0, alert - dt)
     rest = Math.max(0, rest - dt)
     if (alert > 0) rest = 0
     if (walked >= next) {
       next = walked + 4 + rand() * 6
-      if (!alert) rest = 3 + rand() * 6
+      const lee = root.position.z > 6.7
+      if (!alert) rest = 3 + rand() * 6 + (lee ? storm * 17 + day * 6 : 0)
     }
-    speed += ((alert > 0 ? 2.32 : rest > 0 ? 0 : 0.75) - speed) * (1 - Math.exp(-dt * 5))
+    const ahead = Math.hypot(dx - 0.82 * Math.cos(root.rotation.y), dz + 0.82 * Math.sin(root.rotation.y))
+    const goal =
+      (alert > 0 ? 2.32 + 0.44 * rush : rest > 0 ? 0 : 0.75 + 0.25 * storm) * smoothstep(ahead, 0.48, 1)
+    speed += (goal - speed) * (1 - Math.exp(-dt * (ahead < 1 ? 15 : 5)))
     walked += dt * speed
     const u = (walked % length) / length
     const pos = route.getPointAt(u),
@@ -471,6 +484,10 @@ function fox(scene: Scene, shadow: Vector4) {
     const y = ground(pos.x, pos.z)
     root.position.set(pos.x, y, pos.z)
     root.rotation.y = Math.atan2(-dir.z, dir.x)
+    if (walked >= (paw + 0.5) * 0.377) {
+      const side = (paw++ % 2 ? 1 : -1) * 0.05
+      mark?.(pos.x - dir.z * side, pos.z + dir.x * side, Math.atan2(-dir.x, -dir.z), 'fox')
+    }
     shadow.set(pos.x, pos.z, dir.x, dir.z)
     const slope =
       ground(pos.x + 0.24 * dir.x, pos.z + 0.24 * dir.z) - ground(pos.x - 0.24 * dir.x, pos.z - 0.24 * dir.z)
@@ -545,17 +562,20 @@ export function wildlife(scene: Scene, shadow: Vector4, hareShade: Vector3) {
     })
     flock.push({ bird, wings })
   }
-  return (t: number, dt: number, viewer: Vector3) => {
-    wander(t, dt, viewer)
-    hop(t, dt, viewer, shadow)
+  let retreat = 0
+  return (t: number, dt: number, viewer: Vector3, weather?: Weather, mark?: MarkAnimal, viewerSpeed = 0) => {
+    wander(t, dt, viewer, weather, mark, viewerSpeed)
+    hop(t, dt, viewer, shadow, weather, mark, viewerSpeed)
     visit(t, dt, viewer)
+    const roost = Math.max(smoothstep(weather?.cover ?? 0, 0.55, 0.96), weather?.light.midnight ?? 0)
+    retreat += (roost - retreat) * (1 - Math.exp(-0.051 * dt))
     flock.forEach(({ bird, wings }, i) => {
       const a = t * 0.145 - 0.19 - i * 0.042
       const r = 29 + Math.sin(i * 3.69) * 2.8
       bird.position.set(
         -5 + r * Math.sin(a),
         8.1 + Math.cos(1.21 * i + t * 0.61) * 1.13,
-        -13 - r * Math.cos(a),
+        -13 - r * Math.cos(a) - retreat * 108,
       )
       bird.rotation.y = -a
       bird.rotation.z = 0.087 * Math.sin(t * 0.65 + i)
@@ -662,19 +682,31 @@ function hare(scene: Scene, shadow: Vector3) {
     index = 0,
     rest = 9.84
   const random = sequence(3547)
-  return (t: number, dt: number, viewer: Vector3, fox: Vector4) => {
+  root.position.copy(path.getPointAt(0))
+  return (
+    t: number,
+    dt: number,
+    viewer: Vector3,
+    fox: Vector4,
+    weather?: Weather,
+    mark?: MarkAnimal,
+    viewerSpeed = 0,
+  ) => {
+    const gust = smoothstep(weather?.wind ?? 0, 0.95, 2.3)
     const alert =
-      Math.hypot(viewer.x - root.position.x, viewer.z - root.position.z) < 2.41 ||
+      Math.hypot(viewer.x - root.position.x, viewer.z - root.position.z) <
+        2.41 + smoothstep(viewerSpeed, 1.25, 3.8) * 2.6 ||
       Math.hypot(fox.x - root.position.x, fox.y - root.position.z) < 2.62
     if (alert) rest = 0
     if (rest > 0) rest -= dt
     else phase += dt * (alert ? 2.42 : 1.79)
-    if (phase >= 1) {
+    const landing = phase >= 1
+    if (landing) {
       phase -= 1
       index = (index + 1) % hops
       if (!alert && index % 3 === 0) {
         phase = 0
-        rest = 4 + 7.2 * random()
+        rest = 4 + 7.2 * random() + (root.position.z < 0 ? gust * 17 + (weather?.light.blue ?? 0) * 7 : 0)
       }
     }
     const leap = clamp((phase - 0.104) / 0.772, 0, 1)
@@ -685,6 +717,7 @@ function hare(scene: Scene, shadow: Vector3) {
     const y = snow(q.x, q.z) - clamp((1.13 - trail(q.x, q.z)) * 0.94, 0, 1) * 0.064
     root.position.set(q.x, y + 0.205 * arc, q.z)
     root.rotation.y = Math.atan2(-dir.z, dir.x)
+    if (landing) mark?.(q.x, q.z, Math.atan2(-dir.x, -dir.z), 'hare')
     shadow.set(q.x, q.z, arc)
     torso.position.y =
       0.14 +
@@ -694,7 +727,8 @@ function hare(scene: Scene, shadow: Vector3) {
     head.rotation.y = Math.sin(t * 1.72) * 0.41 * (1 - arc)
     head.rotation.z = rest > 0 ? -0.18 - 0.81 * Math.max(0, Math.sin(t * 1.86)) ** 4 : -0.09
     for (const { ear, front, back, sign } of limbs) {
-      ear.rotation.z = 0.14 + 0.115 * sign + 0.117 * Math.sin(t * 2.38 + sign) + arc * 1.05
+      ear.rotation.z =
+        0.14 + 0.115 * sign + 0.117 * Math.sin(t * 2.38 + sign) + arc * 1.05 + gust * 0.54 * (1 - arc)
       ear.rotation.x = sign * (0.17 + 0.24 * Math.max(0, Math.sin(t * 3.42 + sign)) ** 7)
       front.rotation.z = arc * (0.46 - 0.71 * Math.sin(tau * leap))
       back.rotation.z = -arc * (0.74 + 0.32 * Math.sin(tau * leap))
