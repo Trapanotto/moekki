@@ -41,7 +41,6 @@
       </defs>
     </svg>
     <canvas id="lake" aria-label="Begehbarer Winterwald in Finnland"></canvas>
-    <div id="edges"></div>
     <div id="mist"></div>
     <div id="lens" role="status" hidden></div>
     <div id="menu">
@@ -108,6 +107,7 @@
             <p>Radio · Sender wechseln <b>E am Gerät</b></p>
             <p>Laterne · Ton <b>L &nbsp; / &nbsp; M</b></p>
             <p>Hüttentagebuch · Wanderkarte <b>J · K</b></p>
+            <p>Kamera &amp; Licht <b>V</b></p>
             <p>Fotomodus · Zoom <b>P &nbsp; / &nbsp; Mausrad</b></p>
             <p>Fotoblende · Belichtung <b>B &nbsp; / &nbsp; + und −</b></p>
             <p>Foto als PNG speichern <b>Enter im Fotomodus</b></p>
@@ -138,9 +138,37 @@
             </select></label
           >
           <label>Schneefall<input type="range" id="snow" min="0" max="100" /></label>
-          <label>Kopfbewegung<input type="checkbox" id="sway" /></label>
+          <button class="option" id="openCamera" data-panel="camera">Kamera &amp; Licht <kbd>V</kbd></button>
           <label>Hinweise<input type="checkbox" id="hints" /></label>
           <p class="note" id="saveinfo">Dein Abend wird in diesem Browser gespeichert.</p>
+        </section>
+        <section id="camera" hidden>
+          <h2>Kamera &amp; Licht</h2>
+          <label
+            >Belichtung<input type="range" id="exposure" min="-2" max="2" step="0.1" /><output
+              for="exposure"
+            ></output
+          ></label>
+          <label
+            >Weitwinkellinse<input type="range" id="distortion" min="0" max="100" /><output
+              for="distortion"
+            ></output
+          ></label>
+          <label
+            >Körperbewegung<input type="range" id="movement" min="0" max="100" /><output
+              for="movement"
+            ></output
+          ></label>
+          <label
+            >Schärfe<input type="range" id="sharpness" min="0" max="150" /><output for="sharpness"></output
+          ></label>
+          <label>Indirektes Licht<input type="checkbox" id="bounce" /></label>
+          <label>Spiegelungen im See<input type="checkbox" id="reflections" /></label>
+          <label>Lichtanpassung<input type="checkbox" id="autoExposure" /></label>
+          <label>Lichtstrahlen<input type="checkbox" id="shafts" /></label>
+          <label>Blendensterne<input type="checkbox" id="glare" /></label>
+          <p class="note" hidden id="cameraInfo"></p>
+          <button class="option" id="defaultCamera">Standardwerte</button>
         </section>
         <section id="pack" hidden aria-label="Inventar">
           <div class="supplies">

@@ -41,9 +41,31 @@ export class FullScreenQuad extends Mesh<ShaderMaterial> {
 }
 export class LakeMirror extends Mesh<ShaderMaterial> {
   margin = 1
+  reflections = { value: true }
   reflection = new Camera()
   target: RenderTarget
   project = new Matrix4()
+  private refreshed = -Infinity
+  private previousWidth = 0
+  private previousHeight = 0
+  // The water itself and its normal field are shaded every frame. Only
+  // reuse the reflected scene when its projection is exactly unchanged.
+  updateReflection(project: Matrix4, now: number) {
+    const { width, height } = this.target
+    if (
+      this.reflections.value &&
+      this.previousWidth === width &&
+      this.previousHeight === height &&
+      now - this.refreshed < 1000 / 36 &&
+      project.elements.every((v, i) => v === this.project.elements[i])
+    )
+      return false
+    this.refreshed = this.reflections.value ? now : -Infinity
+    this.previousWidth = width
+    this.previousHeight = height
+    this.project.copy(project)
+    return true
+  }
   constructor(g: Geometry, opts: { textureWidth: number; textureHeight: number; shader: Shader }) {
     super(g, new ShaderMaterial(opts.shader))
     this.target = new RenderTarget(opts.textureWidth, opts.textureHeight)

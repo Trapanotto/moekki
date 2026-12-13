@@ -1,4 +1,5 @@
 import './ui.css'
+import { factoryOptics, type Optics } from './camera.ts'
 import './pack.css'
 import { pack, carried, slotKey } from './pack.ts'
 import { album, locationName } from './album.ts'
@@ -27,8 +28,7 @@ const weather = new Weather()
 const pace = get<HTMLInputElement>('pace')
 const snow = get<HTMLInputElement>('snow'),
   quality = get<HTMLSelectElement>('quality')
-const sway = get<HTMLInputElement>('sway'),
-  hints = get<HTMLInputElement>('hints')
+const hints = get<HTMLInputElement>('hints')
 const gameKey = 'inari.evening.1',
   optionsKey = 'inari.options.1'
 const defaults = {
@@ -37,7 +37,7 @@ const defaults = {
   forecast: 'cycle',
   sense: 100,
   snow: 72,
-  sway: false,
+  camera: { ...factoryOptics },
   hints: true,
   quality: 'high',
   muted: false,
@@ -60,18 +60,12 @@ function store(key: string, value: string) {
 function configure() {
   try {
     const values = JSON.parse(read(optionsKey) ?? '{}')
-    for (const k of [
-      'volume',
-      'pace',
-      'sense',
-      'snow',
-      'sway',
-      'hints',
-      'muted',
-      'forecast',
-      'quality',
-    ] as const) {
-      if (k === 'sway' && values.motionVersion !== 2) continue
+    if (values.motionVersion === 2 && values.sway === false) defaults.camera.movement = 0
+    for (const k of Object.keys(factoryOptics) as (keyof Optics)[]) {
+      const val = values.camera?.[k]
+      if (typeof val === typeof factoryOptics[k]) Object.assign(defaults.camera, { [k]: val })
+    }
+    for (const k of ['volume', 'pace', 'sense', 'snow', 'hints', 'muted', 'forecast', 'quality'] as const) {
       if (typeof values[k] === typeof defaults[k]) Object.assign(defaults, { [k]: values[k] })
     }
   } catch {
@@ -83,7 +77,6 @@ function configure() {
   snow.value = String(defaults.snow)
   sense.value = String(defaults.sense)
   hints.checked = defaults.hints
-  sway.checked = defaults.sway
   quality.value = defaults.quality === 'eco' ? 'eco' : 'high'
 }
 function fail(message: string) {
@@ -154,6 +147,39 @@ async function run() {
     bagText = bag.querySelector('span')!
   let takePhoto = false
   const lens = world.lens
+  const optics = lens.optics
+  let cameraParent = ''
+  function cameraControls(settings: Optics) {
+    for (const key of Object.keys(factoryOptics) as (keyof Optics)[]) {
+      const input = get<HTMLInputElement>(key)
+      const value = settings[key]
+      if (typeof value === 'boolean') input.checked = value
+      else input.value = String(value)
+      const sync = () => {
+        if (input.type === 'checkbox') Object.assign(optics, { [key]: input.checked })
+        else {
+          const n = input.valueAsNumber
+          Object.assign(optics, { [key]: n })
+          const output = input.nextElementSibling as HTMLOutputElement
+          output.value =
+            key === 'exposure' ? (n > 0 ? '+' : '') + n.toFixed(1).replace('.', ',') + ' EV' : n + ' %'
+          input.setAttribute('aria-valuetext', output.value)
+        }
+      }
+      sync()
+      input.oninput = () => {
+        sync()
+        redraw = true
+        preferences()
+      }
+    }
+  }
+  cameraControls(defaults.camera)
+  get('defaultCamera').onclick = () => {
+    cameraControls(factoryOptics)
+    preferences()
+    redraw = true
+  }
   let meterTimeout = 0
   function meter(message: string) {
     const el = get('lens')
@@ -198,8 +224,7 @@ async function run() {
         pace: pace.valueAsNumber,
         forecast: forecast.value,
         snow: snow.valueAsNumber,
-        sway: sway.checked,
-        motionVersion: 2,
+        camera: optics,
         hints: hints.checked,
         quality: quality.value,
         muted,
@@ -213,6 +238,14 @@ async function run() {
   }
   function resize() {
     world.resize(quality.value === 'high')
+    for (const key of ['autoExposure', 'shafts', 'glare'])
+      get<HTMLInputElement>(key).disabled = !lens.available
+    for (const key of ['distortion', 'sharpness']) get<HTMLInputElement>(key).disabled = !lens.hdr
+    const note = get('cameraInfo')
+    note.hidden = lens.available
+    note.textContent = lens.hdr
+      ? 'Die drei Lichteffekte sind mit Grafik auf „Hoch“ verfügbar.'
+      : 'Dieser Browser unterstützt die erweiterten HDR-Effekte nicht.'
     redraw = true
   }
   function toast(message?: string) {
@@ -240,6 +273,7 @@ async function run() {
   }
   function showPanel(id: string) {
     if (panel === 'album' && id !== 'album') pictures.close()
+    if (id === 'camera') cameraParent = panel
     panel = id
     if (id === 'album') void pictures.open()
     menu.classList.toggle('sub', !!id)
@@ -292,7 +326,7 @@ async function run() {
     save()
     capture()
   }
-  function pause(target: 'region' | 'pack' | 'diary' | '' = '') {
+  function pause(target: 'camera' | 'region' | 'pack' | 'diary' | '' = '') {
     if (!playing) return
     playing = false
     get('lens').hidden = true
@@ -313,6 +347,11 @@ async function run() {
     else start.focus({ preventScroll: true })
   }
   function back() {
+    if (panel === 'camera' && cameraParent === 'options') {
+      showPanel('options')
+      get('openCamera').focus()
+      return
+    }
     if (panel === 'album') {
       showPanel('diary')
       get('toAlbum').focus()
@@ -346,7 +385,7 @@ async function run() {
   }
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-panel]'))
     el.onclick = () => showPanel(el.dataset.panel!)
-  for (const el of [volume, pace, forecast, sense, snow, sway, hints, quality])
+  for (const el of [volume, pace, forecast, sense, snow, hints, quality])
     el.oninput = () => {
       if (el === quality) resize()
       if (el === volume) {
@@ -373,6 +412,12 @@ async function run() {
   })
   window.addEventListener('keydown', (e) => {
     if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return
+    if (e.code === 'KeyV') {
+      if (playing) pause('camera')
+      else if (panel === 'camera') back()
+      else if (!panel || panel === 'options') showPanel('camera')
+      return
+    }
     if (!playing) {
       if (e.code === 'KeyK' && (panel === 'region' || panel === 'diary')) {
         if (panel === 'diary') showPanel('region')
@@ -533,7 +578,7 @@ async function run() {
         accumulator += dt
         while (accumulator >= step) {
           tick(player.s, step)
-          player.update(step, sway.checked)
+          player.update(step, optics.movement * 0.01)
           accumulator -= step
         }
         if (player.s.seconds - lastSave >= 6) save()

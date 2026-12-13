@@ -348,7 +348,8 @@ export class Player {
     }
     return out.message
   }
-  update(dt: number, sway: boolean) {
+  update(dt: number, motion: boolean | number) {
+    const sway = Number(motion)
     this.rememberPose()
     if (this.transfer) {
       this.transfer.time += dt
@@ -387,14 +388,14 @@ export class Player {
       v.speed = Math.abs(this.rowing) / 2.76
       v.x = x
       v.z = z
-      v.y = 1.12 + (sway ? 0.028 * Math.sin(this.s.seconds * 1.91) : 0)
+      v.y = 1.12 + sway * 0.028 * Math.sin(this.s.seconds * 1.91)
       return
     }
     if (v.mode !== 'walk') {
       const [x, y, z] = v.mode === 'dip' ? [-6.21, 0.37, -12.68] : seats[v.mode]
       v.x = approach(v.x, x, 9, dt)
       v.z = approach(v.z, z, 9, dt)
-      v.y = approach(v.y, y + (v.mode === 'dip' && sway ? 0.036 * Math.sin(this.s.seconds * 2) : 0), 9, dt)
+      v.y = approach(v.y, y + (v.mode === 'dip' ? sway * 0.036 * Math.sin(this.s.seconds * 2) : 0), 9, dt)
       return
     }
     const len = Math.hypot(f, h)
@@ -465,7 +466,7 @@ export class Player {
       this.step(v.x, v.z, bearing, this.left, deckHeight(v.x, v.z) !== undefined, 0.8 * walk + 0.2 * run)
     }
     const angle = this.phase * Math.PI
-    this.strideWeight = approach(this.strideWeight, sway && !this.photo ? walk : 0, 12, dt)
+    this.strideWeight = approach(this.strideWeight, this.photo ? 0 : sway * walk, 12, dt)
     // The low point comes just after heel contact, then the head rises
     // smoothly as the supporting leg straightens. Alternate the load slightly.
     const supportLeg = this.left ? -1 : 1

@@ -6,6 +6,7 @@ import {
   CatmullRomCurve3,
   Group,
   IcosahedronGeometry,
+  LakeMirror,
   Matrix4,
   Mesh,
   SurfaceMaterial,
@@ -18,6 +19,25 @@ import {
   mirrorRows,
 } from '../game/engine/index.ts'
 
+test('a moving or resized reflection is never served from the idle cache', () => {
+  const lake = new LakeMirror(new PlaneGeometry(1, 1), {
+    textureWidth: 1024,
+    textureHeight: 512,
+    shader: { uniforms: { tDiffuse: { value: null }, textureMatrix: { value: null } } },
+  })
+  const pose = new Matrix4()
+  assert.equal(lake.updateReflection(pose, 0), true)
+  assert.equal(lake.updateReflection(pose.clone(), 11), false)
+  assert.equal(lake.updateReflection(pose.setPosition(0, 0.001, 0), 12), true)
+  lake.target.setSize(512, 256)
+  assert.equal(lake.updateReflection(pose, 13), true)
+  assert.equal(lake.updateReflection(pose, 43), true)
+  lake.reflections.value = false
+  lake.updateReflection(pose, 44)
+  lake.reflections.value = true
+  assert.equal(lake.updateReflection(pose, 45), true)
+})
+
 test('reflection culling retains a wave margin and follows the camera pitch', () => {
   const camera = new PerspectiveCamera(60, 1.6, 0.035, 420)
   const rows = (tilt, roll = 0) => {
@@ -29,6 +49,9 @@ test('reflection culling retains a wave margin and follows the camera pitch', ()
   assert.equal(rows(-0.9), 720)
   assert.ok(rows(-0.2) > rows(0))
   assert.equal(rows(1.35), 0)
+  assert.ok(rows(0, 0.014) > rows(0))
+  assert.ok(rows(0, 0.014) < 480)
+  assert.equal(rows(0, 0.014), rows(0, -0.014))
   assert.equal(rows(0.2, 0.1), 720)
 })
 

@@ -64,6 +64,12 @@ try {
     await page.reload()
     await page.waitForSelector('#start:enabled')
     assert.equal(await page.innerText('#start span'), 'Fortsetzen')
+    await page.keyboard.press('v')
+    await page.waitForSelector('#camera')
+    assert.equal(await page.isDisabled('#distortion'), url.startsWith('file:'))
+    await page.uncheck('#reflections')
+    await page.fill('#exposure', '0.3')
+    await page.keyboard.press('v')
     assert.equal(
       await page.evaluate(() => document.querySelector('#lake').getContext('webgl2').getError()),
       0,

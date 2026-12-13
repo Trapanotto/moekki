@@ -19,11 +19,13 @@ import { cabinRadio } from './radio.ts'
 import { reindeer } from './reindeer.ts'
 import type { Fishing } from '../fishing.ts'
 import { envelope, type Gesture } from '../gesture.ts'
+import { motes } from './motes.ts'
 import { film } from './film.ts'
 import { understory } from './understory.ts'
 import { wildlife } from './wildlife.ts'
 import { grove } from './grove.ts'
-import { heavens } from './polar.ts'
+import { factoryOptics, sensorFov, shoulderCamera } from '../camera.ts'
+import { heavens, lunarAxis } from './polar.ts'
 import { lodge } from './lodge.ts'
 import { shoreLife } from './shore.ts'
 import { light, palette, textures } from './kit.ts'
@@ -57,15 +59,19 @@ export async function landscape(canvas: HTMLCanvasElement) {
   scene.fog = new FogExp2(0x365575, 0.018)
   const camera = new PerspectiveCamera(60, 1, 0.035, 420)
   const screen = film(renderer, camera)
+  const optics = { ...factoryOptics }
+  const shoulder = shoulderCamera()
   const lens = {
+    optics,
+    hdr: renderer.device.targets.hdr,
     ev: 0,
     aperture: 0,
     get available() {
       return fine && renderer.device.targets.hdr
     },
   }
-  const moon = new DirectionalLight(0x9bbaff, 1.32)
-  moon.position.set(-7.4, 14.8, -22.3)
+  const moon = new DirectionalLight(0xbfdbff, 1.32)
+  moon.position.set(...lunarAxis).multiplyScalar(30)
   moon.castShadow = true
   moon.shadow.mapSize.set(2048, 2048)
   Object.assign(moon.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 0.1, far: 63 })
@@ -91,6 +97,7 @@ export async function landscape(canvas: HTMLCanvasElement) {
   lamp.radius = 0.48
   const carry = carryHands(camera, materials)
   const exhale = breath(scene, camera)
+  const dust = motes(scene)
   const animate = rituals(camera, materials, yard, house, steamHouse)
   const receiver = cabinRadio(scene, materials)
   const herd = reindeer(scene, materials, grounds)
@@ -135,7 +142,8 @@ export async function landscape(canvas: HTMLCanvasElement) {
       pitch,
     }
     camera.position.set(pos.x, pos.y, pos.z)
-    camera.rotation.set(pos.pitch, pos.yaw, 0, 'YXZ')
+    const motion = shoulder(view, dt, photo || fishing.active ? 0 : optics.movement * 0.01)
+    camera.rotation.set(pos.pitch, pos.yaw, motion.roll, 'YXZ')
     // A short, eased glance keeps the bowl and the receiving surface in
     // the same frame. Never alter the aim used for interactions.
     if (action && view && !photo) {
@@ -160,7 +168,7 @@ export async function landscape(canvas: HTMLCanvasElement) {
         camera.rotation.y += follow * offset
       }
     }
-    const fov = view?.fov ?? 64
+    const fov = sensorFov((view?.fov ?? 64) + motion.widen, lens.hdr ? optics.distortion * 0.01 : 0)
     if (camera.fov !== fov) {
       camera.fov = fov
       camera.updateProjectionMatrix()
@@ -183,6 +191,7 @@ export async function landscape(canvas: HTMLCanvasElement) {
       view && view.mode !== 'dip' && s.lamp
         ? 3.85 + 0.135 * Math.sin(t * 8.7) + 0.069 * Math.sin(t * 13.2)
         : 0
+    sky.reflections.value = optics.reflections
     sky.update(
       t,
       view?.mode === 'pier',
@@ -201,8 +210,8 @@ export async function landscape(canvas: HTMLCanvasElement) {
     ambient.color.set(0x9dbeff)
     ambient.color.g += 0.059 * aurora
     ambient.color.r -= 0.014 * aurora
-    ambient.intensity = 1.075 + veil * 0.36
-    moon.intensity = 1.68 - veil * 1.11
+    ambient.intensity = 0.89 + veil * 0.62
+    moon.intensity = 3.65 - veil * 3.12
     if (scene.fog instanceof FogExp2) {
       scene.fog.density = 0.0171 + veil * 0.041
       scene.fog.color.lerpColors(night, whiteout, veil)
@@ -218,7 +227,7 @@ export async function landscape(canvas: HTMLCanvasElement) {
       view?.mode === 'dip',
       action?.id === 'water' && action.progress > 0.35 && action.progress < 0.65,
     )
-    bounce(t, s.fuel.pit, s.fuel.kiuas, s.fuel.hearth, fine)
+    bounce(t, s.fuel.pit, s.fuel.kiuas, s.fuel.hearth, fine, optics.bounce)
     animate(s, t, dt, view, action, photo || fishing.active)
     carry(
       view,
@@ -229,12 +238,15 @@ export async function landscape(canvas: HTMLCanvasElement) {
       !view || photo || fishing.active || view.mode === 'dip' || view.mode === 'float',
       action,
     )
+    dust(t, pos.x, pos.z, lens.available && optics.shafts)
     exhale(view, dt, weather.wind, photo || indoor || fishing.active || !!action || !fine, s.lamp)
     if (view) angling(fishing, t, view)
     renderer.info.reset()
     adaptation += (Number(indoor) - adaptation) * (1 - Math.exp(-dt * (indoor ? 2.4 : 4)))
-    renderer.toneMappingExposure = (0.908 + 0.214 * adaptation) * (photo ? 2 ** lens.ev : 1)
-    screen.render(scene, weather.cover, weather.travel, s.fuel.pit, photo ? lens.aperture : 0)
+    renderer.toneMappingExposure =
+      (0.908 + 0.214 * (lens.available && !optics.autoExposure ? 0 : adaptation)) *
+      2 ** (optics.exposure + (photo ? lens.ev : 0))
+    screen.render(scene, weather.cover, weather.travel, s.fuel.pit, photo ? lens.aperture : 0, optics, t, dt)
     return nearby
   }
   return {

@@ -12,6 +12,10 @@ import {
   Vector4,
 } from '../engine/index.ts'
 
+import type { Optics } from '../camera.ts'
+import { air, reconstructAir } from './air.ts'
+import { diffraction, meter, opticsShader } from './optics.ts'
+
 // HDR scene, quarter-resolution light diffusion, depth-based contact shading, display conversion.
 export function film(renderer: Renderer, camera: PerspectiveCamera) {
   const sceneTarget = new RenderTarget(1, 1, {
@@ -24,9 +28,9 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
     diffusion = flare.clone()
   const cameraPose = { value: camera.matrixWorld }
   const weather = { value: new Vector4() }
-  const vertexShader = `out vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`
   const size = { value: new Vector2() }
-  function shader(fragmentShader: string, uniforms: Record<string, Uniform>) {
+  function shader(fragmentShader: string, uniforms: Record<string, Uniform>, input = 'v') {
+    const vertexShader = `out vec2 ${input}; void main(){ ${input}=uv; gl_Position=vec4(position.xy,0.,1.); }`
     return new FullScreenQuad(
       new ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false }),
     )
@@ -82,10 +86,40 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
     threshold: { value: false },
   })
   const projection = { value: new Matrix4() }
+  const fog = new RenderTarget(1, 1, { depthBuffer: false })
+  const airMap = { value: fog.texture }
+  const shafts = { value: true }
+  const depthMap = { value: sceneTarget.depthTexture }
+  const optics = { value: new Vector4() }
+  const volumes = shader(air, { cameraPose, weather, depthMap, unproject: projection })
+  const reports = [
+    new RenderTarget(8, 1, { depthBuffer: false }),
+    new RenderTarget(8, 1, { depthBuffer: false }),
+  ]
+  let current = 0,
+    measured = false
+  const previous = { value: sceneTarget.texture }
+  const measurements = { value: reports[0].texture }
+  const elapsed = { value: -1 },
+    autoExposure = { value: true },
+    glare = { value: true }
+  const readings = shader(meter, {
+    cameraPose,
+    depthMap,
+    unproject: projection,
+    previous,
+    elapsed,
+    autoExposure,
+    glare,
+    size,
+    source: { value: sceneTarget.texture },
+  })
   const output = shader(
-    `
-    in vec2 v;uniform sampler2D source,depthMap,lightMap,softMap;
-    uniform vec2 size;
+    opticsShader +
+      reconstructAir +
+      diffraction +
+      `
+    in vec2 st;uniform sampler2D depthMap,lightMap,softMap;
     uniform mat4 unproject;
     uniform mat4 cameraPose;
     uniform vec4 weather;
@@ -126,17 +160,17 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       vec2 cabin=abs(pos.xz-vec2(4.,0.))-vec2(3.2,2.8);
       vec2 sauna=abs(pos.xz-vec2(-2.2,-6.1))-vec2(2.2,1.8);
       float outside=smoothstep(-.33,.32,min(max(cabin.x,cabin.y),max(sauna.x,sauna.y)));
-      if(outside<1.){
-        float shafts;
+      if(outside<1. && shafts){
+        float lampBeams;
         if(pos.z> -3.85){
-          shafts=.077*shaft(vec3(3.78,2.798,.24)-pos,vec2(0.),ray,stop)
+          lampBeams=.077*shaft(vec3(3.78,2.798,.24)-pos,vec2(0.),ray,stop)
             +.041*shaft(vec3(2.799,3.25,-.683)-pos,vec2(-.25,-.22),ray,stop)
             +.041*shaft(vec3(5.825,3.25,.017)-pos,vec2(0.),ray,stop);
         }else{
-          shafts=.064*shaft(vec3(-1.002,2.706,-5.745)-pos,vec2(.014,-.1),ray,stop)
+          lampBeams=.064*shaft(vec3(-1.002,2.706,-5.745)-pos,vec2(.014,-.1),ray,stop)
             +.064*shaft(vec3(-2.88,2.706,-6.446)-pos,vec2(-.25,-.57),ray,stop);
         }
-        c+=vec3(.71,.441,.236)*shafts*(1.-outside);
+        c+=vec3(.71,.441,.236)*lampBeams*(1.-outside);
       }
       if(outside>0.){
         vec3 fog=honey*(scatter(vec3(-2.17,2.52,-3.14),ray,stop,1.16)*.061+
@@ -211,38 +245,50 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       return max(.36,exp(-ao*.203));
     }
     void main(){
+      v=lensUV(st);
       vec3 p=viewPosition(v);
-      vec3 normal=normalize(cross(dFdx(p),dFdy(p)));
+
       float grain=fract(52.982*fract(.06711*gl_FragCoord.x+.005837*gl_FragCoord.y));
-      vec3 c=texture(source,v).rgb;
+      vec3 c=resolveDetail(st);
       if(weather.w>0.)c=focusLens(c,-1./p.z);
-      float gradient=max(abs(dFdx(p.z)),abs(dFdy(p.z)));
-      float continuity=1.-smoothstep(1.8,4.,gradient*size.y/max(.05,-p.z));
-      if(p.z> -29. && gl_FragCoord.x>1. && gl_FragCoord.y>1.)
-        c*=mix(1.,occlusion(p,normal,grain*6.283),continuity);
+      // Nearest depth under radial distortion duplicates or skips texels.
+      // Estimate the tangent on the source grid, choosing the continuous
+      // side of each silhouette. Derivatives in display space alias in rings.
+      if(p.z> -29.){
+        vec2 pixelSize=1./size;
+        vec2 dx=vec2(pixelSize.x,0.),dy=vec2(0.,pixelSize.y);
+        vec3 l=p-viewPosition(v-dx),r=viewPosition(v+dx)-p;
+        vec3 b=p-viewPosition(v-dy),a=viewPosition(v+dy)-p;
+        vec3 u=abs(l.z)<abs(r.z)?l:r;
+        vec3 w=abs(b.z)<abs(a.z)?b:a;
+        float gradient=max(abs(u.z),abs(w.z));
+        float continuity=1.-smoothstep(1.8,4.,gradient*size.y/max(.05,-p.z));
+        c*=mix(1.,occlusion(p,normalize(cross(u,w)),grain*6.283),continuity);
+      }
       vec3 halo=texture(lightMap,v).rgb;
-      c=atmosphere(p,c);
+      c=atmosphere(p,c)+volume(v,length(p))+starbursts();
       vec3 broad=texture(softMap,v).rgb;
-      c+=halo*.189+broad*vec3(.165,.126,.102);
+      c+=halo*.224+broad*vec3(.191,.146,.119);
+      c*=exp2(texelFetch(measurements,ivec2(0),0).r);
       // Retain local contrast on the ice, warmer lights in the shoulder
       // and a little blue fill in the darkest recesses of the timber.
       float lum=dot(c,vec3(.2126,.7152,.0722));
-      vec3 toe=vec3(.0014,.0021,.0036)/(1.+20.*lum);
-      c=mix(vec3(lum),c,.935)+toe;
-      c*=.937+.081*smoothstep(.028,.26,lum);
+      vec3 toe=vec3(.0007,.0014,.0026)/(1.+25.*lum);
+      c=mix(vec3(lum),c,.905)+toe;
+      c*=.793+.335*smoothstep(.018,.235,lum);
       float high=max(c.r,max(c.g,c.b));
       c/=1.+.107*max(0.,high-1.12);
-      // Moderate peripheral falloff around the optical axis.
-      vec2 radius=v-.5;
-      float r2=dot(radius,radius);
-      c*=1.-r2*(.202+.216*r2);
       pixel=vec4(c,1.);
       /*display*/
-      pixel.rgb+=(grain-.5)*(.012-.007*smoothstep(.19,.82,lum));
+      pixel.rgb=develop(pixel.rgb,st);
     }`,
     {
       source: { value: sceneTarget.texture },
-      depthMap: { value: sceneTarget.depthTexture },
+      depthMap,
+      airMap,
+      shafts,
+      measurements,
+      optics,
       lightMap: { value: blur.texture },
       softMap: { value: diffusion.texture },
       cameraPose,
@@ -250,21 +296,25 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       unproject: projection,
       size,
     },
+    'st',
   )
   // Both quality levels target linear HDR. Switching to the default
   // framebuffer here would recompile every material with display conversion.
   const hdr = renderer.device.targets.hdr
   const small = new RenderTarget(1, 1, { samples: 2 })
   const display = shader(
-    `
-    in vec2 v;
-    uniform sampler2D source;
+    opticsShader +
+      `
+    in vec2 st;
     void main(){
-      pixel=texture(source,v);
+      v=lensUV(st);
+      pixel=vec4(resolveDetail(st),1.);
       /*display*/
+      pixel.rgb=develop(pixel.rgb,st);
     }
   `,
-    { source: { value: small.texture } },
+    { source: { value: small.texture }, size, optics },
+    'st',
   )
   let active = true
   return {
@@ -274,6 +324,8 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       const { x: w, y: h } = renderer.getDrawingBufferSize(size.value)
       sceneTarget.setSize(high ? w : 1, high ? h : 1)
       small.setSize(high ? 1 : w, high ? 1 : h)
+      fog.setSize(Math.ceil(sceneTarget.width / 3), Math.ceil(sceneTarget.height / 3))
+      if (!active) measured = false
       flare.setSize(Math.ceil(sceneTarget.width / 4), Math.ceil(sceneTarget.height / 4))
       blur.setSize(flare.width, flare.height)
       broad.setSize(Math.ceil(sceneTarget.width / 12), Math.ceil(sceneTarget.height / 12))
@@ -294,7 +346,17 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
         renderer.setRenderTarget(previous)
       }
     },
-    render(scene: Scene, cover: number, drift: number, flame: number, aperture: number) {
+    render(
+      scene: Scene,
+      cover: number,
+      drift: number,
+      flame: number,
+      aperture: number,
+      settings: Optics,
+      time: number,
+      dt: number,
+    ) {
+      optics.value.set(settings.distortion * 0.01, settings.sharpness * 0.01, time, Number(settings.glare))
       weather.value.set(cover, drift, Math.min(1, flame / 14), aperture)
       if (!hdr) {
         renderer.render(scene, camera)
@@ -310,6 +372,21 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       projection.value.copy(camera.projectionMatrixInverse)
       renderer.setRenderTarget(sceneTarget)
       renderer.render(scene, camera)
+      shafts.value = settings.shafts
+      airMap.value = settings.shafts ? fog.texture : sceneTarget.texture
+      if (settings.shafts) {
+        renderer.setRenderTarget(fog)
+        volumes.render(renderer)
+      }
+      elapsed.value = measured && autoExposure.value === settings.autoExposure ? dt : -1
+      autoExposure.value = settings.autoExposure
+      glare.value = settings.glare
+      previous.value = measured ? reports[current].texture : sceneTarget.texture
+      current = 1 - current
+      measurements.value = reports[current].texture
+      renderer.setRenderTarget(reports[current])
+      readings.render(renderer)
+      measured = true
       renderer.setRenderTarget(flare)
       horizontal.render(renderer)
       renderer.setRenderTarget(blur)

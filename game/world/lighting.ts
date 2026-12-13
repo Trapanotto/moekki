@@ -7,7 +7,7 @@ import { Batch, type Palette } from './kit.ts'
 // use the distance to the closest point on the strip instead of a row of point lights.
 const rooms = `
 uniform highp sampler3D cabinField,saunaField,shoreField;
-uniform bool fineLight;
+uniform bool fineLight,bounced;
 // Integrate the density of a widening cone around the surface normal. The two
 // rings cover details on the scale of planks and furniture respectively.
 float visibility(highp sampler3D field,vec3 voxel, vec3 n,vec3 inv){
@@ -51,6 +51,9 @@ float segmentDistance(vec3 p,float halfWidth) {
   p.z-=clamp(p.z,-halfWidth,halfWidth);
   return length(p);
 }
+`
+
+export const panes = `
 // Signed distance to the opening in the plane of the wall. A distant
 // receiver sees softer muntin shadows as the source subtends a larger
 // fraction of each pane.
@@ -62,20 +65,54 @@ float opening(vec2 hit,vec2 halfSize,float blur,bool divided){
  float bar=min(abs(abs(hit.x)-halfSize.x/3.),abs(hit.y));
   return mask*(1.-min(.82,.096/(blur+.025))*(1.-smoothstep(.009,blur+.035,bar)));
 }
+// p.z is distance into the room. The outward axis toward the moon
+// therefore has a negative Z component in the local window frame.
+float moonPane(vec3 p,vec3 dir,vec2 size,bool bars){
+ if(p.z<.05||p.y>size.y||dir.z>=-.04)return 0.;
+ float t=-p.z/dir.z;
+ vec2 hit=p.xy+t*dir.xy;
+ return opening(hit,size,.014+.009*t,bars)*smoothstep(.05,.19,p.z);
+}
+float moonMask(vec3 p,vec3 dir,bool sauna){
+ if(sauna) return moonPane(p-vec3(0.,1.512,-1.8),dir,vec2(.86,.55),false)
+   +moonPane((p-vec3(-2.2,1.512,.24)).zyx,dir.zyx,vec2(.575,.55),false);
+ return moonPane(p-vec3(0.,1.505,-2.8),dir,vec2(.86,.665),true)
+   +moonPane((p-vec3(-3.2,1.505,-.15)).zyx,dir.zyx,vec2(.86,.665),true);
+}
+// Trace a short cone back to the pane. The indoor occupancy field
+// contains the radio, stove and furniture but no moving shadow map.
+float windowVisibility(highp sampler3D field,vec3 cell,vec3 axis,float lengthToPane){
+ vec3 coord=(cell+vec3(4.,.5,4.))*24.;
+ float end=lengthToPane-.19;
+ float obstruction=0.;
+ for(int i=0;i<9;i++){
+   float s=.079+.062*float(i)+.032*float(i*i);
+   if(s>end)break;
+   vec3 at=(coord+s*axis*24.)/vec3(192.,96.,224.);
+   obstruction+=textureLod(field,at,.57+.23*float(i)).r;
+ }
+ return exp(-4.9*obstruction);
+}
+float projectionMask(vec3 p,vec2 size,vec3 lamp,bool bars){
+ float t=p.z/(p.z+lamp.z);
+ return opening(mix(p.xy,lamp.xy,t),size,.019+.062*t,bars);
+}
+`
+const illumination = `
 // The warm ceiling above a lamp behaves as an area emitter. Trace the
 // receiver back to its centre and add the broad, dimmer return from glass.
 float projectPane(vec3 p,vec3 n,vec2 size,vec3 lamp,bool bars){
  if(p.z<.015||p.z>5.6||abs(p.x)>4.9)return 0.;
  float t=p.z/(p.z+lamp.z);
  vec2 hit=mix(p.xy,lamp.xy,t);
- float aperture=opening(hit,size,.052+.097*t,bars);
+ float aperture=projectionMask(p,size,lamp,bars);
  vec3 toGlass=vec3(hit,0.)-p;
  float shade=.16+.84*max(0.,dot(n,normalize(toGlass)));
  vec2 edge=max(abs(p.xy)-size,0.);
  float dist=dot(edge,edge)+p.z*p.z;
  float spill=1./(1.+dist*.85);
  float falloff=(1.-smoothstep(3.,5.6,p.z))*smoothstep(.015,.52,p.z);
- return falloff*shade*(.73*spill*spill+aperture*1.6/(1.+.21*dist));
+ return falloff*shade*(.44*spill*spill+aperture*3.36/(1.+.175*dist));
 }
 // Light from an open door widens and moves with the hinged leaf.
 float thresholdLight(vec3 p,vec3 n,float amount){
@@ -87,15 +124,6 @@ float thresholdLight(vec3 p,vec3 n,float amount){
  return mask*amount*max(.13,dot(n,normalize(vec3(0.,2.27,-2.2)-p)))*
         (1.-smoothstep(1.4,4.,p.z));
 }
-// Inward projection of moonlight. Only upward-facing surfaces inside
-// the window's footprint get this cooler stripe of light.
-float moonPane(vec3 p,vec3 n,vec3 dir,vec2 size,bool bars){
- if(p.z<.09||p.y>.65||n.y<.06||dir.z<.04)return 0.;
- float t=p.z/dir.z;
- vec2 hit=p.xy+t*dir.xy;
- return opening(hit,size,.064+.036*t,bars)*max(0.,dot(n,dir))/
-   (1.+.28*p.z*p.z)*smoothstep(.09,.3,p.z);
-}
 float nearEdge(float d) {return .61+.39*smoothstep(0.,.33,d);}
 float windowFill(vec3 p,vec3 n,vec2 size){
   vec2 relative=max(abs(p.xy)-size,0.);
@@ -103,16 +131,15 @@ float windowFill(vec3 p,vec3 n,vec2 size){
   return (.12+.88*max(0.,dot(n,normalize(-p))))/(1.+d*d*1.4);
 }
 vec3 bounceLight(vec3 p,vec3 n,bool sauna){
-  vec3 c=vec3(.091,.059,.042);
+  vec3 c=vec3(.059,.041,.029);
   // Floor bounce stays warm underneath chairs and cool light from the snow
   // catches the ceiling and the varnished edges facing the windows.
   c+=vec3(.209,.107,.052)*max(-n.y,0.)*exp(-max(.0,p.y)*.42);
   float throughPane=exp(-abs(p.x)*.95)*exp(-abs(p.z+(sauna?1.7:2.7))*.83);
   c+=vec3(.138,.266,.45)*throughPane*(.42+.58*max(0.,n.y));
-  vec3 sky=vec3(.288,.51,.89);
+  vec3 sky=vec3(.41,.66,1.) * (.27+.73*min(1.,sunTint.b*.29));
   if(sauna){
-    c+=sky*(moonPane(p-vec3(0.,1.512,-1.8),n,sunAxis,vec2(.86,.55),false)
-      +moonPane((p-vec3(-2.2,1.512,.24)).zyx,n.zyx,sunAxis.zyx,vec2(.575,.55),false));
+
     float high=segmentDistance(p-vec3(1.97,1.396,-.12),1.32);
     float low=segmentDistance(p-vec3(1.94,.936,-.12),1.31);
     float foot=segmentDistance(p-vec3(.955,.614,-.12),1.34);
@@ -125,8 +152,7 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
     c+=vec3(.08,.17,.32)*windowFill((p-vec3(-2.09,1.4,.25)).zyx,n.zyx,vec2(.53,.55));
     c+=vec3(.19,.104,.049)*max(n.y,0.)*exp(-abs(p.y-.79)*1.5);
   }else{
-    c+=sky*(moonPane(p-vec3(0.,1.505,-2.8),n,sunAxis,vec2(.86,.665),true)
-      +moonPane((p-vec3(-3.2,1.505,-.15)).zyx,n.zyx,sunAxis.zyx,vec2(.86,.665),true));
+
     // Downward light through the pendant shade, and the softer return
     // from its brass lip, reflected by the rug and the table top.
     vec3 pendant=vec3(-.22,2.28,.24)-p;
@@ -145,6 +171,8 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
     c*=1.-.8*(1.-smoothstep(.0,.72,p.y))*exp(-min(distanceToBed,distanceToDesk)*4.7);
     c+=vec3(.112,.18,.243)*windowFill((p-vec3(3.1,1.49,.15)).zyx,n.zyx,vec2(.8,.69));
   }
+  // Broad return from the snow surrounding the far bank.
+  c+=sky*.11*max(n.y,0.)*exp(-abs(p.z+(sauna?1.8:2.8))*.61);
   vec3 stove=sauna?vec3(-1.34,.59,-1.02):vec3(-2.04,.7,-1.20);
   vec3 fromFire=stove-p;
   float facing=.36+.64*max(0.,dot(n,normalize(fromFire)));
@@ -180,9 +208,20 @@ if(interior) {
     float under=(1.-smoothstep(.07,.76,cell.y))*smoothstep(.55,1.46,cell.x);
     contact*=1.-.72*under;
   }
-  lightSum.indirectDiffuse=(lightSum.indirectDiffuse*.17+
+  if(bounced)lightSum.indirectDiffuse=(lightSum.indirectDiffuse*.17+
     albedo*bounceLight(cell,n,saunaRoom))*contact;
-  lightSum.directDiffuse*=mix(1.,contact,.63);
+  else lightSum.indirectDiffuse*=.17*contact;
+  // Evaluate the narrow, cool key separately from the diffuse room return.
+  // The grid is shared by the visible volume and its footprint on surfaces.
+  float moon=moonMask(cell,sunAxis,saunaRoom);
+  if(moon>0. && dot(n,sunAxis)>0.){
+    float reach=(cell.z+(saunaRoom?1.8:2.8))/-sunAxis.z;
+    if(fineLight&&!mirrored)moon*=saunaRoom?
+        windowVisibility(saunaField,cell+n*.049,sunAxis,reach):
+        windowVisibility(cabinField,cell+n*.049,sunAxis,reach);
+    direct(n,eye,sunAxis,sunTint*moon*1.46);
+  }
+  lightSum.directDiffuse*=mix(.94,contact,.69);
   lightSum.indirectSpecular*=.59;
   vec3 reflected=reflect(-eye,n);
   // Intersect the specular lobe with the actual back window plane.
@@ -190,8 +229,8 @@ if(interior) {
   float travel=max(0.,cell.z+boxSize.z)/r;
   vec2 onPane=abs(cell.xy+reflected.xy*travel-vec2(0.,1.49));
   float softness=.028+travel*roughness*roughness*.86;
-  float aperture=1.-smoothstep(-softness,softness,max(onPane.x-.83,onPane.y-.58));
-  vec3 glassTint=vec3(.24,.396,.65);
+  float aperture=opening(onPane,saunaRoom?vec2(.86,.55):vec2(.86,.665),softness,!saunaRoom);
+  vec3 glassTint=vec3(.32,.586,.925);
   float grazing=pow(1.-clamp(dot(n,eye),0.,1.),4.);
   float fresnel=.071+grazing*.39+metalness*.58;
   lightSum.indirectSpecular+=glassTint*aperture*fresnel
@@ -242,8 +281,26 @@ if(interior) {
   vec3 fromPit=vec3(-2.7,.64,1.2)-p;
   float red=fireLight.x*max(.15,dot(n,normalize(fromPit)))/(1.+dot(fromPit,fromPit)*.4);
   vec3 bounce=vec3(1.,.371,.072)*glow*1.59+vec3(1.,.274,.053)*red;
+  // A warm, grazing lobe picks up the window reflected in glazed
+  // snow and the varnished planks. It vanishes below the horizon.
+  if(n.y>.37 && p.y<1.16 && cP.x< -3.2){
+    vec3 r=reflect(-eye,n);
+    if(r.x>.02){
+      float t=(-3.2-cP.x)/r.x;
+      vec2 hit=cP.zy+t*r.zy-vec2(-.15,1.505);
+      float lobe=opening(hit,vec2(.86,.665),.027+t*roughness*roughness*.37,true);
+      float grazing=pow(1.-clamp(dot(eye,n),0.,1.),4.);
+      lightSum.indirectSpecular+=vec3(1.,.49,.14)*lobe*(.059+.67*grazing)/(1.+t*.42);
+    }
+  }
   // Upward light from the sky reflected in the surrounding snow under eaves.
   bounce+=vec3(.073,.113,.181)*(.29+.71*max(-n.y,0.))*(1.-smoothstep(1.,3.24,p.y));
+  // The lit patch beneath the side window returns warm light from the
+  // snow to the bottom boards, the backs of the posts and the eaves.
+  vec3 fromSnow=vec3(-1.43,.19,-.38)-p;
+  float distance2=dot(fromSnow,fromSnow);
+  float wrap=max(0.,dot(n,fromSnow)*inversesqrt(.02+distance2));
+  bounce+=vec3(1.,.395,.117)*wrap*(.89+.43*fireLight.z)/(1.+distance2*.62);
   // Diminishing light from the rows of bulbs underneath the eaves.
   vec3 cRay=vec3(clamp(p.x,1.03,6.97),3.02,4.02)-p;
   vec3 sRay=vec3(clamp(p.x,-4.16,-.24),2.46,-3.07)-p;
@@ -259,7 +316,7 @@ if(interior) {
     float halo=band*(.57+.43*smoothstep(.07,.41,shape))*(1.-smoothstep(.49,1.11,p.y));
     bounce+=vec3(.81,.317,.057)*halo*n.y;
   }
-  lightSum.indirectDiffuse+=albedo*bounce*(1.-smoothstep(3.1,3.37,p.y));
+  if(bounced)lightSum.indirectDiffuse+=albedo*bounce*(1.-smoothstep(3.1,3.37,p.y));
 }
 if(fineLight && !mirrored){
   vec3 n=normalize(worldNormal)*(gl_FrontFacing?1.:-1.);
@@ -297,6 +354,7 @@ export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures:
     ),
   })
   const fineLight = { value: true }
+  const bounced = { value: true }
   const fields = {
     cabinField: room(cabin),
     saunaField: room(sauna),
@@ -306,7 +364,7 @@ export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures:
   const fireLight = { value: new Vector4() }
   const doorLight = { value: new Vector2() }
   scene.lighting = {
-    functions: rooms,
+    functions: rooms + panes + illumination,
     shade:
       roomInfo +
       `
@@ -316,13 +374,15 @@ export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures:
     uniforms: {
       ...fields,
       fineLight,
+      bounced,
       fireLight,
       doorLight,
       saunaOrigin: origin(homes.sauna),
       cabinOrigin: origin(homes.cabin),
     },
   }
-  return (t: number, pit: number, kiuas: number, hearth: number, fine: boolean) => {
+  return (t: number, pit: number, kiuas: number, hearth: number, fine: boolean, useBounce: boolean) => {
+    bounced.value = useBounce
     fineLight.value = fine
     doorLight.value.set(
       Math.abs(Math.sin(cabin.hinge.rotation.y)),

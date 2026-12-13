@@ -37,12 +37,14 @@ const makeItem = (
   count = mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count,
 ): Item => ({ mesh, style, start, count, z: 0 })
 
-// For a roll-free camera above the lake, water lies below the horizon.
+// With roll, the horizon tilts. Keep the higher of the two edge
+// intersections instead of drawing a full lake reflection on every step.
 // Include the largest wave displacement and the filtering footprint.
 export function mirrorRows(view: Matrix4, projection: Matrix4, height: number, margin: number) {
   const v = view.elements
-  if (Math.abs(v[4]) > 1e-5 || v[5] < 0.0001) return height
-  const horizon = (v[6] * projection.elements[5]) / v[5]
+  if (Math.abs(v[4]) > 0.05 || v[5] < 0.0001) return height
+  const slope = Math.abs(v[4] / projection.elements[0])
+  const horizon = ((v[6] + slope) * projection.elements[5]) / v[5]
   return Math.min(height, Math.max(0, Math.ceil(height * (0.5 + 0.5 * horizon + margin)) + 20))
 }
 
@@ -352,11 +354,14 @@ export class Renderer {
     const reflected = new Matrix4().multiply(view, flip)
     const clip = new Matrix4().multiply(projection, reflected)
     const project = new Matrix4().multiply(clip, water.matrixWorld)
-    water.project.multiply(bias, project)
+    if (!water.updateReflection(new Matrix4().multiply(bias, project), performance.now())) return
+    // The water shader still needs a complete texture even if the first
+    // frame is drawn with reflections disabled.
+    if (!water.reflections.value && this.device.targets.images.has(water.target.texture)) return
     this.device.targets.bind(water.target)
     const gl = this.gl
     const { width, height } = water.target
-    const rows = mirrorRows(view, projection, height, water.margin)
+    const rows = water.reflections.value ? mirrorRows(view, projection, height, water.margin) : 0
     if (rows) {
       gl.enable(gl.SCISSOR_TEST)
       gl.scissor(0, 0, width, rows)

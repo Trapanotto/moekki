@@ -30,8 +30,9 @@ float noise(vec2 p){
   return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
 }`
 // Position shared by the lunar disc and the glitter on open water.
+export const lunarAxis = [-0.12522, 0.21823, -0.96782] as const
 const moon = `
-const vec3 moonAxis=vec3(-.12522,.21823,-.96782);
+const vec3 moonAxis=vec3(${lunarAxis.join(',')});
 `
 export function heavens(scene: Scene, sky: Texture) {
   const clock = { value: 0 },
@@ -214,6 +215,7 @@ export function heavens(scene: Scene, sky: Texture) {
         moon +
         wakeShader +
         `
+      uniform bool reflections;
       uniform sampler2D tDiffuse;uniform vec4 boat;uniform float cover;
       uniform float time;
       in vec4 proj;in vec3 world;
@@ -270,7 +272,7 @@ export function heavens(scene: Scene, sky: Texture) {
         vec3 diffuse=vec3(.003,.019,.041)*(1.+.57*n);
         vec3 foam=vec3(.16,.29,.34)*(.58*wash+cover*cover*.2)*smoothstep(.61,1.12,n)*(.34+.66*noise(p*45.+time*.38));
         diffuse=mix(diffuse,vec3(.095,.157,.244),cover*cover*smoothstep(2.,38.,d)*.72);
-        vec3 result=diffuse+fresnel*c+foam+vec3(.028,.054,.077)*waves.z;
+        vec3 result=diffuse+fresnel*(reflections?c:vec3(.033,.066,.111))+foam+vec3(.028,.054,.077)*waves.z;
         // A ragged shelf of milk-blue shore ice with a translucent leading lip.
         if(p.y>-35. || length(p-vec2(-8.2,-61.))<16.){
           float outer=-10.-19.*exp(-pow(abs(p.x+47.)/14.,2.))+9.*exp(-pow(abs(p.x-49.)/15.,2.))
@@ -302,6 +304,7 @@ export function heavens(scene: Scene, sky: Texture) {
   water.position.z = -66
   scene.add(water)
   const waterMat = water.material as ShaderMaterial
+  waterMat.uniforms.reflections = water.reflections
   waterMat.uniforms.time = clock
   waterMat.uniforms.cover = cover
   waterMat.uniforms.boat = boat
@@ -372,6 +375,7 @@ export function heavens(scene: Scene, sky: Texture) {
   scene.add(snowfall)
   return {
     disturbances,
+    reflections: water.reflections,
     quality: (fine: boolean) => water.getRenderTarget().setSize(fine ? 1280 : 640, fine ? 720 : 360),
     update: (t: number, watch: boolean, weather: Weather, hull?: Point, speed = 0, fire = 1) => {
       wind.value.set(weather.travel, weather.wind)

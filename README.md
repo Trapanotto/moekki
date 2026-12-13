@@ -2,7 +2,9 @@
 
 Ein frei begehbarer Winterabend am See bei Inari. An der Feuerstelle zieht Kaffee, von der Saunabank aus sieht man den See, und über dem Steg bewegen sich Nordlichter. Du kannst bleiben, so lange du möchtest.
 
-![Leuchtfeuerinsel vom Wasser aus](docs/insel.jpg)
+![Mondlicht im Hof von Mökki](docs/start.jpg)
+
+[Hof, Fensterlicht und See im direkten Vergleich](docs/vergleich/index.html) · [Kamera und Licht einstellen](docs/kamera.jpg) · [Leuchtfeuerinsel vom Wasser aus](docs/insel.jpg)
 
 [Neue Handbewegung mit Spielton · 16 Sekunden](docs/schritte.mp4) · [Wanderkarte](docs/wanderkarte.jpg) · [Gipfelblick](docs/hoehe.jpg) · [Am Kap](docs/kap.jpg) · [Oststeg](docs/oststeg.jpg)
 
@@ -59,9 +61,14 @@ Spalte Holz vor der großen Hütte. Ein Scheit reicht für den Kamin und eines f
 | F, L, M | Trinken, Laterne, Ton |
 | K | Wanderkarte öffnen und schließen |
 | J | Tagebuch, Fotoalbum und Lageplan mit Standort |
+| V | Kamera und Licht mit Vorschau öffnen oder schließen |
 | P, Mausrad, Eingabetaste | Fotomodus umschalten, zoomen, PNG speichern |
 | B, + und − im Fotomodus | Blende wechseln und Belichtung in Viertelstufen ändern |
 | Esc | Pausenmenü mit Steuerung, Einstellungen und Neustart |
+
+Mit **V** oder unter **Einstellungen → Kamera & Licht** stellst du die Weitwinkellinse, Schärfe, Belichtung und Körperbewegung ein. Während du die Werte im Spiel änderst, bleibt der Abend stehen. Auf dem Startbildschirm läuft die Szene weiter. Der Browser merkt sich die Einstellungen. **Standardwerte** stellt nur die Kamera und das Licht zurück.
+
+Für ein ruhiges Bild stellst du die Körperbewegung auf 0 %. Die Weitwinkellinse regelt auch die Abdunklung zum Bildrand. Bei 0 % sind alle geraden Linien unverzerrt. Wenn die Bildrate niedrig ist, kannst du die Spiegelungen im See und die Lichtstrahlen einzeln abschalten. Die automatische Lichtanpassung, Lichtstrahlen und Blendensterne setzen „Hoch“ und HDR-Renderziele voraus. Ohne HDR bleiben die manuelle Belichtung, Körperbewegung, das indirekte Licht und die Seespiegelungen einstellbar.
 
 Im Fotomodus mit **B** die Blende öffnen und das Motiv in der Bildmitte anvisieren. Der Hintergrund wird weich. Die offene Blende setzt die Qualität „Hoch“ und HDR-Renderziele voraus. **+** und **−** ändern die Belichtung um bis zu zwei Stufen. Beim Verlassen des Fotomodus kehren Blende und Belichtung zum Ausgangswert zurück.
 
@@ -69,7 +76,7 @@ Mit **P** hältst du beim Angeln den Fang für ein Foto fest. **Eingabe** lädt 
 
 Im Stand ruhen die Handschuhe am unteren Bildrand. Wenn du nach unten schaust, siehst du mehr von den Fingern. Beim Gehen schwingen die Arme abwechselnd ins Bild. Achte beim Drehen darauf, wie die Handgelenke nachgeben und die Laterne nachschwingt. Die Finger greifen für Holz, Eimer und Tasse unterschiedlich zu. Im Freien siehst du auf der Grafikstufe „Hoch“ kleine Atemwolken. Im Fotomodus bleiben Hände und Atem ausgeblendet.
 
-Der Browser speichert den Abend automatisch lokal nach Aktionen, regelmäßig beim Spielen und beim Pausieren. Der Abend beginnt auf dem verschneiten Weg mit Blick auf Steg, Sauna und Feuerstelle. Beim Neuladen kehrst du zu diesem Aussichtspunkt zurück. Fortschritt, Türstellungen und Inventar bleiben erhalten. Beim Fortsetzen aus der Pause bleibst du an Ort und Stelle. Die Einzeldatei und die Website haben getrennte Speicherbereiche. Ein neuer Abend ersetzt den Spielstand nach Rückfrage. Audio startet erst nach einer Eingabe. Unter Einstellungen kannst du das Gehtempo von 65 bis 135 Prozent anpassen und die standardmäßig ausgeschaltete Kopfbewegung aktivieren.
+Der Browser speichert den Abend automatisch lokal nach Aktionen, regelmäßig beim Spielen und beim Pausieren. Der Abend beginnt auf dem verschneiten Weg mit Blick auf Steg, Sauna und Feuerstelle. Beim Neuladen kehrst du zu diesem Aussichtspunkt zurück. Fortschritt, Türstellungen und Inventar bleiben erhalten. Beim Fortsetzen aus der Pause bleibst du an Ort und Stelle. Die Einzeldatei und die Website haben getrennte Speicherbereiche. Ein neuer Abend ersetzt den Spielstand nach Rückfrage. Audio startet erst nach einer Eingabe. Unter Einstellungen kannst du das Gehtempo von 65 bis 135 Prozent anpassen und über „Kamera & Licht“ die Körperbewegung regeln. Eine zuvor ausgeschaltete Kopfbewegung bleibt beim ersten Start der neuen Version ausgeschaltet.
 
 Das Wetter wechselt im Lauf des Abends. Unter **Einstellungen → Wetter** kannst du auch „Sternenklar“, „Schneefall“ oder „Schneegestöber“ wählen. Der Schneeregler bestimmt die Niederschlagsmenge. Bei Neuschnee füllen sich Fußabdrücke langsam wieder. Zwischen den Fichten biegen sich Weiden und Gräser in den Böen. Wenn du den Eimer eintauchst oder das Ruder hebst, breiten sich im Spiegelbild der Nordlichter Wellenringe aus. Halte Ausschau nach dem Schneehasen am Ufer und dem Gimpel auf der Veranda.
 
