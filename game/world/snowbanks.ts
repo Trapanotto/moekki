@@ -18,7 +18,16 @@ export const lakesidePath = (z: number) => Math.max(dockX, -5.96 - 0.065 * (z - 
 // footprints, accumulation and shadows. All distances are in metres.
 export function settledSnow(x: number, z: number, trail: number, fleck: number) {
   const base = snow(x, z)
-  if (x < -13 || x > 11 || z > 13 || z < -10) return { y: base + fleck * 0.022, path: 0, shade: 1 }
+  if (x < -13 || x > 11 || z > 13 || z < -10) {
+    const verge = trail + 0.13 * Math.sin(x * 2.12 + z * 2.43)
+    const path = 1 - smoothstep(verge, 0.42, 1.22)
+    const berm = crest((verge - 1.28) / 0.51)
+    return {
+      y: base + fleck * 0.028 - 0.051 * path + 0.083 * berm,
+      path,
+      shade: 1 - 0.103 * berm - 0.205 * path,
+    }
+  }
   const billow =
     0.5 +
     0.26 * Math.sin(4.81 * x + 1.96 * z) +

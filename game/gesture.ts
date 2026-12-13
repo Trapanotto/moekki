@@ -20,6 +20,9 @@ export const durations = {
   boat: 0.78,
   chair: 0.4,
   log: 0.4,
+  shelter: 0.4,
+  ridge: 0.4,
+  jetty: 0.4,
   bench: 0.4,
   pier: 0.4,
 } satisfies Record<Target, number>

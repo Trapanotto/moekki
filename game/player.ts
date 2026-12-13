@@ -1,4 +1,5 @@
 import { durations, smooth, type Gesture } from './gesture.ts'
+import { inReach, landing, navigable, docked } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
 import {
   act,
@@ -17,7 +18,6 @@ import {
   homes,
   deckHeight,
   seats,
-  shore,
   start,
   support,
   targets,
@@ -28,7 +28,15 @@ import type { View } from './world/scene.ts'
 
 const walkSpeed = 2.42,
   runSpeed = 4.52
-const seatAngles = { bench: [1.47, -0.24], pier: [0, 0.215], log: [-1.55, -0.15], chair: [0.01, -0.19] }
+const seatAngles = {
+  shelter: [-0.28, 0.09],
+  ridge: [0.08, -0.16],
+  jetty: [0.39, 0.12],
+  bench: [1.47, -0.24],
+  pier: [0, 0.215],
+  log: [-1.55, -0.15],
+  chair: [0.01, -0.19],
+}
 export type Step = (x: number, z: number, yaw: number, left: boolean, wood: boolean, effort: number) => void
 export type Action = (id: Target) => void
 const mooring = (): Point => [targets.boat![0], targets.boat![2], 0]
@@ -84,6 +92,8 @@ export class Player {
   }
   photo = false
   private transfer?: { from: View; time: number; far?: boolean }
+  private home?: Anchor
+  private departing = false
   private oldBoat: Point = mooring()
   private rise = 0
   private turn = 0
@@ -251,23 +261,37 @@ export class Player {
   label() {
     if (this.action && this.timer > 0) return ''
     const mode = this.view.mode
-    if (mode === 'float') return 'Zurück zum Steg'
+    if (mode === 'float') return this.canLand() ? 'An der Insel anlegen' : 'Zurück zum Hüttensteg'
     if (mode === 'dip') return 'Aus dem See steigen'
     if (mode !== 'walk') return 'Aufstehen'
     const id = this.focus()
     return id ? prompt(this.s, id) : ''
   }
+  private canLand() {
+    return !this.departing && inReach(this.view.boat[0], this.view.boat[1])
+  }
   leave() {
     const v = this.view
     const from = this.renderView(1)
-    const far = v.mode === 'float' && Math.hypot(from.x - this.saved.x, from.z - this.saved.z) > 4
     this.fishing.reset()
     this.aim = this.lower = 0
+    if (v.mode === 'float') {
+      if (this.canLand()) {
+        this.home = this.saved
+        this.saved = { x: landing.x, z: landing.z - 1.1, yaw: 0, pitch: 0.02 }
+        v.boat = [docked.x, docked.z, Math.PI]
+      } else {
+        this.saved = this.home ?? this.saved
+        this.home = undefined
+        v.boat = mooring()
+      }
+      this.departing = false
+    }
+    const far = v.mode === 'float' && Math.hypot(from.x - this.saved.x, from.z - this.saved.z) > 4
     this.transfer = { from, time: 0, far }
     Object.assign(v, this.saved)
     v.y = floor(v.x, v.z) + eye
     v.mode = 'walk'
-    v.boat = mooring()
     this.rowing = 0
     this.stop()
   }
@@ -308,9 +332,12 @@ export class Player {
       v.mode = out.mode
       v.speed = 0
       if (v.mode === 'float') {
-        v.yaw = 0
+        this.departing = v.z < -40
+        v.yaw = v.boat[2]
         v.pitch = -0.177
-        return 'W S rudern · A D steuern · E zurück'
+        return this.departing
+          ? 'Nach Süden zur Hütte · E direkt zurück'
+          : 'W S rudern · A D steuern · Geradeaus zur Insel'
       }
       if (v.mode === 'dip') {
         v.yaw = -0.26
@@ -351,12 +378,8 @@ export class Player {
       this.rowing = approach(this.rowing, f * 2.76, 2.7, dt)
       const nx = x - Math.sin(yaw) * dt * this.rowing,
         nz = z - Math.cos(yaw) * dt * this.rowing
-      if (
-        Math.abs(nx) < 45 &&
-        nz > -45 &&
-        nz < shore(nx) - 1.91 &&
-        (nx < -10.21 || nx > -6.18 || nz < -15.84)
-      ) {
+      if (!inReach(x, z)) this.departing = false
+      if (navigable(nx, nz)) {
         x = nx
         z = nz
       } else this.rowing = 0

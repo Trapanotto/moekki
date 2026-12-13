@@ -173,11 +173,11 @@ export function rituals(
       cup.position.set(
         0.139 * clamp(camera.aspect / 1.56, 0.44, 1.23) * (1 - lift) + 0.018 * lift - 0.083 * pickup,
         -0.177 * reach +
-          0.104 * lift +
+          0.071 * lift +
           0.018 * pickup +
           sway -
           0.34 * (leave + (a === 'coffee' ? 1 - smooth(handoff, 0.202, u) : 0)),
-        -0.442 * reach + 0.266 * lift - 0.079 * pickup,
+        -0.442 * reach + 0.216 * lift - 0.079 * pickup,
       )
       cup.rotation.set(
         0.078 + 0.577 * lift + 0.016 * settle * Math.cos(stride * 2),
@@ -193,10 +193,10 @@ export function rituals(
       surface.position.y = Math.min(height, 0.053 - 0.056 * Math.abs(Math.tan(surface.rotation.x)))
       steam(t, 0.51 * fullness)
       point
-        .set(0.105 + 0.013 * lift, 0.002, 0.009)
+        .set(0.112 + 0.006 * lift, 0.003, 0.014)
         .applyQuaternion(cup.quaternion)
         .add(cup.position)
-      right.hold(point.toArray(), [cup.rotation.x, -0.91, -0.15])
+      right.hold(point.toArray(), [cup.rotation.x - 0.08, -0.4, -0.133])
     }
     if (pouring) {
       const on = envelope(pouring, 0.16, 0.888) * smooth(handoff, 0.155, pouring)
@@ -215,8 +215,8 @@ export function rituals(
       const pendulum = settle * Math.cos(stride - 0.41)
       lamp.position.set(
         -0.264 * clamp(camera.aspect / 1.56, 0.51, 1.16) - 0.01 * pendulum,
-        0.034 + sway - 0.46 * (1 - smooth(0.06, 1, light)),
-        -0.49 - 0.023 * pendulum,
+        -0.003 + sway - 0.46 * (1 - smooth(0.06, 1, light)),
+        -0.536 - 0.023 * pendulum,
       )
       lamp.rotation.set(
         0.023 * Math.sin(t * 2.4),
@@ -226,7 +226,7 @@ export function rituals(
       point.copy(lamp.position)
       point.y -= 0.007
       point.z += 0.006
-      left.hold(point.toArray(), [0.12, lamp.rotation.y - 0.23, -1.38 + 0.65 * lamp.rotation.z])
+      left.hold(point.toArray(), [0.14, lamp.rotation.y - 0.018, -1.54 + 0.65 * lamp.rotation.z])
     }
     const start = smooth(handoff, 0.174, u)
     const amount = envelope(u, 0.237, 0.74) * start

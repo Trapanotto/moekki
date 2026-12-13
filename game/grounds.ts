@@ -1,4 +1,17 @@
 import type { Door, Evening, Target, Seat } from './evening.ts'
+import {
+  radius,
+  coast,
+  hills,
+  ease,
+  headland,
+  summit,
+  cove,
+  isBoardwalk,
+  isleRadius,
+  isleSnow,
+  docked,
+} from './region.ts'
 export type Point = [number, number, number]
 export const homes = {
   cabin: { x: 4, z: 0, w: 6.4, d: 5.6, h: 2.88, floor: 0.54 },
@@ -14,6 +27,9 @@ export const chopX = 0.25,
 export const pitX = -2.7,
   pitZ = 1.2
 export const targets: Partial<Record<Target, Point>> = {
+  shelter: [headland.x, snow(headland.x, headland.z) + 0.52, headland.z],
+  ridge: [summit.x, snow(summit.x, summit.z) + 0.52, summit.z],
+  jetty: [cove.x, 0.77, -9.19],
   cabin: [4, 1.69, 2.83],
   sauna: [-2.2, 1.52, -4.28],
   chop: [chopX, 1.02, chopZ],
@@ -33,17 +49,24 @@ export const targets: Partial<Record<Target, Point>> = {
   boat: [dockX - 2.05, 0.48, -12.74],
 }
 export const seats: Record<Seat, Point> = {
+  shelter: [headland.x, snow(headland.x, headland.z) + 1.21, headland.z],
+  ridge: [summit.x, snow(summit.x, summit.z) + 1.21, summit.z],
+  jetty: [cove.x, 1.55, -9.19],
   chair: [2.05, 1.72, 1.2],
   bench: [-0.81, 1.98, -6.55],
   pier: [dockX, 1.37, -13.45],
   log: [-4.35, 1.34, 1.3],
 }
-export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
+export function clamp(v: number, a: number, b: number) {
+  return Math.max(a, Math.min(b, v))
+}
 export function shore(x: number) {
-  return -9.55 + Math.max(0, -x - 5) * 0.6 + Math.sin(0.6 * x) * 0.46 + Math.sin(x * 0.18)
+  return coast(x)
 }
 export function snow(x: number, z: number, relief = 1) {
-  const bank = clamp((z - shore(x)) / 2.4, 0, 1)
+  if (z < -40) return isleSnow(x, z)
+  const dist = z - shore(x)
+  const bank = clamp(dist / 2.4, 0, 1)
   const hill = clamp((Math.hypot(x, z) - 9) / 15, 0, 1)
   const surface =
     -0.16 +
@@ -53,7 +76,13 @@ export function snow(x: number, z: number, relief = 1) {
       (0.053 * Math.sin(x * 1.72 + z * 0.46) * Math.cos(z * 1.4) +
         0.036 * Math.sin(z * 2.45 - x * 0.64) +
         0.019 * Math.sin(3.9 * x + z * 4.3))
-  return Math.min(surface, 0.3 + Math.max(0, Math.abs(x - dockX) - 1.06, z + 5.3) * 0.44)
+  const base = Math.min(surface, 0.3 + Math.max(0, Math.abs(x - dockX) - 1.06, z + 5.3) * 0.44)
+  const mix = ease((Math.hypot(x, z) - 13) / 11)
+  if (!mix) return base
+  const outer =
+    hills(x, z, dist) +
+    relief * (0.039 * Math.sin(1.21 * x + 0.42 * z) * Math.cos(z * 1.12) + 0.019 * Math.sin(x * 3 + z * 2.4))
+  return base + (outer - base) * mix
 }
 export function inHome(x: number, z: number, id: Door, pad = 0) {
   const h = homes[id]
@@ -71,6 +100,7 @@ export function support(x: number, z: number) {
   return deckHeight(x, z) ?? snow(x, z, 0.26)
 }
 export function deckHeight(x: number, z: number) {
+  if (isBoardwalk(x, z)) return 0.395
   if (onPier(x, z)) return 0.36
   for (const id of doors) {
     const h = homes[id]
@@ -85,6 +115,18 @@ export function deckHeight(x: number, z: number) {
 type Box = { x: number; z: number; w: number; d: number; door?: Door }
 export class Grounds {
   solids: Box[] = []
+  private trees = new Map<number, Box[]>()
+  // Partition distant trunks and boulders. The cottage tests stay local.
+  scatter(x: number, z: number, w: number, d = w) {
+    const item = { x, z, w, d }
+    for (let i = Math.floor((x - w / 2 - 0.22) / 5); i <= Math.floor((x + w / 2 + 0.22) / 5); i++)
+      for (let j = Math.floor((z - d / 2 - 0.22) / 5); j <= Math.floor((z + d / 2 + 0.22) / 5); j++) {
+        const k = i + j * 64,
+          bin = this.trees.get(k) ?? []
+        bin.push(item)
+        this.trees.set(k, bin)
+      }
+  }
   add(x: number, z: number, w: number, d: number, door?: Door) {
     this.solids.push({ x, z, w, d, door })
   }
@@ -100,6 +142,13 @@ export class Grounds {
       }
       this.add(x, z + d / 2, 1.24, 0.14, id)
     }
+    this.add(headland.x, headland.z, 2.38, 0.44)
+    this.add(headland.x, headland.z + 1.04, 4.62, 0.24)
+    for (const sign of [-1, 1]) {
+      this.add(headland.x + sign * 2.08, headland.z - 0.55, 0.24, 3.46)
+    }
+    this.add(summit.x, summit.z, 2.36, 0.45)
+    this.add(cove.x, -9.19, 1.79, 0.43)
     this.add(chopX, chopZ, 0.61, 0.61)
     this.add(pitX, pitZ, 1.23, 1.23)
     this.add(-4.35, 1.3, 0.42, 1.95)
@@ -117,7 +166,12 @@ export class Grounds {
     this.add(7.9, 1.18, 1.15, 3.6)
   }
   blocked(x: number, z: number, s: Evening) {
-    if (Math.hypot(x, z) > 20 || (z < shore(x) + 0.58 && !onPier(x, z))) return true
+    if (Math.hypot(x, z) > radius) return true
+    if (z < shore(x) + 0.58 && !onPier(x, z) && !isBoardwalk(x, z) && (z > -40 || isleRadius(x, z) > 0.88))
+      return true
+    const bin = this.trees.get(Math.floor(x / 5) + Math.floor(z / 5) * 64)
+    if (bin?.some((b) => Math.abs(x - b.x) < b.w * 0.5 + 0.22 && Math.abs(z - b.z) < b.d * 0.5 + 0.22))
+      return true
     for (const id of doors) {
       const h = homes[id]
       if (s.door[id] && Math.abs(x - h.x + 0.636) < 0.27 && Math.abs(z - h.z - h.d / 2 - 0.69) < 0.78)
@@ -164,7 +218,7 @@ export class Grounds {
       if (hitY >= 0 && hitY <= 2.126 && Math.abs(x + distance * vx - h.x) < 0.585) return id
     }
     for (const id of Object.keys(targets) as Target[]) {
-      const [a, b, c] = targets[id]!
+      const [a, b, c] = id === 'boat' && z < -40 ? [docked.x, 0.56, docked.z] : targets[id]!
       const dx = a - x,
         dy = b - y,
         dz = c - z

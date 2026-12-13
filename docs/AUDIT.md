@@ -25,10 +25,10 @@ Beide Starts liefen im gleichen lokalen Edge-Browser mit Playwright, 1280 × 720
 
 | GPU-Arbeit laut Renderer pro Startbild | Original | Neubau in hoher Qualität |
 | --- | ---: | ---: |
-| Zeichenaufrufe | 2.191 | 869 |
-| Dreiecke | 2.512.896 | 3.045.957 |
+| Zeichenaufrufe | 2.191 | 949 |
+| Dreiecke | 2.512.896 | 3.723.908 |
 
-Das sind rund 60 % weniger Zeichenaufrufe und 21 % mehr Dreiecke in den jeweiligen Startansichten. Kameras und Inhalte unterscheiden sich. Das Ergebnis ist kein kontrollierter GPU-Benchmark, keine Messung der Bildrate auf schwächeren Geräten und kein Beleg, dass jeder einzelne Effekt günstiger ist. Der Neubau lädt zusätzlich lokale Materialien. Mit der eigenen Engine sank der minifizierte JavaScript-Einstieg im Vergleich zur Zwischenfassung mit Three.js von 728,47 auf 184,39 kB (74,50 kB mit gzip). Mit Angeln, Radio, Rentieren und Fotoalbum waren es 226,89 kB (91,79 kB mit gzip). Nach dem Ausbau der Lichtberechnung und der Modelle waren es 254,79 kB (103,50 kB mit gzip). Die erste Fassung mit Händen und Rucksack umfasste 298,48 kB (121,70 kB mit gzip). Nach der Überarbeitung von Wald, Licht und Bewegung sind es 319,21 kB (130,26 kB mit gzip). Die aktuelle Offline-Ausgabe bindet bewusst den gesamten Einstieg ein.
+Das sind rund 57 % weniger Zeichenaufrufe und 48 % mehr Dreiecke in den jeweiligen Startansichten. Kameras und Inhalte unterscheiden sich. Das Ergebnis ist kein kontrollierter GPU-Benchmark, keine Messung der Bildrate auf schwächeren Geräten und kein Beleg, dass jeder einzelne Effekt günstiger ist. Der Neubau lädt zusätzlich lokale Materialien. Mit der eigenen Engine sank der minifizierte JavaScript-Einstieg im Vergleich zur Zwischenfassung mit Three.js von 728,47 auf 184,39 kB (74,50 kB mit gzip). Mit Angeln, Radio, Rentieren und Fotoalbum waren es 226,89 kB (91,79 kB mit gzip). Nach dem Ausbau der Lichtberechnung und der Modelle waren es 254,79 kB (103,50 kB mit gzip). Die erste Fassung mit Händen und Rucksack umfasste 298,48 kB (121,70 kB mit gzip). Nach der Überarbeitung von Wald, Licht und Bewegung waren es 319,21 kB (130,26 kB mit gzip). Die Fassung mit Wanderwegen und Insel misst 339,01 kB (138,34 kB mit gzip). Die aktuelle Offline-Ausgabe bindet bewusst den gesamten Einstieg ein.
 
 [Originalansicht](before.jpg) · [Neuer Einstieg](winter.jpg) · [Blick vom Steg](pier.jpg) · [Aufguss](aufguss.jpg) · [Wohnraum](huette.jpg) · [Kaffee](kaffee.jpg)
 
@@ -64,6 +64,12 @@ Der Renderer filtert sichtbare Objektgruppen pro Kamera. Er erneuert die Schatte
 
 Beide Qualitätsstufen nutzen bei verfügbarer Erweiterung `EXT_color_buffer_float` denselben linearen Farbraum. Sparsam reduziert Auflösung, Kantenglättung und Bildnachbearbeitung. Ohne diese Erweiterung erfolgt die Ausgabe direkt ins WebGL-Zeichenfeld. Der Verteilungstest lädt die Offline-Datei zusätzlich mit deaktivierter Erweiterung. Die Messung im Startbild zählt Zeichenvorgänge und Dreiecke der sichtbaren Geometrie aller Durchgänge. Je nach Tierposition und Schattenaktualisierung schwanken die Werte.
 
+## Wanderwege und Insel
+
+[Gelände und Wege](../game/region.ts) verwenden Meter. Der begehbare Radius beträgt 84 m. Die Bootsgrenzen liegen 88 m nördlich, westlich und östlich des Ursprungs. Ufer, Anleger, Insel und Hindernisse begrenzen die nutzbare Fläche zusätzlich. Die vier Wegzüge ergeben zusammen rund 318 m. Die [Karte](../game/survey.ts) nutzt dieselben Daten wie die Spiellogik.
+
+Die [Geländeteile](../game/world/grove.ts) teilen sich die Puffer für Positionen, Normalen, Farben und Texturkoordinaten. Je Abschnitt berechnet die Engine eine Hüllkugel. Die Fußspuren belegen jetzt eine RGBA-Textur mit 4096 × 4096 Pixeln. Ihr Speicherbedarf steigt von 16 auf 64 MiB pro vollständiger Kopie. Einzelne Schritte erneuern nur einen kleinen Ausschnitt. Im [Wald](../game/world/backcountry.ts) werden Fichten in der Nähe durch instanzierte Äste dargestellt, in der Ferne durch sich kreuzende Flächen. Bei einem Wechsel der Detailstufe kann die Silhouette leicht variieren.
+
 ## Hände und Rucksack
 
 Die Auswahl und die Vorräte liegen im [Spielstand](../game/evening.ts). Die vier Tasten ändern den getragenen Gegenstand. Erst ein erfolgreicher Handgriff am Ofen, beim Aufguss oder beim Trinken verringert den Vorrat. Eine leuchtende Laterne überlagert die letzte Auswahl vorübergehend. Frühere Spielstände ohne Auswahl erhalten bei gefülltem Becher automatisch die Tasse. Im Fotomodus verschwindet die Darstellung der Hände.
@@ -72,7 +78,7 @@ Die [Trageposen](../game/world/carry.ts) beziehen den interpolierten Schrittwink
 
 Die [Objektvorschau](../game/world/inspection.ts) entsteht erst beim Öffnen und zeichnet mit der eigenen WebGL-2-Engine in ein zweites Zeichenfeld. Sie verwendet dieselben Modelle wie das Spiel und hat eine eigene Lichtquelle und Schattenkarte. Währenddessen bleiben Spielzeit und Kameraposition unverändert. Ist kein zweiter Grafik-Kontext verfügbar, bleibt das [Inventar](../game/pack.ts) ohne Vorschau bedienbar.
 
-Der [Weg zum Steg](spaziergang.mp4) zeigt Gehen, Richtungswechsel und Laterne im laufenden Spiel mit einem frischen Spielstand. Der [ältere Ausschnitt mit Rucksack](rucksack.mp4) zeigt einen zusammenhängenden Lauf in Edge. Für die Aufnahme waren zwei Holzscheite, drei Aufgüsse und drei Schluck Kaffee vorbereitet. Die Tonspur stammt aus dem Spiel. Der reguläre Browsertest spielt die Beschaffung separat durch.
+Der [neue Gang zum Steg](schritte.mp4) zeigt die aktuelle Ruhehaltung und die Bewegung der Hände mit der Laterne. Der [frühere Weg zum Steg](spaziergang.mp4) zeigt Gehen, Richtungswechsel und Laterne im laufenden Spiel mit einem frischen Spielstand. Der [ältere Ausschnitt mit Rucksack](rucksack.mp4) zeigt einen zusammenhängenden Lauf in Edge. Für die Aufnahme waren zwei Holzscheite, drei Aufgüsse und drei Schluck Kaffee vorbereitet. Die Tonspur stammt aus dem Spiel. Der reguläre Browsertest spielt die Beschaffung separat durch.
 
 ## Handgriffe, Wetter und Fortbewegung
 

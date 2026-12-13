@@ -354,6 +354,9 @@ export function handGesture(action?: Gesture) {
   switch (action?.id) {
     case 'bench':
     case 'log':
+    case 'shelter':
+    case 'ridge':
+    case 'jetty':
     case 'chair':
     case 'pier':
       return
@@ -492,41 +495,59 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     }
     elbows(-1, equipped === 'wood')
     elbows(1, !!equipped)
+    // The gaze pitches independently of the rib cage. Let a glance down
+    // reveal the fingers and cuffs, and a glance at the sky clear the frame.
+    const glance = clamp(-view.pitch - 0.035, -0.6, 0.88)
     function rest(sign: number, fall = drop) {
       const hand = sign < 0 ? left : right
       const stride = sign * swing
       const follow = sign * wrist
-      const ease = 0.018 * Math.sin(t * 1.14 + sign * 1.19)
+      const reachOut = Math.max(0, stride)
+      const ease = Math.sin(t * 1.14 + sign * 1.19)
       const idle = 1 - walk
       const lead = idle * (0.65 * sign + 0.35 * Math.sin(0.91 * t + sign))
-      const arc = 0.01 * stride * stride + 0.008 * run
+      // Pendulum about each shoulder. The returning arm falls out of view
+      // instead of holding the two fists side by side at chest height.
+      const arc = 0.015 * stride * stride + 0.026 * run
       hand.hold(
         [
-          sign * ((0.287 - 0.066 * sit + 0.016 * lead) * frame - 0.013 * stride + 0.004 * breath) +
+          sign * ((0.317 - 0.103 * sit + 0.011 * lead) * frame - 0.031 * stride - 0.021 * run) +
             weight +
             drag,
-          (-0.273 - 0.003 * sign + 0.012 * sit) * reach + drift + arc + 0.005 * stride - fall + 0.002 * lead,
-          (-0.451 + 0.007 * sign - 0.008 * sit) * reach -
-            0.042 * stride -
-            0.003 * breath +
+          (-0.349 - 0.004 * sign + 0.029 * sit) * reach +
+            drift * 0.69 +
+            arc +
+            0.017 * stride -
+            fall +
+            0.002 * ease +
+            glance * (glance < 0 ? 0.27 : 0.099),
+          (-0.483 + 0.009 * sign - 0.014 * sit) * reach -
+            0.077 * stride -
+            0.002 * breath +
             press +
-            0.012 * sign * turn +
-            0.014 * lead,
+            0.018 * sign * turn +
+            0.008 * lead,
         ],
         [
-          -0.205 -
-            0.08 * sit +
-            0.082 * follow +
-            0.14 * (follow - stride) +
-            ease -
+          -0.39 +
+            0.175 * follow +
+            0.053 * (follow - stride) +
+            0.017 * ease -
             0.21 * lower +
-            0.075 * lead,
-          sign * (0.47 - 0.04 * sign + 0.16 * sit + 0.068 * follow - 0.102 * lead) - 0.106 * turn,
-          sign * (2.04 - 0.097 * sign + 0.07 * sit - 0.134 * follow + ease - 0.178 * lead) + 0.068 * lateral,
+            0.054 * lead +
+            0.32 * glance,
+          sign * (0.13 + 0.095 * sit + 0.121 * reachOut - 0.079 * lead) - 0.11 * turn,
+          sign * (0.94 + 0.14 * sit + 0.205 * follow + 0.062 * ease - 0.16 * lead) + 0.049 * lateral,
         ],
-        0.744 + 0.042 * sit + ease - 0.048 * walk - 0.079 * run + 0.06 * sign * fingertips - 0.057 * lead,
-        0.73 + 0.16 * Math.sin(1.96 * t + sign),
-        sign * (0.092 * (wrist - fingertips) + 0.021 * Math.sin(2.84 * t + sign)),
+        0.611 +
+          0.047 * sit +
+          0.012 * ease -
+          0.076 * walk -
+          0.118 * run +
+          0.034 * sign * fingertips -
+          0.039 * lead,
+        0.57 + 0.043 * Math.sin(1.96 * t + sign),
+        sign * (0.042 * (wrist - fingertips) + 0.012 * Math.sin(2.84 * t + sign)),
       )
     }
 
@@ -568,13 +589,13 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       const yaw = -0.25 + 0.018 * swing
       grip.set(
         0.291 * frame + weight + drag,
-        -0.088 * reach + drift - drop,
-        -0.59 * reach - 0.023 * wrist + press,
+        -0.126 * reach + drift - drop,
+        -0.648 * reach - 0.023 * wrist + press,
       )
       body.rotation.set(tilt, yaw, 0.015 + 0.055 * fingertips + 0.08 * turn, 'YXZ')
       offset.set(0, 0.3, 0).applyQuaternion(body.quaternion)
       body.position.copy(grip).sub(offset)
-      right.hold(grip.toArray(), [0.052, yaw, 1.525])
+      right.hold(grip.toArray(), [-0.08, yaw, 1.47])
       clock.value = t
       surface.visible = s.water > 0
       surface.position.y = 0.095 + 0.025 * s.water
@@ -598,8 +619,8 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       surface.rotation.set(-0.053 - 0.024 * bounce, 0, -cup.rotation.z + 0.027 * swing)
       surface.scale.z = 1.013 / Math.cos(surface.rotation.x)
       steam(t, 0.51 * fullness)
-      grip.set(0.105, 0.002, 0.009).applyQuaternion(cup.quaternion).add(cup.position)
-      right.hold(grip.toArray(), [cup.rotation.x, -0.91, -0.15])
+      grip.set(0.112, 0.003, 0.014).applyQuaternion(cup.quaternion).add(cup.position)
+      right.hold(grip.toArray(), [cup.rotation.x - 0.08, -0.4, -0.133])
     } else rest(1)
   }
 }

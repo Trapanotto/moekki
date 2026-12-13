@@ -1,0 +1,292 @@
+import { PlaneGeometry, SurfaceMaterial, TorusGeometry, type Scene } from '../engine/index.ts'
+import { snow, type Grounds, type Point } from '../grounds.ts'
+import { headland, summit, cove, signal, landing, isleSnow, paths, isleRadius } from '../region.ts'
+import { Batch, half, sequence, tau, light, glow, painted, type Palette } from './kit.ts'
+import { lantern } from './hearth.ts'
+import { mineral } from './mineral.ts'
+
+export function outposts(
+  scene: Scene,
+  p: Palette,
+  grounds: Grounds,
+  shade: (x: number, z: number, r: number, k: number) => void,
+) {
+  const b = new Batch(),
+    rand = sequence(634)
+  const red = p.red.clone()
+  red.color.set('#a43b2e')
+  const amber = p.light.clone()
+  amber.color.set('#eda542')
+  const lights: Point[] = []
+  function post(x: number, y: number, z: number, h: number) {
+    b.pole(p.rail, x, y + h * 0.5 - 0.14, z, 0.118, h + 0.28, 0, 0, 0.1, 11)
+    b.pole(p.snow, x, y + h, z, 0.129, 0.046)
+    b.pole(p.iron, x, y + h - 0.132, z, 0.116, 0.068)
+    lantern(b, p, scene, x, y + h, z)
+    lights.push([x, y + h + 0.19, z])
+    shade(x, z, 0.58, 0.79)
+    grounds.scatter(x, z, 0.21)
+  }
+  function seat(x: number, y: number, z: number, w: number) {
+    for (const sign of [-1, 1]) {
+      b.pole(p.bark, x + sign * w * 0.36, y + 0.105, z, 0.158, 0.576, 0, 0, 0.159, 12)
+      b.board(p.rail, x + sign * w * 0.36, y + 0.674, z + 0.227, 0.081, 0.85, 0.081, 0.008, 0, 0.125)
+      b.board(p.rail, x + sign * w * 0.36, y + 0.34, z, 0.086, 0.084, 0.555)
+      shade(x + sign * w * 0.36, z, 0.61, 0.69)
+    }
+    for (let j = -2; j <= 2; j++) b.board(p.ash, x, y + 0.426, z + 0.1 * j, w, 0.084, 0.096, 0.012)
+    for (let j = 0; j < 3; j++)
+      b.board(p.pine, x, y + 0.703 + j * 0.127, z + 0.18 + 0.017 * j, w, 0.12, 0.05, 0.008, 0, 0.125)
+    for (const side of [-1, 1])
+      for (let i = 0; i < 3; i++)
+        b.oval(p.snow, x + side * (w * 0.5 - 0.185), y + 0.471, z + 0.08 * i, 0.25, 0.027, 0.097)
+    b.oval(p.snow, x, y + 1.024, z + 0.219, w * 0.51, 0.043, 0.048)
+    shade(x, z, 1.7, 0.62)
+  }
+  function plaque(x: number, y: number, z: number, name: string, yaw = 0) {
+    const face = painted(768, 144, (c) => {
+      c.fillStyle = '#523421'
+      c.fillRect(0, 0, 768, 144)
+      for (let i = 0; i < 380; i++) {
+        c.fillStyle = i % 2 ? '#2b190e39' : '#dfbe8d24'
+        c.fillRect(rand() * 840 - 66, rand() * 144, rand() * 260, 1.4)
+      }
+      c.textAlign = 'center'
+      c.font = 'bold 79px Georgia'
+      c.fillStyle = '#291403'
+      c.fillText(name, 386, 106)
+      c.fillStyle = '#f7e4ad'
+      c.fillText(name, 384, 103)
+      for (const a of [23, 745]) {
+        c.beginPath()
+        c.arc(a, 72, 8, 0, tau)
+        c.fill()
+      }
+    })
+    const mat = new SurfaceMaterial({ map: face, roughness: 0.83 })
+    b.board(p.dark, x + 0.042 * Math.sin(yaw), y, z + 0.042 * Math.cos(yaw), 1.43, 0.277, 0.061, 0.013, yaw)
+    b.add(new PlaneGeometry(1.39, 0.26), mat, x + 0.074 * Math.sin(yaw), y, z + 0.074 * Math.cos(yaw), 0, yaw)
+    b.board(
+      p.snow,
+      x + 0.042 * Math.sin(yaw),
+      y + 0.145,
+      z + 0.042 * Math.cos(yaw),
+      1.435,
+      0.033,
+      0.085,
+      0.012,
+      yaw,
+    )
+  }
+  // Open-fronted laavu built from staggered log courses with cut ends.
+  {
+    const { x, z } = headland,
+      y = snow(x, z)
+    seat(x, y, z, 2.38)
+    for (let row = 0; row < 12; row++) {
+      const top = y + 0.041 + row * 0.151
+      b.pole(p.dark, x, top, z + 1.04, 0.091, 4.55, 0, half, 0.091, 14)
+      const d = 3.61 + (row % 2) * 0.111
+      for (const sign of [-1, 1]) {
+        const u = x + sign * 2.08
+        b.pole(p.rail, u, top, z - 0.54, 0.091, d, half, 0, 0.091, 14)
+        b.pole(p.end, u, top, z - 0.54 - d * 0.5, 0.081, 0.012, half)
+      }
+    }
+    for (const side of [-1, 1]) {
+      b.pole(p.dark, x + side * 2.03, y + 1.18, z - 2.24, 0.105, 2.69)
+      b.stick(p.dark, [x + side * 2.02, y + 1.61, z - 2.24], [x + side * 1.3, y + 2.39, z - 2.24], 0.092)
+    }
+    for (let j = -4; j <= 4; j++) {
+      b.pole(p.bark, x + j * 0.56, y + 2.076, z - 0.655, 0.081, 4.35, half + 0.162)
+    }
+    b.board(p.smoked, x, y + 2.16, z - 0.66, 4.97, 0.117, 4.34, 0.021, 0, 0.162)
+    b.board(p.snow, x, y + 2.324, z - 0.637, 5.07, 0.265, 4.47, 0.093, 0, 0.162)
+    b.board(p.dark, x, y + 2.4, z - 2.81, 4.99, 0.25, 0.106)
+    for (let j = 0; j < 76; j++) {
+      const u = x + 4.82 * (rand() - 0.5),
+        d = 0.036 + 0.234 * rand() ** 3
+      b.pole(p.aspen, u, y + 2.33 - d * 0.5, z - 2.869, 0.001, d, 0, 0, 0.013, 6)
+    }
+    for (let j = 0; j < 4; j++)
+      for (let k = 0; k < 5 - j; k++) {
+        const u = x + 1.3 + 0.14 * k + 0.07 * j
+        b.pole(p.bark, u, y + 0.073 + 0.124 * j, z + 0.18, 0.074, 0.68, half)
+        b.pole(p.end, u, y + 0.073 + 0.124 * j, z - 0.164, 0.067, 0.008, half)
+      }
+    plaque(x, y + 2.396, z - 2.91, 'LAAVU', Math.PI)
+    post(x + 1.75, y, z - 1.88, 0.72)
+    shade(x, z - 1.14, 3.6, 0.73)
+    shade(x, z - 0.42, 2.51, 0.76)
+  }
+  {
+    const { x, z } = summit,
+      y = snow(x, z)
+    seat(x, y, z, 2.36)
+    post(x - 1.64, y, z - 0.11, 0.842)
+    const u = x + 2.41,
+      h = snow(u, z)
+    for (let j = 0; j < 7; j++) {
+      const w = 0.76 - 0.097 * j
+      mineral(b, p.fieldstone, u + 0.068 * Math.sin(j * 2), h + j * 0.217, z, w, 0.168, w * 0.81, false, 2)
+      mineral(
+        b,
+        p.snow,
+        u + 0.068 * Math.sin(j * 2),
+        h + j * 0.217 + 0.083,
+        z,
+        w * 0.85,
+        0.1,
+        w * 0.67,
+        true,
+        2,
+      )
+    }
+    grounds.scatter(u, z, 1.32)
+    shade(u, z, 1.63, 0.74)
+  }
+  function jetty(x: number, z: number, n: number) {
+    const d = n * 0.213
+    for (let j = 0; j < n; j++) {
+      const v = z + 0.213 * j
+      b.board(j % 4 === 0 ? p.rail : p.dark, x, 0.331, v, 2.17 + rand() * 0.035, 0.128, 0.206, 0.009)
+      for (const side of [-1, 1]) b.pole(p.iron, x + 0.821 * side, 0.397, v, 0.012, 0.007, 0, 0, 0.013, 6)
+    }
+    for (const side of [-1, 1]) {
+      b.box(p.rail, x + 0.83 * side, 0.19, z + d * 0.5 - 0.11, 0.135, 0.186, d)
+      for (let j = 0; j < n - 1; j += 3)
+        b.oval(
+          p.snow,
+          x + 1.008 * side,
+          0.409,
+          z + 0.213 * j + 0.185,
+          0.118 + rand() * 0.087,
+          0.068 + rand() * 0.091,
+          0.546,
+        )
+      for (let j = 0; j <= 3; j++) {
+        const v = z + ((d - 0.18) * j) / 3
+        b.pole(p.bark, x + side * 0.97, 0.17, v, 0.117, 1.19)
+        b.pole(p.snow, x + side * 0.97, 0.79, v, 0.13, 0.07)
+        b.pole(p.iron, x + side * 0.97, 0.648, v, 0.118, 0.054)
+      }
+    }
+  }
+  jetty(cove.x, -9.7, 60)
+  seat(cove.x, 0.395, -9.19, 1.79)
+  post(cove.x - 0.97, 0.395, -9.7, 0.479)
+  post(cove.x + 0.97, 0.395, -9.7, 0.479)
+  jetty(landing.x, -53.94, 41)
+  for (const sign of [-1, 1]) post(landing.x + sign * 0.98, 0.395, -45.38, 0.58)
+  // A striped timber daymark and its lantern gallery on the skerry.
+  const { x, z } = signal,
+    y = isleSnow(x, z)
+  grounds.scatter(x, z, 2.39)
+  shade(x, z, 3.31, 0.85)
+  b.pole(p.fieldstone, x, y - 0.13, z, 1.65, 1.15, 0, 0, 1.37, 12)
+  for (let j = 0; j < 3; j++) {
+    const r = 1.23 - j * 0.19
+    b.pole(j === 1 ? p.white : red, x, y + 1.33 + j * 1.78, z, r, 1.781, 0, 0, r - 0.19, 16)
+    b.pole(p.rail, x, y + 0.44 + j * 1.78, z, r + 0.018, 0.058, 0, 0, r + 0.018, 16)
+  }
+  for (let j = 0; j < 16; j++) {
+    const a = (j * tau) / 16,
+      dx = Math.sin(a),
+      dz = Math.cos(a)
+    b.stick(
+      p.aspen,
+      [x + 1.23 * dx, y + 0.45, z + 1.23 * dz],
+      [x + 0.66 * dx, y + 5.81, z + 0.66 * dz],
+      0.017,
+    )
+    if (j % 2 === 0) b.pole(p.iron, x + 1.21 * dx, y + 6.28, z + 1.21 * dz, 0.028, 0.94)
+  }
+  for (const h of [6.28, 6.7]) b.add(new TorusGeometry(1.21, 0.022, 6, 48), p.iron, x, y + h, z, half)
+  b.pole(p.iron, x, y + 5.812, z, 1.32, 0.173, 0, 0, 1.32, 24)
+  b.pole(p.snow, x, y + 5.934, z, 1.312, 0.074, 0, 0, 1.31, 24)
+  b.pole(p.glow, x, y + 6.437, z, 0.604, 0.938, 0, 0, 0.604, 12)
+  for (let j = 0; j < 12; j++)
+    b.pole(
+      p.iron,
+      x + 0.61 * Math.cos((tau * j) / 12),
+      y + 6.44,
+      z + 0.61 * Math.sin((tau * j) / 12),
+      0.035,
+      0.99,
+    )
+  b.pole(p.graphite, x, y + 7.18, z, 0.93, 0.571, 0, 0, 0.061, 12)
+  b.pole(p.snow, x, y + 7.27, z, 0.941, 0.573, 0, 0, 0.06, 12)
+  b.pole(p.brass, x, y + 7.68, z, 0.027, 0.53)
+  b.oval(p.brass, x, y + 7.966, z, 0.082, 0.082, 0.082)
+  const lens = glow(scene, x, y + 6.51, z + 0.66, 6, 0.77)
+  b.board(p.smoked, x, y + 1.23, z + 1.17, 0.77, 1.73, 0.153)
+  b.board(p.white, x, y + 2.118, z + 1.18, 0.92, 0.102, 0.213)
+  b.oval(p.brass, x - 0.27, y + 1.14, z + 1.27, 0.051, 0.051, 0.055)
+  for (let j = 0; j < 4; j++) b.board(p.rock, x, y + 0.32 - 0.138 * j, z + 1.46 + 0.28 * j, 1.18, 0.22, 0.29)
+  for (let j = 0; j < 48; j++) {
+    const a = (tau * j) / 48,
+      u = landing.x + 12.4 * Math.sin(a),
+      v = -61 + 9.62 * Math.cos(a)
+    if (Math.abs(u - landing.x) < 2.91 || isleRadius(u, v) < 0.885) continue
+    const r = 0.4 + rand() * 0.84
+    mineral(b, p.rock, u, -0.071, v, r, 0.52 * r, 0.94 * r, false, 2)
+    mineral(b, p.snow, u, 0.21 * r, v, 0.92 * r, 0.39 * r, 0.86 * r, true, 2)
+  }
+  // Amber bands repeat along the same route that is printed on the map.
+  for (const path of paths)
+    for (let j = 1; j < path.length; j++) {
+      const [a, c] = path[j - 1],
+        [u, v] = path[j]
+      const d = Math.hypot(u - a, v - c)
+      if (d < 4) continue
+      const xx = (u + a) / 2 - (1.42 * (v - c)) / d,
+        zz = (v + c) / 2 + (1.42 * (u - a)) / d
+      const y = snow(xx, zz)
+      b.pole(p.rail, xx, y + 0.427, zz, 0.058, 1.1, 0, 0, 0.05, 8)
+      for (let i = 0; i < 5; i++) {
+        const a = rand() * tau,
+          d = 0.13 + rand() * 0.43,
+          dx = Math.cos(a) * d,
+          dz = Math.sin(a) * d
+        b.stick(
+          p.end,
+          [xx + dx, y - 0.084, zz + dz],
+          [xx + dx * 1.38, y + 0.14 + rand() * 0.25, zz + dz * 1.38],
+          0.008,
+          0.002,
+          4,
+        )
+      }
+      b.pole(amber, xx, y + 0.807, zz, 0.06, 0.158, 0, 0, 0.059, 8)
+      b.oval(p.snow, xx, y + 0.98, zz, 0.07, 0.044, 0.07)
+      shade(xx, zz, 0.33, 0.6)
+    }
+  for (const [x, z, title] of [
+    [-6.47, 11.41, 'LAAVU  ›'],
+    [0.87, 14.21, '‹  VAARA'],
+    [40, 18.35, 'RANTA  ›'],
+  ] as const) {
+    const h = snow(x, z)
+    b.pole(p.rail, x, h + 0.68, z, 0.066, 1.55)
+    plaque(x, h + 1.32, z, title, Math.PI)
+    grounds.scatter(x, z, 0.13)
+  }
+  b.finish(scene, false)
+  // Reuse one local lamp as the player moves between pools of light.
+  const local = light(scene, 0, 0, 0, 0, 5.9)
+  lights.push([signal.x, y + 2.4, signal.z + 1.86])
+  return (t: number, x: number, z: number) => {
+    const sweep = Math.pow(Math.max(0, Math.cos(t * 1.54)), 14)
+    lens.material.opacity = 0.46 + sweep * 0.51
+    lens.scale.setScalar(5.4 + 2.84 * sweep)
+    let nearest = 64
+    for (const [a, h, c] of lights) {
+      const d = (x - a) ** 2 + (z - c) ** 2
+      if (d < nearest) {
+        nearest = d
+        local.position.set(a, h, c + 0.17)
+      }
+    }
+    local.intensity = Math.min(1, (64 - nearest) / 19) * (3.87 + 0.12 * Math.sin(8 * t))
+  }
+}

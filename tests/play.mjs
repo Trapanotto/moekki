@@ -1,6 +1,7 @@
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import assert from 'node:assert/strict'
+import { paths, docked } from '../game/region.ts'
 import { targets, start } from '../game/grounds.ts'
 
 // The inspection hook exists only on Vite's development server. Drive the same
@@ -70,7 +71,7 @@ try {
       for (let i = 0; i < 24; i++) p.update(1 / 60, false)
     }, points)
   }
-  async function use(id) {
+  async function use(id, at = targets[id]) {
     await ready()
     const focus = await page.evaluate(([x, y, z]) => {
       const p = window.inspectGame.player,
@@ -78,7 +79,7 @@ try {
       v.yaw = Math.atan2(v.x - x, v.z - z)
       v.pitch = Math.atan2(y - v.y, Math.hypot(v.x - x, v.z - z))
       return p.focus()
-    }, targets[id])
+    }, at)
     assert.equal(focus, id)
     await press('e')
   }
@@ -240,6 +241,20 @@ try {
       await page.keyboard.down('w')
       await page.waitForFunction(() => window.inspectGame.player.view.z < -13.32)
       await page.keyboard.up('w')
+      await page.evaluate(() => {
+        const p = window.inspectGame.player
+        p.keys.add('KeyW')
+        for (let i = 0; i < 930; i++) p.update(1 / 60, false)
+        p.keys.clear()
+      })
+      await ready()
+      await press('e')
+      await ready()
+      assert.equal(await mode(), 'walk')
+      assert.ok((await position()).z < -45)
+      await walk([-8.2, -58], [-8.2, -48])
+      await use('boat', [docked.x, 0.56, docked.z])
+      assert.equal(await mode(), 'float')
     }
     await ready()
     await press('e')
@@ -332,6 +347,26 @@ try {
   await page.click('#confirm')
   assert.deepEqual((await state()).memories, [])
   assert.deepEqual(await position(), start)
+  await press('k')
+  await page.waitForSelector('#survey')
+  await press('k')
+  await page.waitForSelector('#hud')
+  // Keep the surveyed walking loop clear in the actual populated scene.
+  async function restAt(id) {
+    await use(id)
+    assert.equal(await mode(), id)
+    await ready()
+    await press('e')
+    await ready()
+  }
+  await walk([-7.33, 9.71], ...paths[0])
+  await restAt('shelter')
+  await walk(...paths[0].slice(4).reverse(), ...paths[1].slice(0, 9))
+  await restAt('ridge')
+  await walk(...paths[1].slice(9), ...paths[2].slice(-3), [49, -7.7])
+  await restAt('jetty')
+  await walk(...paths[2].slice().reverse())
+  await glCheck()
   await press('j')
   await page.click('#toAlbum')
   await page.waitForFunction(() => document.getElementById('print').naturalWidth === 1280)
@@ -344,7 +379,7 @@ try {
   await glCheck()
   assert.deepEqual(errors, [])
   console.log(
-    'Passed full walk, ten journal entries, fishing, radio, photo album, pause, graphics, reload and reset',
+    'Passed island landing, return crossing, hiking loop, map, ten journal entries, fishing, radio, photo album, pause, graphics, reload and reset',
   )
 } finally {
   await browser?.close()

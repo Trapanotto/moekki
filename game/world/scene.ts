@@ -194,7 +194,7 @@ export async function landscape(canvas: HTMLCanvasElement) {
     animals(t, dt, camera.position)
     const nearby = herd(t, dt, camera.position, weather.wind)
     receiver(s.radio, t, dt)
-    tracks.animate(t, weather)
+    tracks.animate(t, weather, pos.x, pos.z)
     grass(t, weather.wind)
     const veil = weather.cover ** 2
     const aurora = (0.5 + 0.32 * Math.sin(0.065 * t) + 0.18 * Math.sin(0.17 * t)) * (1 - veil)

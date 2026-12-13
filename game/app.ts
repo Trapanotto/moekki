@@ -3,6 +3,7 @@ import './pack.css'
 import { pack, carried, slotKey } from './pack.ts'
 import { album, locationName } from './album.ts'
 import { Weather, skies, type Sky } from './weather.ts'
+import { survey } from './survey.ts'
 import { chart } from './chart.ts'
 import { arrive, tick, restore, encode, moments, type Memory, type Slot } from './evening.ts'
 import { clamp, inHome } from './grounds.ts'
@@ -246,9 +247,14 @@ async function run() {
     for (const section of details.querySelectorAll('section')) section.hidden = section.id !== id
     const map = get<HTMLCanvasElement>('chart')
     map.hidden = id !== 'diary'
+    if (id === 'region') {
+      survey(get<HTMLCanvasElement>('survey'), player.view)
+      get('where').textContent = locationName(player.view)
+    }
     if (id === 'pack') backpack.open()
     if (id === 'diary') {
-      chart(map, player.view)
+      if (Math.abs(player.view.x) > 15 || Math.abs(player.view.z) > 16) survey(map, player.view)
+      else chart(map, player.view)
       get('moments').replaceChildren(
         ...(Object.keys(moments) as Memory[]).map((k) => {
           const row = document.createElement('p')
@@ -286,7 +292,7 @@ async function run() {
     save()
     capture()
   }
-  function pause(target: 'pack' | 'diary' | '' = '') {
+  function pause(target: 'region' | 'pack' | 'diary' | '' = '') {
     if (!playing) return
     playing = false
     get('lens').hidden = true
@@ -298,6 +304,9 @@ async function run() {
     home()
     updateVolume()
     if (audio) void audio.ctx.suspend().catch(() => {})
+    // An intentional release belongs to this pause, even if the user
+    // closes the pack or map before the asynchronous change event.
+    locked = false
     if (document.pointerLockElement === canvas) document.exitPointerLock()
     fromGame = !!target
     if (target) showPanel(target)
@@ -356,11 +365,20 @@ async function run() {
   document.addEventListener('pointerlockchange', () => {
     const was = locked
     locked = document.pointerLockElement === canvas
-    if (was && !locked && playing) pause()
+    if (locked && !playing) {
+      locked = false
+      document.exitPointerLock()
+    } else if (was && !locked && playing) pause()
+    else if (!was && !locked && playing) capture()
   })
   window.addEventListener('keydown', (e) => {
     if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return
     if (!playing) {
+      if (e.code === 'KeyK' && (panel === 'region' || panel === 'diary')) {
+        if (panel === 'diary') showPanel('region')
+        else back()
+        return
+      }
       if (panel === 'pack') {
         if (e.code === 'KeyI') {
           e.preventDefault()
@@ -385,6 +403,10 @@ async function run() {
     }
     if (e.code === 'Escape') {
       pause()
+      return
+    }
+    if (e.code === 'KeyK') {
+      pause('region')
       return
     }
     if (e.code === 'KeyJ') {
@@ -487,7 +509,7 @@ async function run() {
       !hints.checked || angling || s.seconds < toastEnd
         ? ''
         : s.seconds < tipEnd && s.seconds >= tipEnd - 6
-          ? 'WASD gehen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   J Tagebuch   ·   Esc Pause'
+          ? 'WASD gehen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   J Tagebuch   ·   K Karte   ·   Esc Pause'
           : v.mode === 'walk' && !action && inside
             ? 'Aufguss am Eimer   ·   ' + Math.round(s.heat) + ' °C'
             : ''

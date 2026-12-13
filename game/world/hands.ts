@@ -285,10 +285,10 @@ function fingerShape(index: number, open: number) {
     ? [
         [30, 13, 59],
         [14, 22, 47],
-        [1, 34, 36],
-        [-13, 39, 29],
-        [-24, 40, 18],
-        [-29, 38, 5],
+        [-2, 34, 38],
+        [-20, 42, 33],
+        [-34, 43, 23],
+        [-42, 41, 12],
       ]
     : [
         [45, 0, 1],
@@ -479,13 +479,16 @@ export function hands(parent: Group, p: Palette) {
           .set(sign * 0.042, -0.015, 0.09)
           .applyQuaternion(q)
           .add(palm.position)
-        const side = smoothstep(wrist.y, -0.082, 0.055)
-        elbow.set(sign * (0.392 + 0.37 * side), -0.466 + 0.645 * side, 0.012).add(elbowOffset)
+        // Keep the elbow below the hand during a lift. Sliding the elbow
+        // above the wrist made reaching arms enter from the top corners.
+        const lift = smoothstep(wrist.y, -0.36, 0.095)
+        const wide = smoothstep(Math.abs(wrist.x), 0.16, 0.48)
+        elbow.set(sign * (0.342 + 0.129 * wide + 0.045 * lift), -0.5 + 0.152 * lift, 0.046).add(elbowOffset)
         local.set(-q.x, -q.y, -q.z, q.w)
         arm.copy(elbow).sub(wrist).normalize().applyQuaternion(local)
         arm.x *= sign
         local.setFromUnitVectors(forward, arm)
-        flex.slerpQuaternions(rest, local, 0.54)
+        flex.slerpQuaternions(rest, local, 0.69)
         wrist.set(0, -0.003, 0.034).applyQuaternion(flex)
         wrist
           .set(sign * (wrist.x + 0.042), wrist.y - 0.012, wrist.z + 0.056)
@@ -493,7 +496,7 @@ export function hands(parent: Group, p: Palette) {
           .add(palm.position)
         sleeve.position.copy(wrist)
         arm.copy(elbow).sub(wrist)
-        sleeve.scale.y = Math.max(0.24, arm.length() + 0.08)
+        sleeve.scale.y = Math.max(0.24, arm.length() + 0.04)
         sleeve.quaternion.setFromUnitVectors(up, arm.normalize())
         sleeve.rotateY(sign * half)
       },

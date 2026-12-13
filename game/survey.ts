@@ -1,0 +1,229 @@
+import {
+  coast,
+  headland,
+  island,
+  summit,
+  signal,
+  paths,
+  cove,
+  radius,
+  waterLimit,
+  type XZ,
+} from './region.ts'
+import { snow } from './grounds.ts'
+import type { View } from './world/scene.ts'
+
+export function survey(canvas: HTMLCanvasElement, v: View) {
+  const ctx = canvas.getContext('2d')!
+  const scale = canvas.width / 192,
+    extent = (canvas.height * 0.5) / scale
+  ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2)
+  ctx.fillStyle = '#102637'
+  ctx.fillRect(-96, -extent, 192, 2 * extent)
+  ctx.lineCap = ctx.lineJoin = 'round'
+  function line(points: readonly XZ[], ink: string, w = 0.4) {
+    ctx.strokeStyle = ink
+    ctx.lineWidth = w
+    ctx.beginPath()
+    for (const [x, z] of points) ctx.lineTo(x, z)
+    ctx.stroke()
+  }
+  function label(t: string, x: number, z: number, ink = '#ffefcf', size = 5.1) {
+    ctx.font = '650 ' + size + 'px Manrope Variable'
+    ctx.textAlign = 'center'
+    ctx.lineWidth = 1.46
+    ctx.strokeStyle = '#112939'
+    ctx.strokeText(t, x, z)
+    ctx.fillStyle = ink
+    ctx.fillText(t, x, z)
+  }
+  const coastLine: XZ[] = Array.from({ length: 385 }, (_, i) => [i * 0.5 - 96, coast(i * 0.5 - 96)])
+  line([...coastLine, [96, extent], [-96, extent]], '#78b2b9', 0.68)
+  ctx.fillStyle = '#203b40'
+  ctx.fill()
+  ctx.beginPath()
+  ctx.ellipse(island.x, island.z, island.rx, island.rz, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.stroke()
+  // Contours are generated from the same height field as the walk.
+  ctx.beginPath()
+  for (let z = -31; z < extent; z += 1.2) {
+    let a = snow(-96, z),
+      b = snow(-96, z + 1.2)
+    for (let x = -96; x < 96; x += 1.2) {
+      const c = snow(x + 1.2, z),
+        d = snow(x + 1.2, z + 1.2)
+      const k = Math.ceil(Math.min(a, b, c, d) / 1.5) * 1.5
+      if (k > 0 && Math.max(a, b, c, d) > k) {
+        let first = true
+        function cut(u: number, v: number) {
+          if (first) ctx.moveTo(x + 1.2 * u, z + 1.2 * v)
+          else ctx.lineTo(x + 1.2 * u, z + 1.2 * v)
+          first = !first
+        }
+        if (a < k !== b < k) cut(0, (k - a) / (b - a))
+        if (a < k !== c < k) cut((k - a) / (c - a), 0)
+        if (b < k !== d < k) cut((k - b) / (d - b), 1)
+        if (c < k !== d < k) cut(1, (k - c) / (d - c))
+      }
+      a = c
+      b = d
+    }
+  }
+  ctx.lineWidth = 0.26
+  ctx.strokeStyle = '#93c2aa38'
+  ctx.stroke()
+  for (let i = 0; i < 311; i++) {
+    const x = 91 * Math.sin(i * 377.61),
+      z = 90 * Math.cos(31.77 * i)
+    if (z < coast(x) - 3 && Math.hypot(x - island.x, z - island.z) > 15)
+      line(
+        [
+          [x, z],
+          [x + 2.65, z],
+        ],
+        '#ace9ff31',
+        0.35,
+      )
+    if (z > coast(x) + 4 && Math.hypot(x, z) < radius && Math.abs(x) > 20) {
+      line(
+        [
+          [x - 1.06, z],
+          [x, z - 2.8],
+          [x + 1.06, z],
+          [x - 1.06, z],
+        ],
+        '#adcac447',
+        0.31,
+      )
+      line(
+        [
+          [x, z],
+          [x, z + 1],
+        ],
+        '#adcac447',
+        0.33,
+      )
+    }
+  }
+  ctx.setLineDash([0.7, 1.73])
+  const edge: XZ[] = []
+  for (let x = -90; x <= 90; x++) {
+    const z = Math.sqrt(Math.max(0, radius * radius - x * x))
+    if (z >= coast(x) && Math.abs(x) <= radius) edge.push([x, z])
+  }
+  line(edge, '#e6efe357')
+  line(
+    [
+      [-waterLimit, coast(-waterLimit)],
+      [-waterLimit, -waterLimit],
+      [waterLimit, -waterLimit],
+      [waterLimit, coast(waterLimit)],
+    ],
+    '#b4eff94f',
+  )
+  line(
+    [
+      [-10.25, -14],
+      [-10.25, -49],
+    ],
+    '#96d6fc',
+    0.68,
+  )
+  ctx.setLineDash([])
+  for (const path of paths) {
+    line(path, '#132c31', 1.79)
+    line(path, '#f5be75', 0.74)
+  }
+  line(
+    [
+      [49, 2],
+      [49, -10],
+    ],
+    '#f5be75',
+    1.41,
+  )
+  line(
+    [
+      [-8.2, -6],
+      [-8.2, -14],
+    ],
+    '#f5be75',
+    1.41,
+  )
+  line(
+    [
+      [-8.2, -54],
+      [-8.2, -46],
+    ],
+    '#f5be75',
+    1.41,
+  )
+  line(
+    [
+      [-4, 11],
+      [4, 4],
+    ],
+    '#f5be75',
+    0.82,
+  )
+  ctx.fillStyle = '#ffe4b3'
+  ctx.fillRect(0.8, -2.8, 6.4, 5.6)
+  ctx.fillRect(-4.4, -7.9, 4.4, 3.6)
+  for (const { x, z } of [headland, summit, signal, { x: cove.x, z: -9.19 }]) {
+    ctx.beginPath()
+    ctx.arc(x, z, 1.69, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(x, z, 2.62, 0, Math.PI * 2)
+    ctx.strokeStyle = '#fff1d484'
+    ctx.lineWidth = 0.38
+    ctx.stroke()
+  }
+  label('Leuchtfeuerinsel', -8, -75)
+  label('Kap', -45, -21)
+  label('Ostbucht', 51, -15)
+  label('Hütte', 9, -7)
+  label('Höhe', 3, 63)
+  label('S E E', 35, -47, '#96ccdd', 5.6)
+  label('N', 76, -73, '#dfefeb', 4.2)
+  line(
+    [
+      [73, -62],
+      [76, -70],
+      [79, -62],
+      [76, -64],
+      [73, -62],
+    ],
+    '#dfefeb',
+    0.51,
+  )
+  line(
+    [
+      [-81, 81],
+      [-81, 83],
+      [-61, 83],
+      [-61, 81],
+    ],
+    '#faeeda',
+    0.46,
+  )
+  label('20 m', -71, 78, '#faeeda', 4.3)
+  ctx.save()
+  ctx.translate(v.x, v.z)
+  ctx.rotate(-v.yaw)
+  line(
+    [
+      [0, -4.35],
+      [2.91, 3.18],
+      [0, 2],
+      [-2.91, 3.18],
+      [0, -4.35],
+    ],
+    '#081e2a',
+    1.21,
+  )
+  ctx.fillStyle = '#9dffda'
+  ctx.fill()
+  ctx.restore()
+}

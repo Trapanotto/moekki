@@ -107,7 +107,7 @@
             <p>Am Steg angeln · einholen <b>R</b></p>
             <p>Radio · Sender wechseln <b>E am Gerät</b></p>
             <p>Laterne · Ton <b>L &nbsp; / &nbsp; M</b></p>
-            <p>Hüttentagebuch <b>J</b></p>
+            <p>Hüttentagebuch · Wanderkarte <b>J · K</b></p>
             <p>Fotomodus · Zoom <b>P &nbsp; / &nbsp; Mausrad</b></p>
             <p>Fotoblende · Belichtung <b>B &nbsp; / &nbsp; + und −</b></p>
             <p>Foto als PNG speichern <b>Enter im Fotomodus</b></p>
@@ -115,7 +115,7 @@
           </div>
           <p class="note">
             Schau auf einen Gegenstand in deiner Nähe, um ihn zu benutzen. Auf dem See ruderst du mit W und S
-            und steuerst mit A und D. Mit E kehrst du zum Steg zurück.
+            und steuerst mit A und D. Mit E legst du am Inselsteg an oder kehrst zum Hüttensteg zurück.
           </p>
         </section>
         <section id="options" hidden>
@@ -204,6 +204,7 @@
         </section>
         <section id="diary" hidden>
           <h2>Hüttentagebuch</h2>
+          <button class="option" data-panel="region" id="toMap"><svg><use href="#book" /></svg>Wanderkarte öffnen · K</button>
           <button class="option" id="toAlbum" data-panel="album">
             <svg viewBox="0 0 24 24">
               <rect x="2.5" y="4.5" width="19" height="15" rx="1.5" />
@@ -214,6 +215,21 @@
           <p class="note">Ein paar Ideen für den Abend. Du hast alle Zeit der Welt.</p>
           <div id="moments"></div>
           <p id="inventory" class="note"></p>
+        </section>
+        <section id="region" hidden>
+          <canvas id="survey" width="1080" height="1080" aria-label="Übersicht über Wanderwege, Insel, Anlegestellen und deinen Standort"></canvas>
+          <div>
+            <h2>Wanderkarte</h2>
+            <p id="where"></p>
+            <h3>Am Kap</h3>
+            <p>Folge den gelben Markierungen nach Westen. Hinter der Landzunge öffnet sich der Unterstand zum See.</p>
+            <h3>Auf der Höhe</h3>
+            <p>Vom Rentierpfad führt der mittlere Weg bergauf. Neben dem Steinmann steht eine Bank mit Blick auf die Hütte.</p>
+            <h3>Ostbucht</h3>
+            <p>Der Weg östlich der Hütte endet an einem stillen Steg. Mit <b>E</b> setzt du dich auf die Bank.</p>
+            <h3>Leuchtfeuerinsel</h3>
+            <p>Rudere vom Hüttensteg geradeaus nach Norden. Drücke am Anleger <b>E</b>. Zur Rückfahrt schau auf das Boot und steige wieder ein.</p>
+          </div>
         </section>
         <section id="album" hidden>
           <h2>Fotoalbum</h2>

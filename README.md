@@ -2,7 +2,11 @@
 
 Ein frei begehbarer Winterabend am See bei Inari. An der Feuerstelle zieht Kaffee, von der Saunabank aus sieht man den See, und über dem Steg bewegen sich Nordlichter. Du kannst bleiben, so lange du möchtest.
 
-[Gang zum Steg mit Spielton · 17 Sekunden](docs/spaziergang.mp4) · [Blick über den See](docs/see.jpg) · [Spiegelung beim Rudern](docs/ruder.jpg)
+![Leuchtfeuerinsel vom Wasser aus](docs/insel.jpg)
+
+[Neue Handbewegung mit Spielton · 16 Sekunden](docs/schritte.mp4) · [Wanderkarte](docs/wanderkarte.jpg) · [Gipfelblick](docs/hoehe.jpg) · [Am Kap](docs/kap.jpg) · [Oststeg](docs/oststeg.jpg)
+
+[Frühere Fassung · Gang zum Steg mit Spielton](docs/spaziergang.mp4) · [Blick über den See](docs/see.jpg) · [Spiegelung beim Rudern](docs/ruder.jpg)
 
 ![Die Hütte am See und die Handschuhe beim Gehen](docs/haende.jpg)
 
@@ -24,6 +28,15 @@ npm run preview
 
 Der Build erzeugt die Website in `dist` und die eigenständige HTML-Datei mit eingebetteten Bildern, Klängen und Schriften. `npm run dev` startet den Entwicklungsserver. Die Website funktioniert unter einem Unterpfad wie `/moekki/`. Der GitHub-Pages-Workflow veröffentlicht nur über `main`.
 
+## Rund um den See
+
+Mit **K** öffnest du die Wanderkarte. Der grüne Pfeil zeigt deinen Standort und deine Blickrichtung. Die gelben Linien verbinden auf knapp 318 Metern die Rastplätze rund um die Hütte. An den Wegen stehen Holzpfosten mit einer ockerfarbenen Markierung. Die blauen Punkte führen vom Hüttensteg zum Anleger auf der Insel.
+
+- **Westen** · Gehe am Rentierpfad nach rechts, wenn du von der Hütte in den Wald schaust. Auf dem Kap kannst du dich im offenen Holzunterstand mit **E** auf die Bank setzen.
+- **Süden** · Folge dem mittleren Pfad bergauf. Vom Steinmann aus siehst du über die Dächer bis zur Leuchtfeuerinsel.
+- **Osten** · Hinter dem Wald führt ein Steg in die Ostbucht. Auf der Bank kannst du sitzen und Kaffee trinken.
+- **Norden** · Steige am Hüttensteg ein und rudere mit **W** geradeaus. Sobald „An der Insel anlegen“ erscheint, drücke **E**. Vom Anleger aus kannst du bis zum Leuchtfeuer gehen. Schau zur Rückfahrt auf das Boot, steig mit **E** ein und rudere nach Süden oder kehre mit **E** direkt zur Hütte zurück.
+
 ## Dein erster Abend
 
 Spalte Holz vor der großen Hütte. Ein Scheit reicht für den Kamin und eines für den Saunaofen. Den Wassereimer findest du am Steg. Schließe die Saunatür, warte auf 60 °C und wähle die Kelle neben dem Ofen. Zum Abkühlen kannst du über die Leiter ins Wasser. Wer lieber draußen bleibt, kann am Feuer Kaffee trinken oder direkt mit dem Boot losrudern.
@@ -44,6 +57,7 @@ Spalte Holz vor der großen Hütte. Ein Scheit reicht für den Kamin und eines f
 | I oder Tab | Rucksack öffnen |
 | 1, 2, 3, 4 | Brennholz, Wasser, Kaffee oder Laterne auswählen. Erneut drücken zum Verstauen oder Löschen |
 | F, L, M | Trinken, Laterne, Ton |
+| K | Wanderkarte öffnen und schließen |
 | J | Tagebuch, Fotoalbum und Lageplan mit Standort |
 | P, Mausrad, Eingabetaste | Fotomodus umschalten, zoomen, PNG speichern |
 | B, + und − im Fotomodus | Blende wechseln und Belichtung in Viertelstufen ändern |
@@ -53,7 +67,7 @@ Im Fotomodus mit **B** die Blende öffnen und das Motiv in der Bildmitte anvisie
 
 Mit **P** hältst du beim Angeln den Fang für ein Foto fest. **Eingabe** lädt die Aufnahme als PNG herunter und legt sie im lokalen Album ab. Öffne mit **J** das Tagebuch und wähle „Fotoalbum öffnen“. Mit den Pfeiltasten blätterst du durch die letzten zwölf Fotos. Sie bleiben bei einem neuen Abend erhalten. Falls der Browser die lokale Datenbank sperrt, stehen neue Bilder nur bis zum Neuladen im Album. Die PNG-Downloads bleiben davon unabhängig.
 
-Wenn du still stehst, bewegen sich die behandschuhten Hände mit dem Atem. Beim Gehen schwingen die Arme im Wechsel. Achte beim Drehen darauf, wie die Handgelenke nachgeben und die Laterne nachschwingt. Die Finger greifen für Holz, Eimer und Tasse unterschiedlich zu. Im Freien siehst du auf der Grafikstufe „Hoch“ kleine Atemwolken. Im Fotomodus bleiben Hände und Atem ausgeblendet.
+Im Stand ruhen die Handschuhe am unteren Bildrand. Wenn du nach unten schaust, siehst du mehr von den Fingern. Beim Gehen schwingen die Arme abwechselnd ins Bild. Achte beim Drehen darauf, wie die Handgelenke nachgeben und die Laterne nachschwingt. Die Finger greifen für Holz, Eimer und Tasse unterschiedlich zu. Im Freien siehst du auf der Grafikstufe „Hoch“ kleine Atemwolken. Im Fotomodus bleiben Hände und Atem ausgeblendet.
 
 Der Browser speichert den Abend automatisch lokal nach Aktionen, regelmäßig beim Spielen und beim Pausieren. Der Abend beginnt auf dem verschneiten Weg mit Blick auf Steg, Sauna und Feuerstelle. Beim Neuladen kehrst du zu diesem Aussichtspunkt zurück. Fortschritt, Türstellungen und Inventar bleiben erhalten. Beim Fortsetzen aus der Pause bleibst du an Ort und Stelle. Die Einzeldatei und die Website haben getrennte Speicherbereiche. Ein neuer Abend ersetzt den Spielstand nach Rückfrage. Audio startet erst nach einer Eingabe. Unter Einstellungen kannst du das Gehtempo von 65 bis 135 Prozent anpassen und die standardmäßig ausgeschaltete Kopfbewegung aktivieren.
 
@@ -66,7 +80,7 @@ Die [eigene 3D-Engine](game/engine) verwendet WebGL 2 direkt. [Renderer](game/en
 ## Prüfen
 
 - `npm test` prüft Inventar, Handwechsel, Matrizen, Geometrie, Tierpfade, Wetterwechsel, Handgriffe, Spielregeln, Sichtlinien, Kollisionen, Zielauswahl, Baumkronen an den Gebäuden und Spielstände ohne Browser.
-- `npm run test:browser` führt mit Playwright einen vollständigen Rundgang über alle zehn Tagebucheinträge aus. Für reproduzierbare Wege steuert der Test die normale Bewegung in festen Schritten und verwendet Tastendrücke für die Aktionen. Er öffnet den Rucksack, dreht die Laterne, prüft die Pause und verstaut Holz. Nach dem Neuladen prüft er auch das Fotoalbum und die Senderwahl. Die Prüfschnittstelle gibt es nur im Entwicklungsmodus mit `?inspect`.
+- `npm run test:browser` führt mit Playwright einen Rundgang mit allen zehn Tagebucheinträgen, Inselüberfahrt und Wanderwegen aus. Für reproduzierbare Wege steuert der Test die normale Bewegung in festen Schritten und verwendet Tastendrücke für die Aktionen. Er öffnet den Rucksack, dreht die Laterne, prüft die Pause und verstaut Holz. Nach dem Neuladen prüft er auch das Fotoalbum und die Senderwahl. Die Prüfschnittstelle gibt es nur im Entwicklungsmodus mit `?inspect`.
 - `npm run test:dist` prüft nach dem Build den Unterpfad und die Einzeldatei bei abgeschaltetem Netzwerk. Beide Browsertests verwenden unter Windows Edge. Auf anderen Systemen verwenden sie Playwright Chromium, installierbar mit `npx playwright install chromium`. `BROWSER_CHANNEL` kann den Browser wählen.
 
 [Audit und Architektur](docs/AUDIT.md) · [Materialien und Prompts](docs/art.md) · [Klangquellen und Mischung](docs/audio.md) · [Bedienoberfläche und Karte](docs/diary.jpg)
