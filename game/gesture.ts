@@ -1,4 +1,4 @@
-import type { Target } from './evening.ts'
+import type { Intent, Target } from './evening.ts'
 import { clamp } from './grounds.ts'
 
 // The world, player, and mix share the same clock for a successful interaction.
@@ -6,6 +6,7 @@ export const durations = {
   coffee: 2.34,
   sip: 1.24,
   ladle: 1.68,
+  vihta: 2.8,
   water: 1.84,
   chop: 1.05,
   pit: 1.02,
@@ -26,7 +27,23 @@ export const durations = {
   bench: 0.4,
   pier: 0.4,
 } satisfies Record<Target, number>
-export type Gesture = { id: Target; progress: number }
+// When the physical interaction has taken place. Before this point the
+// player may walk away without spending supplies or receiving a reward.
+const contacts: Partial<Record<Target, number>> = {
+  chop: 0.493,
+  water: 1,
+  ladle: 0.8,
+  vihta: 1.25,
+  coffee: 1.8,
+  sip: 0.64,
+  radio: 0.42,
+  hearth: 0.72,
+  kiuas: 0.72,
+  pit: 0.72,
+}
+export const duration = (a: Intent) => (a.variant === 'ignite' ? 1.7 : durations[a.id])
+export const contact = (a: Intent) => (a.variant === 'ignite' ? 1.2 : (contacts[a.id] ?? 0))
+export type Gesture = Intent & { progress: number; committed?: boolean }
 export const smooth = (start: number, end: number, t: number) => {
   const x = clamp((t - start) / (end - start), 0, 1)
   return x * x * (3 - 2 * x)

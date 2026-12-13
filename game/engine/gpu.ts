@@ -13,18 +13,11 @@ export class Program {
   id: WebGLProgram
   bindings = new Map<string, Binding>()
   pass = -1
-  constructor(gl: GL, vertex: string, fragment: string) {
+  constructor(gl: GL, vertex: WebGLShader, fragment: WebGLShader) {
     this.gl = gl
     const program = (this.id = gl.createProgram())
-    const compile = (type: number, source: string) => {
-      const shader = gl.createShader(type)!
-      gl.shaderSource(shader, source)
-      gl.compileShader(shader)
-      gl.attachShader(program, shader)
-      gl.deleteShader(shader)
-    }
-    compile(gl.VERTEX_SHADER, vertex)
-    compile(gl.FRAGMENT_SHADER, fragment)
+    gl.attachShader(program, vertex)
+    gl.attachShader(program, fragment)
     gl.linkProgram(program)
   }
   finish() {
@@ -59,6 +52,8 @@ export class Device {
   private buffers = new WeakMap<BufferAttribute, Stream>()
   private layouts = new WeakMap<object, Geometry>()
   private programs = new Map<string, Program>()
+  private vertices = new Map<string, WebGLShader>()
+  private fragments = new Map<string, WebGLShader>()
   private active?: Program
   memory = { geometries: 0, textures: 0 }
   constructor(gl: GL) {
@@ -67,11 +62,26 @@ export class Device {
     this.anisotropy = gl.getExtension('EXT_texture_filter_anisotropic')
     this.maxAnisotropy = this.anisotropy ? gl.getParameter(this.anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 1
   }
+  private compile(type: number, source: string) {
+    const gl = this.gl
+    const stages = type === gl.VERTEX_SHADER ? this.vertices : this.fragments
+    const cached = stages.get(source)
+    if (cached) return cached
+    const stage = gl.createShader(type)!
+    gl.shaderSource(stage, source)
+    gl.compileShader(stage)
+    stages.set(source, stage)
+    return stage
+  }
   program(vs: string, fs: string) {
     const key = vs + '\n' + fs
     let p = this.programs.get(key)
     if (!p) {
-      p = new Program(this.gl, vs, fs)
+      p = new Program(
+        this.gl,
+        this.compile(this.gl.VERTEX_SHADER, vs),
+        this.compile(this.gl.FRAGMENT_SHADER, fs),
+      )
       this.programs.set(key, p)
     }
     return p

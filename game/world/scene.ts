@@ -7,10 +7,10 @@ import {
   Renderer,
   Scene,
 } from '../engine/index.ts'
-import { targets, clamp, Grounds, inHome, start, floor, eye, type Point } from '../grounds.ts'
+import { clamp, Grounds, inHome, start, floor, eye, type Point } from '../grounds.ts'
 import type { Evening, Held, Mode } from '../evening.ts'
 import type { Weather } from '../weather.ts'
-import { lightRooms } from './lighting.ts'
+import { lightRooms, roomShader } from './lighting.ts'
 import { breath } from './breath.ts'
 import { rituals } from './rituals.ts'
 import { carryHands } from './carry.ts'
@@ -47,7 +47,13 @@ export type View = {
   turnRate?: number
   fade?: number
 }
-export async function landscape(canvas: HTMLCanvasElement) {
+export async function landscape(canvas: HTMLCanvasElement, phase?: (message: string) => void) {
+  const stage = async (message: string) => {
+    phase?.(message)
+    // Paint progress between expensive synchronous construction batches.
+    await new Promise<void>((resolve) => setTimeout(resolve, 12))
+  }
+  phase?.('Texturen werden geladen')
   const renderer = new Renderer({
     canvas,
     antialias: true,
@@ -55,11 +61,14 @@ export async function landscape(canvas: HTMLCanvasElement) {
     alpha: false,
   })
   renderer.toneMappingExposure = 0.93
+  const loading = textures()
   renderer.shadowMap.needsUpdate = true
   const scene = new Scene()
+  Object.assign(scene.lighting, roomShader)
   scene.fog = new FogExp2(0x365575, 0.018)
   const camera = new PerspectiveCamera(60, 1, 0.035, 420)
   const screen = film(renderer, camera)
+  screen.queue()
   const optics = { ...factoryOptics }
   const shoulder = shoulderCamera()
   const lens = {
@@ -83,17 +92,24 @@ export async function landscape(canvas: HTMLCanvasElement) {
   const night = new Color(0x365575),
     whiteout = new Color(0x6685a4)
   scene.add(ambient, moon)
-  const maps = await textures()
+  const maps = await loading
+  await stage('Wald entsteht')
   const materials = palette(maps)
   const grounds = new Grounds()
   camera.layers.enable(1)
   const sky = heavens(scene, maps.sky)
   const tracks = grove(scene, grounds, maps, materials)
+  renderer.queue(scene, !lens.hdr)
+  await stage('Tiere kommen ans Ufer')
   const grass = understory(scene, materials)
   const animals = wildlife(scene, tracks.animal, tracks.bunny)
+  renderer.queue(scene, !lens.hdr)
+  await stage('Hütten werden eingerichtet')
   const house = lodge(scene, materials, 'cabin')
   const steamHouse = lodge(scene, materials, 'sauna')
   const yard = shoreLife(scene, materials, grounds)
+  renderer.queue(scene, !lens.hdr)
+  await stage('Licht wird berechnet')
   const lamp = light(scene, 0, 0, 0, 0, 5.8)
   lamp.radius = 0.48
   const carry = carryHands(camera, materials)
@@ -104,19 +120,21 @@ export async function landscape(canvas: HTMLCanvasElement) {
   const herd = reindeer(scene, materials, grounds)
   const angling = fishingGear(scene, camera, materials)
   scene.add(camera)
+  renderer.queue(scene, !lens.hdr)
+  await stage('Schatten werden vorbereitet')
   const bounce = lightRooms(scene, house, steamHouse, yard.structures)
   let oldDoors = '',
     fine = true,
     shadowsAt = 0,
     adaptation = 0
-  function resize(high = fine) {
+  function resize(high = fine, pixels = high ? 3350000 : 980000) {
     fine = high
     renderer.shadowMap.animate = high
     const w = innerWidth,
       h = innerHeight
     camera.aspect = w / h
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(devicePixelRatio, Math.sqrt((fine ? 3350000 : 980000) / (w * h))))
+    renderer.setPixelRatio(Math.min(devicePixelRatio, Math.sqrt(pixels / (w * h))))
     renderer.setSize(w, h)
     sky.quality(fine)
     screen.resize(fine)
@@ -154,9 +172,9 @@ export async function landscape(canvas: HTMLCanvasElement) {
         id === 'ladle'
           ? [-3.162, 1.836, -7.05]
           : id === 'water'
-            ? [-9.37, 0.598, -10.48]
+            ? [-9.5, 0.42, -10.85]
             : id === 'chop'
-              ? targets.chop
+              ? [0.47, 1.36, 5.25]
               : undefined
       if (target) {
         const dx = pos.x - target[0],
@@ -218,7 +236,7 @@ export async function landscape(canvas: HTMLCanvasElement) {
       scene.fog.color.lerpColors(night, whiteout, veil)
     }
     house(s, t, dt, weather.wind, action)
-    steamHouse(s, t, dt, weather.wind)
+    steamHouse(s, t, dt, weather.wind, action)
     yard.update(s, t, weather.wind, action)
     yard.boat(...(view?.boat ?? ([-10.25, -12.74, 0] as Point)), t, view?.mode === 'float' ? view.speed : 0)
     sky.disturbances.update(
@@ -264,7 +282,10 @@ export async function landscape(canvas: HTMLCanvasElement) {
     resize,
     lens,
     materials,
-    prepare: () => screen.prepare(scene),
+    prepare: async () => {
+      await screen.prepare(scene)
+      await stage('Erstes Bild entsteht')
+    },
     render,
     ...tracks,
     grounds,

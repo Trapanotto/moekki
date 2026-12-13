@@ -14,6 +14,7 @@ import {
 } from '../engine/index.ts'
 import { half, painted, sequence, tau, type Palette } from './kit.ts'
 import type { Point } from '../grounds.ts'
+import { elbowJoint } from './grasp.ts'
 
 // The cuff, pattern and plain stocking stitch share one continuous knit.
 // Rows run around the arm. Both sides of each loop pick up light from above.
@@ -446,7 +447,9 @@ export function hands(parent: Group, p: Palette) {
     shell.receiveShadow = fingers.receiveShadow = sleeve.receiveShadow = true
     palm.add(shell, fingers)
     palm.scale.x = sign
-    parent.add(palm, sleeve)
+    const armature = new Group()
+    armature.add(palm, sleeve)
+    parent.add(armature)
     const up = new Vector3(0, 1, 0)
     const wrist = new Vector3(),
       arm = new Vector3(),
@@ -460,10 +463,20 @@ export function hands(parent: Group, p: Palette) {
       hide() {
         sleeve.visible = palm.visible = false
       },
-      hold(point: Point, rotation: Point = [0, 0, 0], open = 0, relax = 0, trail = 0) {
+      hold(
+        point: Point,
+        rotation: Point | Quaternion = [0, 0, 0],
+        open = 0,
+        relax = 0,
+        trail = 0,
+        depth = 1,
+      ) {
         sleeve.visible = palm.visible = true
+        armature.scale.setScalar(depth)
         palm.position.set(...point)
-        palm.rotation.set(...rotation, 'YXZ')
+        if (rotation instanceof Quaternion)
+          palm.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w)
+        else palm.rotation.set(...rotation, 'YXZ')
         // The outer fingers rest closer to the palm and follow the index
         // with a slight delay. All five close together around a handle.
         const f = Math.abs(open)
@@ -481,9 +494,7 @@ export function hands(parent: Group, p: Palette) {
           .add(palm.position)
         // Keep the elbow below the hand during a lift. Sliding the elbow
         // above the wrist made reaching arms enter from the top corners.
-        const lift = smoothstep(wrist.y, -0.36, 0.095)
-        const wide = smoothstep(Math.abs(wrist.x), 0.16, 0.48)
-        elbow.set(sign * (0.342 + 0.129 * wide + 0.045 * lift), -0.5 + 0.152 * lift, 0.046).add(elbowOffset)
+        elbow.copy(elbowJoint(wrist, sign, elbowOffset))
         local.set(-q.x, -q.y, -q.z, q.w)
         arm.copy(elbow).sub(wrist).normalize().applyQuaternion(local)
         arm.x *= sign

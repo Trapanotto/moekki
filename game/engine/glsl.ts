@@ -179,32 +179,22 @@ vec3 raisedNormal(vec3 n,vec2 slope,float cap){
  return normalize(n-tilt*inversesqrt(1.+dot(tilt,tilt)/(cap*cap)));
 }
 vec3 detailedNormal(vec3 n){
- #ifdef BUMP
+ if(bumpScale==0.)return n;
  vec2 dx=dFdx(st),dy=dFdy(st);
  float b=texture(relief,st).r;
  vec2 slope=vec2(texture(relief,st+dx).r-b,texture(relief,st+dy).r-b);
  float cap=mix(.32,.048,smoothstep(.0,.53,metalness));
  n=raisedNormal(n,slope*bumpScale,cap);
- #endif
  return n;
 }
 `
-const fragment = `
-in vec3 worldSurface,worldNormal,vColor;
-in vec2 st;
-uniform sampler2D map,emberMap;
-uniform vec4 tint,haze;
-uniform vec3 glow;
-uniform float cut;
-uniform bool mirrored;
-#ifdef LIT
-/*lighting*/
-#endif
-void main(){
- if(mirrored&&worldSurface.y<-.017)discard;
- vec3 vViewPosition=cameraPosition-worldSurface;
- vec4 diffuseColor=tint*vec4(vColor,1.);
- vec3 totalEmissiveRadiance=glow;
+// A surface can change maps without relinking the room lighting. Unlit
+// materials keep their smaller, specialized particle and sprite paths.
+const surfaceColor = `
+ if(hasEmit)totalEmissiveRadiance*=texture(emberMap,st).rgb;
+ vec4 texel=hasMap?texture(map,st):vec4(1.);
+ diffuseColor*=texel;`
+const unlitColor = `
  #ifdef FIRE_MAP
  totalEmissiveRadiance*=texture(emberMap,st).rgb;
  #endif
@@ -215,7 +205,25 @@ void main(){
  vec4 texel=texture(map,st);
  #endif
  diffuseColor*=texel;
- #endif
+ #endif`
+const fragment = `
+in vec3 worldSurface,worldNormal,vColor;
+in vec2 st;
+uniform sampler2D map,emberMap;
+uniform vec4 tint,haze;
+uniform vec3 glow;
+uniform bool hasMap,hasGrain,hasEmit;
+uniform float cut;
+uniform bool mirrored;
+#ifdef LIT
+/*lighting*/
+#endif
+void main(){
+ if(mirrored&&worldSurface.y<-.017)discard;
+ vec3 vViewPosition=cameraPosition-worldSurface;
+ vec4 diffuseColor=tint*vec4(vColor,1.);
+ vec3 totalEmissiveRadiance=glow;
+ /*baseColor*/
  /*pigment*/
  if(cut>0.){
   float w=max(.001,fwidth(diffuseColor.a));
@@ -227,9 +235,7 @@ void main(){
  vec3 eye=normalize(vViewPosition);
  vec3 surfaceNormal=detailedNormal(normalize(worldNormal)*(gl_FrontFacing?1.:-1.));
  float grain=roughness;
- #ifdef GRAIN
- grain*=mix(1.13,.74,texel.g);
- #endif
+ if(hasGrain)grain*=mix(1.13,.74,texel.g);
  /*finish*/
  // Approximate filtering of the microfacet distribution across a pixel.
  vec3 gx=dFdx(surfaceNormal),gy=dFdy(surfaceNormal);
@@ -261,23 +267,24 @@ void main(){
 }
 `
 export function source(o: Mesh, m: Material, scene: Scene, shadow = false, screen = false): Shader {
+  const custom = m instanceof ShaderMaterial
   const features: string[] = []
   if (o instanceof InstancedMesh) {
     features.push('INSTANCED')
-    if (o.instanceColor) features.push('COLORED_INSTANCES')
+    if (o.instanceColor && !shadow) features.push('COLORED_INSTANCES')
   }
   if (o instanceof Points) features.push('POINTS')
   if (o instanceof Sprite) features.push('BILLBOARD')
-  if (m.vertexColors) features.push('TINT')
-  if (m.map) features.push('ALBEDO')
-  if (m.bumpMap) features.push('BUMP')
-  if (m.roughnessMap) features.push('GRAIN')
-  if (m.emissiveMap) features.push('FIRE_MAP')
+  if (m.vertexColors && !shadow) features.push('TINT')
+  if (m.map && (!shadow || m.alphaTest > 0)) features.push('ALBEDO')
+  if (m.bumpMap && !shadow) features.push('BUMP')
+  if (m.roughnessMap && !shadow) features.push('GRAIN')
+  if (m.emissiveMap && !shadow) features.push('FIRE_MAP')
   if (m instanceof SurfaceMaterial && !shadow) features.push('LIT')
-  const header =
-    '#version 300 es\nprecision highp float;\nprecision highp int;\n' +
-    features.map((k) => '#define ' + k + '\n').join('')
-  const custom = m instanceof ShaderMaterial
+  const lit = features.includes('LIT')
+  // All standard surfaces use the same uniform-driven texture code.
+  // Deforming and custom shaders keep their authored feature flags.
+  const header = '#version 300 es\nprecision highp float;\nprecision highp int;\n'
   const shader: Shader = custom
     ? { vertexShader: m.vertexShader, fragmentShader: m.fragmentShader, uniforms: m.uniforms }
     : {
@@ -285,14 +292,27 @@ export function source(o: Mesh, m: Material, scene: Scene, shadow = false, scree
         fragmentShader: shadow
           ? depth
           : fragment
-              .replace('/*lighting*/', brdf + scene.lighting.functions)
-              .replace('/*room*/', scene.lighting.shade),
+              .replace('/*baseColor*/', lit ? surfaceColor : unlitColor)
+              .replace('/*lighting*/', lit ? brdf + scene.lighting.functions : '')
+              .replace('/*room*/', lit ? scene.lighting.shade : ''),
         uniforms: {},
       }
   m.customize(shader)
+  // Surface-only pigment hooks may prepend samplers to the depth pass.
+  // Keep the matching vertex deformation, but share the small cutout shader.
+  if (shadow && !custom) shader.fragmentShader = depth
   if (!shadow && m instanceof SurfaceMaterial && m.map) finishes.get(m.map)?.(shader)
   const convert = screen ? 'pixel.rgb=displayColor(pixel.rgb);' : ''
-  shader.vertexShader = header + attributes + shader.vertexShader
-  shader.fragmentShader = header + output + shader.fragmentShader.replace('/*display*/', convert)
+  // Exclude stage-irrelevant flags from the source cache key. An instanced
+  // plank and a regular plank must share the same expensive fragment stage.
+  const defines = (stage: string) =>
+    header +
+    features
+      .filter((f) => custom || stage.includes(f))
+      .map((k) => '#define ' + k + '\n')
+      .join('')
+  shader.vertexShader = defines(shader.vertexShader) + attributes + shader.vertexShader
+  shader.fragmentShader =
+    defines(shader.fragmentShader) + output + shader.fragmentShader.replace('/*display*/', convert)
   return shader
 }

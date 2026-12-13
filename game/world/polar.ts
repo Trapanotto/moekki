@@ -38,10 +38,12 @@ export function heavens(scene: Scene, sky: Texture) {
   const clock = { value: 0 },
     activity = { value: 1 },
     cover = { value: 0 }
+  const daylight = { value: new Vector4(0, 0, 0, 0) }
+  const lakeWind = { value: 0 }
   const dome = new Mesh(
     new SphereGeometry(285, 64, 32),
     new ShaderMaterial({
-      uniforms: { sky: { value: sky }, time: clock, activity, cover },
+      uniforms: { sky: { value: sky }, time: clock, activity, cover, daylight },
       side: BackSide,
       depthWrite: false,
       vertexShader: `out vec3 dir;
@@ -55,6 +57,7 @@ export function heavens(scene: Scene, sky: Texture) {
         `
       uniform sampler2D sky;
       uniform float time,activity,cover;
+      uniform vec4 daylight;
       in vec3 dir;
       // Angularly stable points. The filter radius tracks a pixel in the current
       // projection, including the lower-resolution view reflected in the lake.
@@ -162,6 +165,7 @@ export function heavens(scene: Scene, sky: Texture) {
         base+=vec3(.148,.054,.019)*exp(-abs(el-.049)*18.)*max(0.,cos(a+.48));
         base+=nightSky(d,el);
         base=lunar(d,base);
+        base*=1.-.54*daylight.z;
         // Wind-sheared high cloud, low on the horizon, picks up the last rose light.
         vec2 wind=d.xz/(.20+max(el,0.));
         float haze=vapour(wind*vec2(2.1,4.7)+vec2(time*.0026,0.));
@@ -200,11 +204,36 @@ export function heavens(scene: Scene, sky: Texture) {
           float veil=.57*opacity*(1.-smoothstep(.9986,.99995,angle)*.72);
           base=mix(base,ice,veil);
         }
+        // At midday in the polar night the sun stays below the southern
+        // horizon. Violet in the north, long bands of peach towards the sun.
+        vec3 south=vec3(-sin(daylight.w),0.,cos(daylight.w));
+        float lit=max(0.,dot(d,south));
+        float dawn=daylight.x,rose=daylight.y;
+        float rays=pow(lit,24.)*exp(-abs(el)*5.);
+        vec3 twilight=mix(vec3(.77,.612,.564),vec3(.108,.285,.582),smoothstep(-.045,.43,el));
+        twilight+=vec3(.302,.161,.078)*lit*exp(-abs(el)*9.);
+        twilight=mix(twilight,vec3(.025,.115,.292),smoothstep(.39,1.45,el));
+        twilight+=vec3(.21,.135,.108)*cloud+vec3(.47,.226,.09)*rays;
+        base=mix(base,twilight,dawn);
+        base+=rose*vec3(.73,.225,.084)*(.32+.68*lit)*exp(-abs(el-.047)*9.)*(.33+.9*haze);
+        // A short meteor train across the northern sky on clear nights.
+        float streak=mod(time+122.,197.);
+        if(streak<1.3&&d.z<0.){
+          vec2 path=vec2(a+.73,el-.64);
+          float along=dot(path,vec2(.8944,-.4472));
+          float side=dot(path,vec2(.4472,.8944));
+          float tail=streak*.52-along;
+          float visibility=smoothstep(0.,.06,along)*(1.-smoothstep(.37,.54,along));
+          float width=max(.00081,fwidth(el)*.57);
+          base+=vec3(1.04,1.46,1.65)*visibility*exp(-abs(side)/width)
+            *exp(-abs(tail)*(tail<0.?400.:14.))*(1.-dawn)*(1.-cover);
+        }
         float solid=smoothstep(.79-cover*.49,1.14-cover*.56,mass+.18*haze);
         float sheet=smoothstep(.13,1.,cover);
         float extinction=sheet*(.21+.71*solid);
         vec3 mist=mix(vec3(.066,.107,.189),vec3(.15,.225,.31),1.-solid);
         mist+=base*.205*(1.-solid)+vec3(.085,.038,.018)*exp(-abs(el)*5.);
+        mist+=dawn*vec3(.25,.27,.286)+rose*.12*vec3(1.,.48,.24);
         base=mix(base,mist,extinction);
         base=mix(base,vec3(.125,.212,.321),sheet*.71*exp(-abs(el)*4.5));
         pixel=vec4(base,1.);
@@ -243,7 +272,7 @@ export function heavens(scene: Scene, sky: Texture) {
         wakeShader +
         `
       uniform bool reflections;
-      uniform sampler2D tDiffuse;uniform vec4 boat;uniform float cover;
+      uniform sampler2D tDiffuse;uniform vec4 boat;uniform float cover,lakeWind; uniform vec4 daylight;
       uniform float time;
       in vec4 proj;in vec3 world;
       void main(){
@@ -268,7 +297,9 @@ export function heavens(scene: Scene, sky: Texture) {
         n+=.077*sin(p.x*5.+p.y*17.+time*2.44+wind*9.3);
         n+=.059*sin(p.y*37.-p.x*8.-time*2.7+wind*11.8)*nearWave;
         n+=.127*(noise(vec2(21.,97.)*p+time*1.37)-.5)*nearWave;
-        n=n*(.712+wind*.49+cover*.5)+ripple;
+        // Two crossing swell trains travel at different phase speeds.
+        float swell=sin(dot(p,vec2(1.1,3.4))+time*2.85)+.47*sin(dot(p,vec2(3.86,-1.2))-time*3.3);
+        n=n*(.685+wind*.47+lakeWind*.19)+swell*.059*lakeWind+ripple;
         float lateral=noise(k*vec2(2.42,1.43)+time*.52)-.5;
         vec3 waves=vec3(0.);
         if(d<12. || length(off)<6.)waves=wavePacket(p,time);
@@ -289,7 +320,7 @@ export function heavens(scene: Scene, sky: Texture) {
         vec3 diff=ray-normalize(moonAxis);
         float glow=exp(-365.*dot(diff,diff));
         float spark=exp(-1750.*dot(diff,diff));
-        c+=vec3(.88,.865,.72)*(.14*glow+.83*spark)*(1.-cover);
+        c+=vec3(.88,.865,.72)*(.14*glow+.83*spark)*(1.-cover)*(1.-daylight.x);
         // Stretched highlights from both lanterns on the dock.
         if(abs(p.x+8.2)<10.&&abs(p.y+14.)<11.){
           c+=lanternTrail(ray,vec3(-7.2,1.136,-14.),world)
@@ -314,7 +345,29 @@ export function heavens(scene: Scene, sky: Texture) {
           float lightIce=smoothstep(.012,.215,edge);
           vec3 ice=mix(vec3(.052,.121,.186),vec3(.304,.421,.587),broken*.58+.42*lightIce);
           ice+=vec3(.137,.195,.214)*exp(-abs(edge)*48.);
+          // Thin dark fissures, an undercut blue edge and floating plates
+          // moving in the lee of the shore. Keep the boat channel clear.
+          float vein=abs(noise(p*4.3+edgeNoise*.254)-.51);
+          float cracks=1.-smoothstep(.002,.012+fwidth(vein),vein);
+          ice*=1.-.36*cracks*smoothstep(.07,.28,edge);
+          ice+=vec3(.14,.127,.112)*daylight.x;
           result=mix(result,ice+result*.21,slush*.85);
+          if(depth>.28&&depth<3.45&&abs(p.x+8.2)>1.62){
+            vec2 pos=(p+vec2(.084*sin(time*.21+p.y),.07*sin(time*.32+p.x)))*1.14;
+            vec2 id=floor(pos);
+            vec2 part=fract(pos)-.5;
+            float seed=hash(id);
+            float bias=seed*5.6+sin(.53*time+seed*102.)*.15;
+            part=mat2(cos(bias),-sin(bias),sin(bias),cos(bias))*part;
+            float bound=max(abs(part.y)*1.36,max(abs(part.x),dot(abs(part),vec2(.87,.71))));
+            float contour=bound-.316*seed+.06*noise(p*12.);
+            float patchiness=smoothstep(.38,.85,seed)*(1.-smoothstep(.88,3.38,depth));
+            float width=max(fwidth(contour),.003);
+            float floe=patchiness*(1.-smoothstep(-width,width,contour));
+            vec3 crust=ice*.68+vec3(.16,.15,.142)*broken+result*.25;
+            result=mix(result,crust,floe);
+            result+=vec3(.124,.164,.185)*patchiness*exp(-abs(contour)*42.);
+          }
         }
         pixel=vec4(result,1.);
         /*display*/
@@ -334,6 +387,8 @@ export function heavens(scene: Scene, sky: Texture) {
   waterMat.uniforms.reflections = water.reflections
   waterMat.uniforms.time = clock
   waterMat.uniforms.cover = cover
+  waterMat.uniforms.lakeWind = lakeWind
+  waterMat.uniforms.daylight = daylight
   waterMat.uniforms.boat = boat
   const snowGeo = new Geometry()
   const flakes = new Float32Array(14200 * 3)
@@ -415,6 +470,9 @@ export function heavens(scene: Scene, sky: Texture) {
     update: (t: number, watch: boolean, weather: Weather, hull?: Point, speed = 0, fire = 1) => {
       wind.value.set(weather.travel, weather.wind)
       cover.value = weather.cover
+      const { blue, peach, midnight, bearing } = weather.light
+      daylight.value.set(blue, peach, midnight, bearing)
+      lakeWind.value = weather.wind
       flame.value = Math.min(1, fire / 15)
       clock.value = t
       boat.value.set(...(hull ?? ([-10.25, -12.74, 0] as Point)), speed)

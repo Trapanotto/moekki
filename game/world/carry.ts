@@ -12,6 +12,7 @@ import {
   SurfaceMaterial,
   TorusGeometry,
   TubeGeometry,
+  Quaternion,
   Vector2,
   Vector3,
   type PerspectiveCamera,
@@ -156,7 +157,16 @@ export function coffee(parent: Group, p: Palette) {
     ripple.value = t
     swirl(t, amount)
   }
-  return { cup, surface, steam }
+  // Bind the palm and thumb to the enamel loop in cup coordinates.
+  const knuckles = new Vector3()
+  const curl = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -0.27)
+  const pose = new Quaternion()
+  function hold(hand: ReturnType<typeof hands>['right']) {
+    knuckles.set(0.108, 0.002, 0.003).applyQuaternion(cup.quaternion).add(cup.position)
+    pose.product(cup.quaternion, curl)
+    hand.hold(knuckles.toArray(), pose, 0.048, 0.17)
+  }
+  return { cup, surface, steam, hold }
 }
 
 // The origin is on the bottom of the pail. Taper the staves before turning
@@ -620,8 +630,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       surface.rotation.set(-0.053 - 0.024 * bounce, 0, -cup.rotation.z + 0.027 * swing)
       surface.scale.z = 1.013 / Math.cos(surface.rotation.x)
       steam(t, 0.51 * fullness)
-      grip.set(0.112, 0.003, 0.014).applyQuaternion(cup.quaternion).add(cup.position)
-      right.hold(grip.toArray(), [cup.rotation.x - 0.08, -0.4, -0.133])
+      mug.hold(right)
     } else rest(1)
   }
 }

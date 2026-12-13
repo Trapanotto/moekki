@@ -14,7 +14,19 @@ import {
   Vector3,
   Vector4,
 } from '../engine/index.ts'
-import { clamp, dockX, inHome, onPier, pitX, pitZ, shore, snow, type Grounds } from '../grounds.ts'
+import {
+  clamp,
+  deckHeight,
+  dockX,
+  inHome,
+  onPier,
+  pitX,
+  pitZ,
+  shore,
+  snow,
+  type Grounds,
+} from '../grounds.ts'
+import { SnowMarks, visibleFraction, type SnowPrint } from './snowprint.ts'
 import { boughs, clearance } from './branches.ts'
 import { berryBeds, willows } from './understory.ts'
 import { mineral } from './mineral.ts'
@@ -449,42 +461,46 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
   // Each step updates a 14×14 patch instead of uploading the entire surface.
   const size = 4096,
     span = 2 * (radius + 2),
-    patch = 14
+    density = size / span
   const pixels = new Uint8Array(size * size * 4)
   const prints = new DataTexture(pixels, size, size)
   prints.minFilter = prints.magFilter = LinearFilter
   prints.colorSpace = SRGBColorSpace
   const brushCanvas = document.createElement('canvas')
-  brushCanvas.width = brushCanvas.height = patch
+  brushCanvas.width = brushCanvas.height = 72
   const ctx = brushCanvas.getContext('2d', { willReadFrequently: true })!
-  type Print = { x: number; z: number; yaw: number; depth: number }
   const powder = spindrift(scene)
   const accumulation = { value: 0 }
-  let depth = 0,
-    cursor = 0
-  const history: Print[] = []
+  const marks = new SnowMarks(refresh)
   mat.customize = (s) => {
     s.uniforms.bunny = bunny
     s.uniforms.animal = animal
     s.uniforms.accumulation = accumulation
     s.uniforms.tracks = { value: prints }
     s.vertexShader =
-      'out vec2 trackUV; uniform float accumulation;\n' +
+      'out vec2 trackUV; uniform float accumulation; uniform highp sampler2D tracks;\n' +
       s.vertexShader.replace(
         '/*deform*/',
         `/*deform*/
         trackUV=vec2(position.x,position.z)/${span.toFixed(1)}+.5;
         float strip=sin(position.x*1.64+sin(position.z*3.81)+position.z*4.2);
         float ripples=.7*strip+.3*cos(position.z*8.71+position.x*2.81);
-        transformed.y+=accumulation*(.012+.037*max(ripples,0.))*smoothstep(.02,.295,position.y)*color.r;`,
+        vec4 imprint=textureLod(tracks,trackUV,0.);
+        float shovel=smoothstep(.19,.71,imprint.g-imprint.b);
+        float bank=smoothstep(.19,.71,imprint.r-imprint.b);
+        float snowDepth=accumulation*(.012+.037*max(ripples,0.))*smoothstep(.02,.295,position.y)*color.r;
+        transformed.y+=snowDepth*(1.-shovel*imprint.a);
+        transformed.y+=imprint.a*mix(mix(-.027,-.066,shovel),.069,bank);`,
       )
     s.fragmentShader =
-      'in vec2 trackUV; uniform sampler2D tracks;uniform vec4 animal;uniform vec3 bunny;\n' +
+      'in vec2 trackUV; uniform highp sampler2D tracks;uniform vec4 animal;uniform vec3 bunny;\n' +
       s.fragmentShader
         .replace(
           '/*pigment*/',
           `/*pigment*/
       vec4 foot=texture(tracks,trackUV);
+      float lane=smoothstep(.19,.71,foot.g-foot.b);
+      float lip=smoothstep(.19,.71,foot.r-foot.b);
       vec2 soil=(trackUV-.5)*${span.toFixed(1)};
       float nearSnow=1.-smoothstep(5.,18.,length(vViewPosition));
       vec2 offset=soil-animal.xy;
@@ -503,11 +519,17 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
       vec3 dust=texture(map,ridge*4.1).rgb;
       float crust=.62*fineSnow.r+.38*dust.g;
       float crustIce=smoothstep(.555,.736,.52*crust+.48*texel.r);
-      float compacted=clamp(foot.a*.93+packedTrail*(.35+.44*crustIce),0.,1.);
+      float compacted=clamp(foot.a*.93*(1.-lip)+packedTrail*(.35+.44*crustIce),0.,1.);
       // Snow compressed by boots darkens between the broken, upturned
       // edges of the tread. A centimetre of relief is enough at this scale.
-      float edge=foot.a*(foot.r-.35);
-      diffuseColor.rgb*=mix(vec3(1.),vec3(.259,.353,.5)+foot.r*1.215,foot.a);
+      float edge=foot.a*(foot.r-.35-.49*lane+.19*lip);
+      vec3 stampColor=vec3(.259,.353,.5)+foot.r*1.215;
+      // Dark flecks in compressed ice and the loose powder deposited
+      // alongside the blade occupy separate mask channels.
+      vec3 iceTint=mix(vec3(.46,.56,.67),vec3(.233,.207,.19),1.-smoothstep(.42,.637,crust));
+      stampColor=mix(stampColor,iceTint,lane);
+      stampColor=mix(stampColor,vec3(1.21,1.27,1.34),lip);
+      diffuseColor.rgb*=mix(vec3(1.),stampColor,foot.a);
       diffuseColor.rgb*=1.+nearSnow*(crust-.66)*.78;
       diffuseColor.rgb*=mix(vec3(1.),vec3(.899,.93,.969),compacted);
       float reliefHeight=nearSnow*(edge*.028+(.008*crust+.0012*dust.r)*(1.-.68*compacted));
@@ -545,20 +567,57 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
         lightSum.directDiffuse+=incident*vec3(.083,.155,.227)*forward*(1.-compacted);`,
         )
   }
-  let index = 0
-  function refresh(mark: Print) {
-    const x0 = Math.floor(mark.x) - patch / 2,
-      z0 = Math.floor(mark.z) - patch / 2
+  const extent = (point: SnowPrint) => (point.radius ? Math.ceil((point.radius + 0.55) * density) + 2 : 7)
+  function refresh(mark: SnowPrint) {
+    const half = extent(mark)
+    const patch = 2 * half
+    const x0 = Math.floor(size / 2 + mark.x * density) - half,
+      z0 = Math.floor(size / 2 + mark.z * density) - half
     ctx.clearRect(0, 0, patch, patch)
-    for (const pt of history) {
+    for (const pt of marks.strokes) {
       // Redraw nearby prints when an old print in a crossed trail expires.
-      if (Math.abs(pt.x - mark.x) > patch || Math.abs(pt.z - mark.z) > patch) continue
-      const age = depth - pt.depth
-      if (age >= 1) continue
+      const margin = (half + extent(pt) + 1) / density
+      if (Math.abs(pt.x - mark.x) > margin || Math.abs(pt.z - mark.z) > margin) continue
+      const opacity = visibleFraction(pt, marks.depth)
+      if (!opacity) continue
       ctx.save()
-      ctx.globalAlpha = Math.max(0, 1 - age)
-      ctx.translate(pt.x - x0, pt.z - z0)
+      ctx.globalAlpha = opacity
+      ctx.translate(size / 2 + pt.x * density - x0, size / 2 + pt.z * density - z0)
       ctx.rotate(-pt.yaw)
+      if (pt.radius) {
+        const width = pt.radius * density
+        const start = -0.57 * density
+        const finish = 0.56 * density
+        ctx.fillStyle = '#20ff1c'
+        ctx.beginPath()
+        ctx.roundRect(-width, start, 2 * width, finish - start, 2.3)
+        ctx.fill()
+        // The lip holds most at the far edge. Deterministic clumps never
+        // dance when an overlapping footprint is updated or a save reopens.
+        ctx.fillStyle = '#ff351ad9'
+        for (let i = 0; i <= 16; i++) {
+          const f = i / 16
+          const k = Math.sin(74 * f + pt.x * 3 + pt.z * 6)
+          for (const side of [-1, 1]) {
+            ctx.beginPath()
+            ctx.ellipse(
+              side * (width + 0.61 + k * 0.46),
+              start + (finish - start) * f,
+              1.29 + 0.67 * k,
+              2.4,
+              0,
+              0,
+              2 * Math.PI,
+            )
+            ctx.fill()
+          }
+          ctx.beginPath()
+          ctx.ellipse(width * (f * 2 - 1), start - 0.7 + k * 0.54, 2.54, 1.73 + 0.86 * k, 0, 0, 2 * Math.PI)
+          ctx.fill()
+        }
+        ctx.restore()
+        continue
+      }
       const scale = (size * 42) / (span * 2048)
       ctx.scale(scale, scale)
       const grad = ctx.createLinearGradient(-4, 0, 4, 0)
@@ -592,26 +651,29 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
       pixels.set(data.subarray(row * patch * 4, (row + 1) * patch * 4), offset)
       prints.addUpdateRange(offset, patch * 4)
     }
+    prints.needsUpdate = true
   }
   function stamp(x: number, z: number, yaw: number, left: boolean) {
     const side = left ? -0.107 : 0.107
-    const point = {
-      x: size / 2 + ((x + Math.cos(yaw) * side) * size) / span,
-      z: size / 2 + ((z - Math.sin(yaw) * side) * size) / span,
-      yaw: yaw + (left ? 0.088 : -0.088),
-      depth,
-    }
-    if (Math.min(point.x, point.z, size - point.x, size - point.z) < patch) return
-    const expired = history[index]
-    history[index] = point
-    index = (index + 1) % 160
-    if (expired) refresh(expired)
-    refresh(point)
-    prints.needsUpdate = true
+    marks.add(x + Math.cos(yaw) * side, z - Math.sin(yaw) * side, yaw + (left ? 0.088 : -0.088))
   }
-  function resetTracks() {
-    index = 0
-    history.length = 0
+  function drawClear(x: number, z: number, yaw: number, radius = 0.5) {
+    if (deckHeight(x, z) !== undefined || snow(x, z) < 0.05) return false
+    return marks.add(x, z, yaw, radius)
+  }
+  function restoreTracks(data: unknown, depth = 0) {
+    if (!marks.restore(data, depth)) return false
+    last = depth
+    pixels.fill(0)
+    for (const mark of marks.strokes) refresh(mark)
+    prints.clearUpdateRanges()
+    prints.needsUpdate = true
+    return true
+  }
+  let last = 0
+  function resetTracks(depth = 0) {
+    last = depth
+    marks.clear(depth)
     pixels.fill(0)
     for (let j = 0; j < 12; j++) stamp(3.5 - 0.677 * j, 4.4 + 0.754 * j, -0.72, j % 2 === 0)
     for (let j = 0; j < 19; j++) {
@@ -625,25 +687,28 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
     prints.needsUpdate = true
   }
   resetTracks()
-  let last = 0
   function animate(t: number, weather: Weather, x: number, z: number) {
     forest(x, z, t, weather.wind)
     wind.value = weather.wind
     clock.value = t
     branches.animate(t, weather.wind)
     powder(weather)
-    depth = weather.depth
+    const depth = weather.depth
     accumulation.value = Math.min(1, depth * 1.96)
     // Amortize fading tracks. Changing weather never forces a full texture upload.
-    if (depth - last > 0.00017 && history.length) {
+    if (depth - last > 0.00017 && marks.strokes.length) {
       last = depth
-      cursor = (cursor + 1) % history.length
-      const mark = history[cursor]
-      if (depth - mark.depth < 1.31) {
-        refresh(mark)
-        prints.needsUpdate = true
-      }
+      marks.advance(depth)
     }
   }
-  return { stamp, resetTracks, animate, animal: animal.value, bunny: bunny.value }
+  return {
+    stamp,
+    resetTracks,
+    exportTracks: () => marks.export(),
+    restoreTracks,
+    drawClear,
+    animate,
+    animal: animal.value,
+    bunny: bunny.value,
+  }
 }

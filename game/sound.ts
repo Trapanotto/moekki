@@ -1,6 +1,6 @@
 import { Radio } from './radio.ts'
 import { inHome, shore, targets, clamp, type Point } from './grounds.ts'
-import type { Evening, Target, Door, Held } from './evening.ts'
+import type { Evening, Target, Door, Held, Variant } from './evening.ts'
 import type { View } from './world/scene.ts'
 import { gust } from './weather.ts'
 import { recordings } from './recordings.ts'
@@ -46,7 +46,10 @@ export class Soundscape {
   ctx = new AudioContext({ latencyHint: 'interactive' })
   main = this.ctx.createGain()
   private bus = this.ctx.createGain()
-  private radio = new Radio(this.ctx, this.bus)
+  private effects=this.ctx.createGain()
+  private surroundings=this.ctx.createGain()
+  private music=this.ctx.createGain()
+  private radio = new Radio(this.ctx, this.music)
   private rooms = {
     cabin: room(this.ctx, 0.66, [0.013, 0.024, 0.031, 0.052]),
     sauna: room(this.ctx, 0.42, [0.006, 0.009, 0.018, 0.023]),
@@ -71,6 +74,7 @@ export class Soundscape {
     limiter.ratio.value = 6
     limiter.attack.value = 0.004
     limiter.release.value = 0.18
+    for(const channel of [this.effects,this.surroundings,this.music])channel.connect(this.bus)
     this.bus.connect(limiter).connect(this.main)
     for (const { send, reverb } of Object.values(this.rooms)) {
       this.bus.connect(send)
@@ -98,9 +102,15 @@ export class Soundscape {
     source.loopStart = start
     source.loopEnd = start + duration
     source.playbackRate.value = rate
-    source.connect(eq).connect(level).connect(pan).connect(this.bus)
+    source.connect(eq).connect(level).connect(pan).connect(this.surroundings)
     source.start(0, start + Math.random() * duration)
     return { level, eq, pan }
+  }
+  mix(nature:number,effects:number,music:number){
+    const t=this.ctx.currentTime
+    adjust(this.surroundings.gain,nature,t,.027)
+    adjust(this.effects.gain,effects,t,.027)
+    adjust(this.music.gain,music,t,.027)
   }
   volume(gain: number) {
     adjust(this.main.gain, gain, this.ctx.currentTime, 0.031)
@@ -130,7 +140,7 @@ export class Soundscape {
     env.gain.linearRampToValueAtTime(gain, when + 0.003)
     env.gain.setValueAtTime(gain, end - Math.min(0.08, (end - when) * 0.24))
     env.gain.linearRampToValueAtTime(0, end)
-    source.connect(eq).connect(env).connect(pan).connect(this.bus)
+    source.connect(eq).connect(env).connect(pan).connect(this.effects)
     this.pending.add(source)
     source.onended = () => {
       this.pending.delete(source)
@@ -205,21 +215,29 @@ export class Soundscape {
     }
   }
 
-  effect(key: Target, s: Evening, v: View) {
+  effect(key: Target, s: Evening, v: View, variant?: Variant) {
+    const playing = new Set(this.pending)
     const pan = targets[key] ? side(v, targets[key]!) * 0.72 : 0
     const play = (cue: Cue, gain: number, delay = 0, rate = 1, cutoff = 15000, part = 1) =>
       this.play(cue, gain, rate * variation(), delay, pan, cutoff, part)
     switch (key) {
       case 'chop':
-        play('chop', 0.645, 0.435)
-        play('split', 0.52, 0.489, 0.92)
+        play('chop', 0.645, 0.478)
+        play('split', 0.52, 0.515, 0.92)
         play('logs', 0.3, 0.748, 0.95)
         break
       case 'ladle':
         play('wet', 0.26)
         play('pour', 0.47, 0.41, 1.22)
-        this.play('hiss', 0.354, 0.84, 0.69, side(v, targets.kiuas!) * 0.75, 13800)
+        this.play('hiss', 0.354, 0.84, 0.8, side(v, targets.kiuas!) * 0.75, 13800)
         play('hiss', 0.13, 0.82, 0.67, 4500)
+        break
+      case 'vihta':
+        play('creak', 0.07, 0.24, 1.19, 5100, 0.52)
+        for (const delay of [1.09, 1.52, 1.95]) {
+          play('puff', 0.166, delay, 1.39, 13600, 0.81)
+          play('snow2', 0.073, delay + 0.096, 1.64, 12400, 0.59)
+        }
         break
       case 'cabin':
       case 'sauna': {
@@ -250,6 +268,22 @@ export class Soundscape {
         play('puff', 0.06, 0.83, 0.76, 3400)
         break
       case 'coffee':
+        if (variant === 'boil') {
+          play('clink', 0.204, 0.325)
+          play('water', 0.56, 0.665, 0.91)
+          play('swirl', 0.164, 0.95, 1.15, 4500, 0.52)
+          break
+        }
+        if (variant === 'grind') {
+          for (let i = 0; i < 5; i++) {
+            const offset = 0.314 + i * 0.224
+            play('snow1', 0.15, offset, 1.82, 9400, 0.49)
+            play('creak', 0.058, offset + 0.067, 1.71, 4800, 0.38)
+          }
+          play('clink', 0.19, 1.56, 0.9)
+          play('snow2', 0.14, 1.68, 1.56, 11600, 0.83)
+          break
+        }
         play('clink', 0.21)
         play('pour', 0.64, 0.648, 0.95, 7300)
         play('cup', 0.18, 1.938, 0.88)
@@ -257,9 +291,15 @@ export class Soundscape {
       case 'hearth':
       case 'kiuas':
       case 'pit':
+        if (variant === 'ignite') {
+          play('puff', 0.14, 0.397, 1.83, 14000)
+          play('split', 0.1, 0.417, 2, 9500, 0.22)
+          play('embers', 0.35, 1.18, 1.25, 6800, 0.045)
+          break
+        }
         if (key !== 'pit') play('grate', 0.32)
-        play('logs', 0.63, 0.136, 0.84)
-        play('puff', 0.21, 0.34, 0.69, 4600)
+        play('logs', 0.63, 0.581, 0.84)
+        play('puff', 0.21, 0.73, 0.69, 4600)
         break
       case 'candle':
       case 'lamp':
@@ -268,6 +308,11 @@ export class Soundscape {
         break
       default:
         play('creak', 0.21, 0.02, 0.94)
+    }
+    // Only silence cues owned by this gesture when the player backs away.
+    const cues = [...this.pending].filter(source => !playing.has(source))
+    return () => {
+      for (const source of cues) if (this.pending.has(source)) source.stop()
     }
   }
   update(v: View, s: Evening, time: number, windSpeed = gust(time)) {

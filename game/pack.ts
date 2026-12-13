@@ -17,7 +17,7 @@ const goods = {
   coffee: [
     'Kahvi',
     'Kaffee',
-    'Frisch aus der Kanne am Feuer. Mit F trinkst du einen Schluck, auch auf der Bank am See.',
+    'Am Feuer Wasser erhitzen, Bohnen mahlen und Kaffee aufbrühen. Mit F trinkst du einen Schluck.',
   ],
   lamp: [
     'Myrskylyhty',
@@ -103,8 +103,21 @@ export function pack(materials: Palette, player: () => Player, equip: (item: Slo
     }
     return true
   }
+  let preparing = false
+  async function prepare() {
+    if (failed || model) return
+    preparing = true
+    try {
+      model = inspection(canvas, materials)
+      await model.prepare()
+    } catch {
+      fallback()
+    } finally {
+      preparing = false
+    }
+  }
   function draw(now: number, dt: number) {
-    if (!model) return
+    if (!model || preparing) return
     try {
       model.paint(now, dt, player().s)
     } catch (error) {
@@ -112,7 +125,7 @@ export function pack(materials: Palette, player: () => Player, equip: (item: Slo
       fallback()
     }
   }
-  return { open: () => select(player().equipped ?? 'lamp'), draw, key }
+  return { prepare, open: () => select(player().equipped ?? 'lamp'), draw, key }
 }
 export function slotKey(code: string): Slot | undefined {
   return /^Digit[1-4]$/.test(code) ? slots[Number(code[5]) - 1] : undefined

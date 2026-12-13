@@ -41,7 +41,9 @@
       </defs>
     </svg>
     <canvas id="lake" aria-label="Begehbarer Winterwald in Finnland"></canvas>
+    <img id="arrival" src="./arrival.jpg" alt="" fetchpriority="high" />
     <div id="mist"></div>
+    <div id="stats" hidden></div>
     <div id="lens" role="status" hidden></div>
     <div id="menu">
       <div class="mast">
@@ -60,7 +62,7 @@
         <h1>Mökki</h1>
         <nav>
           <button class="primary" id="start" disabled>
-            <span>See wird geladen</span><svg viewBox="0 0 32 24"><path d="M1 12h28m-8-8 8 8-8 8" /></svg>
+            <span role="status">See wird geladen</span><svg viewBox="0 0 32 24"><path d="M1 12h28m-8-8 8 8-8 8" /></svg>
           </button>
           <button class="option" data-panel="pack" id="openPack" hidden>
             <svg><use href="#packIcon" /></svg>Rucksack
@@ -96,11 +98,13 @@
         </button>
         <section id="guide" hidden>
           <h2>Steuerung</h2>
+          <button id="configureKeys" class="option" data-panel="mapping">Tasten belegen</button>
           <div class="pairs">
             <p>Gehen · schneller gehen <b>W A S D &nbsp; / &nbsp; Umschalt</b></p>
             <p>Umsehen <b>Maus · Pfeiltasten</b></p>
             <p>Benutzen · aufstehen <b>E &nbsp; / &nbsp; Linksklick</b></p>
-            <p>Rucksack öffnen <b>I &nbsp; / &nbsp; Tab</b></p>
+            <p>Handgriff abbrechen <b>Q</b></p>
+            <p>Rucksack öffnen und schließen <b>I &nbsp; / &nbsp; Tab</b></p>
             <p>Ausrüsten · verstauen <b>1 &nbsp; 2 &nbsp; 3 &nbsp; 4</b></p>
             <p>Kaffee trinken <b>F</b></p>
             <p>Am Steg angeln · einholen <b>R</b></p>
@@ -111,6 +115,7 @@
             <p>Fotomodus · Zoom <b>P &nbsp; / &nbsp; Mausrad</b></p>
             <p>Fotoblende · Belichtung <b>B &nbsp; / &nbsp; + und −</b></p>
             <p>Foto als PNG speichern <b>Enter im Fotomodus</b></p>
+            <p>Anzeige ausblenden <b>H</b></p>
             <p>Pause <b>Esc</b></p>
           </div>
           <p class="note">
@@ -118,16 +123,28 @@
             und steuerst mit A und D. Mit E legst du am Inselsteg an oder kehrst zum Hüttensteg zurück.
           </p>
         </section>
+        <section id="mapping" hidden>
+          <h2>Tasten belegen</h2>
+          <p class="note" role="status" id="keyStatus"></p>
+          <div id="keyList"></div>
+          <button class="option" id="resetKeys">Standardbelegung</button>
+        </section>
         <section id="options" hidden>
           <h2>Einstellungen</h2>
           <label
             >Grafik<select id="quality">
+              <option value="adaptive">Automatisch</option>
+              <option value="native">Ultra · bis 4K</option>
               <option value="high">Hoch</option>
+              <option value="medium">Mittel</option>
               <option value="eco">Sparsam</option>
             </select></label
           >
+          <button class="option" id="mix" data-panel="soundMix">Klang und Lautstärke</button>
           <label>Lautstärke<input type="range" id="volume" min="0" max="100" /></label>
           <label>Mausgeschwindigkeit<input type="range" id="sense" min="15" max="200" /></label>
+          <label>Vertikale Mausachse umkehren<input type="checkbox" id="vertical" /></label>
+          <label>Sichtfeld<input type="range" id="angle" min="48" max="86" step="1" /><output for="angle">64°</output></label>
           <label>Gehgeschwindigkeit<input type="range" id="pace" min="65" max="135" step="5" /></label>
           <label
             >Wetter<select id="forecast">
@@ -140,7 +157,14 @@
           <label>Schneefall<input type="range" id="snow" min="0" max="100" /></label>
           <button class="option" id="openCamera" data-panel="camera">Kamera &amp; Licht <kbd>V</kbd></button>
           <label>Hinweise<input type="checkbox" id="hints" /></label>
+          <label>Leistungsanzeige<input type="checkbox" id="diagnostics" /></label>
           <p class="note" id="saveinfo">Dein Abend wird in diesem Browser gespeichert.</p>
+        </section>
+        <section id="soundMix" hidden>
+          <h2>Klang</h2>
+          <label>Wind und Natur<input id="nature" type="range" min="0" max="100" value="100" /></label>
+          <label>Schritte und Handgriffe<input id="effects" type="range" min="0" max="100" value="100" /></label>
+          <label>Musik im Radio<input id="music" type="range" min="0" max="100" value="100" /></label>
         </section>
         <section id="camera" hidden>
           <h2>Kamera &amp; Licht</h2>

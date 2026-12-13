@@ -19,7 +19,7 @@ import {
 } from '../engine/index.ts'
 import { Batch, glow, half, light, painted, random, sequence, tau, type Palette } from './kit.ts'
 import { corners, course, joinery, timber } from './joinery.ts'
-import { envelope, type Gesture } from '../gesture.ts'
+import { durations, envelope, type Gesture } from '../gesture.ts'
 import { homes } from '../grounds.ts'
 import type { Door, Evening } from '../evening.ts'
 import { drift, entry } from './porch.ts'
@@ -391,11 +391,11 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     96,
   )
   let candle: ReturnType<typeof interior> | undefined
+  const vihta = sauna ? saunaFurniture(contents, p) : new Group()
   if (sauna) {
     // The two-column heat shield overlaps the left window reveal. Its
     // mortar bed closes the 3 mm stone joints over that exposed strip.
     b.add(new BoxGeometry(1.38, 2.213, 0.029), p.black, -1.3395, 1.11, -1.691)
-    saunaFurniture(contents, p)
     // A mechanical sauna thermometer. Match the needle sweep to the printed scale.
     const face = painted(384, 384, (ctx) => {
       ctx.fillStyle = '#e4c594'
@@ -477,7 +477,9 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       chimney(t, amount, wind)
       if (sauna) {
         needle.rotation.z = 2.1 - s.heat * 0.042
-        const elapsed = 9 - s.steam
+        // The dip and pour start before the first drop reaches the stones.
+        // On reload only the lingering steam survives, never a phantom pour.
+        const elapsed = action?.id === 'ladle' ? action.progress * durations.ladle : 2
         const arc = envelope(elapsed / 1.49, 0.347, 0.604)
         const tilt = envelope((elapsed - 0.292) / 0.785, 0.32, 0.713)
         ladle.position.set(-0.316 - 0.885 * arc, 1.265 + 0.412 * arc, -1.27 + 0.65 * arc)
@@ -501,9 +503,18 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
           }
           fallingWater.instanceMatrix.needsUpdate = true
         }
-        steam?.(t, elapsed > 0.803 ? Math.min(2, s.steam * 0.48) : 0)
+        steam?.(t, Math.min(2, s.steam * 0.48))
+        const u = action?.id === 'vihta' ? action.progress : 0
+        const lift = envelope(u, 0.29, 0.77)
+        const beat = envelope(u, 0.37, 0.718) * Math.sin((u * durations.vihta - 1.12) * 14.61)
+        vihta.position.set(
+          1.912 - 1.002 * lift - 0.068 * beat,
+          1.749 + 0.107 * Math.sin(Math.PI * lift) - 0.151 * lift + 0.088 * beat,
+          -1.518 + 0.932 * lift + 0.13 * beat,
+        )
+        vihta.rotation.set(-0.63 * lift - 0.51 * beat, 0.46 * lift, -1.023 * lift + 0.48 * beat)
       }
     },
-    { base, hinge, ladle },
+    { base, hinge, ladle, vihta },
   )
 }

@@ -1,3 +1,4 @@
+import { winter } from './almanac.ts'
 // The same gust drives powder, branches, smoke and audio.
 export function gust(t: number) {
   return 0.66 + 0.32 * Math.sin(0.47 * t) + 0.17 * Math.sin(1.13 * t) + 0.12 * Math.sin(0.204 * t)
@@ -18,13 +19,15 @@ export function cloudCover(t: number, sky: Sky) {
 // Advection is integrated, never recomputed from time times the current
 // wind. A mode change cannot jump flakes across the landscape.
 export class Weather {
+  light = winter(0)
   cover = 0
   wind = 0
   travel = 0
   density = 0
   depth = 0
   private first = true
-  advance(t: number, dt: number, sky: Sky, snow: number) {
+  advance(t: number, dt: number, sky: Sky, snow: number, seconds = 0) {
+    this.light = winter(seconds)
     const goal = cloudCover(t, sky)
     this.cover += (goal - this.cover) * (this.first ? 1 : 1 - Math.exp(-dt * 0.66))
     this.first = false

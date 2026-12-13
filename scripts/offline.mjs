@@ -30,6 +30,7 @@ page = page.replace(style, (_, name) => {
     )
   return '<style>' + css + '</style>'
 })
+page = page.replace('./arrival.jpg', embedded('arrival.jpg', 'image/jpeg'))
 page = page.replace('./signet.svg', embedded('signet.svg', 'image/svg+xml'))
 page = page.replace(
   script,

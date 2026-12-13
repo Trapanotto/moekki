@@ -27,20 +27,117 @@ export function outposts(
     shade(x, z, 0.58, 0.79)
     grounds.scatter(x, z, 0.21)
   }
+  const heartwood = p.dark.clone()
+  heartwood.color.set('#b89977')
+  const worn = p.light.clone()
+  worn.color.set('#c8a687')
+  const steel = p.iron.clone()
+  steel.color.set('#948272')
+  const seatNoise = sequence(714)
   function seat(x: number, y: number, z: number, w: number) {
+    const jitter = () => seatNoise() - 0.5
     for (const sign of [-1, 1]) {
-      b.pole(p.bark, x + sign * w * 0.36, y + 0.105, z, 0.158, 0.576, 0, 0, 0.159, 12)
-      b.board(p.rail, x + sign * w * 0.36, y + 0.674, z + 0.227, 0.081, 0.85, 0.081, 0.008, 0, 0.125)
-      b.board(p.rail, x + sign * w * 0.36, y + 0.34, z, 0.086, 0.084, 0.555)
-      shade(x + sign * w * 0.36, z, 0.61, 0.69)
+      const postX = x + sign * w * 0.36
+      b.pole(p.bark, postX, y + 0.105, z, 0.158, 0.576, 0, 0, 0.159, 12)
+      b.board(p.rail, postX, y + 0.674, z + 0.25, 0.084, 0.735, 0.082, 0.009, 0, 0.135)
+      b.board(p.rail, postX, y + 0.335, z, 0.098, 0.104, 0.571)
+      b.stick(p.dark, [postX, y + 0.128, z], [postX - sign * 0.289, y + 0.362, z], 0.049, 0.046, 9)
+      b.pole(steel, postX, y + 0.237, z, 0.161, 0.042, 0, 0, 0.162, 17)
+      b.oval(p.snow, postX, y - 0.02, z, 0.265, 0.103, 0.221, 13)
+      shade(postX, z, 0.61, 0.69)
     }
-    for (let j = -2; j <= 2; j++) b.board(p.ash, x, y + 0.426, z + 0.1 * j, w, 0.084, 0.096, 0.012)
-    for (let j = 0; j < 3; j++)
-      b.board(p.pine, x, y + 0.703 + j * 0.127, z + 0.18 + 0.017 * j, w, 0.12, 0.05, 0.008, 0, 0.125)
-    for (const side of [-1, 1])
-      for (let i = 0; i < 3; i++)
-        b.oval(p.snow, x + side * (w * 0.5 - 0.185), y + 0.471, z + 0.08 * i, 0.25, 0.027, 0.097)
-    b.oval(p.snow, x, y + 1.024, z + 0.219, w * 0.51, 0.043, 0.048)
+    b.board(p.rail, x, y + 0.352, z, w * 0.75, 0.082, 0.092, 0.006)
+    // Worn seating strips, dark underside and a slight sag in the slats.
+    for (let j = -2; j <= 2; j++) {
+      const top = y + 0.426 + jitter() * 0.004,
+        row = z + 0.102 * j
+      b.board(
+        j % 2 === 0 ? heartwood : worn,
+        x + jitter() * 0.018,
+        top,
+        row,
+        w + jitter() * 0.023,
+        0.084,
+        0.094,
+        0.008,
+        0,
+        jitter() * 0.031,
+      )
+      for (const side of [-1, 1]) {
+        const x0 = x + side * w * 0.36 + jitter() * 0.005
+        b.pole(p.iron, x0, top + 0.042, row, 0.011, 0.002)
+        b.pole(steel, x0, top + 0.043, row, 0.008, 0.003, 0, 0, 0.007, 6)
+      }
+    }
+    for (let j = 0; j < 3; j++) {
+      const center = y + 0.702 + j * 0.128,
+        front = z + 0.181 + 0.017 * j
+      b.board(
+        j === 1 ? heartwood : worn,
+        x + jitter() * 0.012,
+        center,
+        front,
+        w + jitter() * 0.027,
+        0.116,
+        0.05,
+        0.007,
+        0,
+        0.134,
+      )
+      for (const side of [-1, 1]) {
+        const bx = x + side * w * 0.36 + jitter() * 0.006
+        b.pole(p.iron, bx, center, front - 0.026, 0.019, 0.004, half + 0.134, 0, 0.018, 14)
+        b.pole(steel, bx, center, front - 0.031, 0.012, 0.009, half + 0.134, 0, 0.011, 6)
+        // Thin traces of rust streak away from the countersunk washers.
+        b.stick(
+          p.rail,
+          [bx, center - 0.016, front - 0.027],
+          [bx + jitter() * 0.008, center - 0.054, front - 0.032],
+          0.0045,
+          0.001,
+          4,
+        )
+        for (let n = 0; n < 3; n++) {
+          const crack = center + jitter() * 0.067
+          const outer = x + side * (w * 0.496)
+          const v = front - 0.0255 + (crack - center) * 0.135
+          b.stick(
+            p.rail,
+            [outer, crack, v],
+            [outer - side * (0.076 + seatNoise() * 0.19), crack + 0.002, v + 0.0004],
+            0.002,
+            0.0003,
+            4,
+          )
+        }
+      }
+    }
+    for (const side of [-1, 1]) {
+      const shift = side * (w * 0.5 - 0.159)
+      for (let j = 0; j < 16; j++) {
+        const a = 0.325 * j - 0.28
+        const u = x + shift + side * 0.107 * Math.cos(a)
+        const v = z + 0.134 * Math.sin(a) + 0.056
+        const lump = 0.02 + seatNoise() * 0.043
+        b.oval(p.snow, u, y + 0.464, v, 0.068 + seatNoise() * 0.082, lump, 0.056 + seatNoise() * 0.052, 8)
+      }
+    }
+    for (let j = 0; j <= 15; j++) {
+      const u = x + w * (j / 15 - 0.5) * 0.953
+      const amount = 0.024 + 0.029 * seatNoise()
+      b.oval(
+        p.snow,
+        u,
+        y + 1.016,
+        z + 0.225 + jitter() * 0.023,
+        w * 0.068,
+        amount,
+        0.043 + seatNoise() * 0.021,
+        9,
+      )
+      if (j % 3 === 2)
+        b.pole(p.aspen, u, y + 1.004, z + 0.182, 0.001, 0.043 + seatNoise() * 0.06, 0, 0, 0.009, 6)
+    }
     shade(x, z, 1.7, 0.62)
   }
   function plaque(x: number, y: number, z: number, name: string, yaw = 0) {

@@ -1,6 +1,8 @@
 import './ui.css'
+import { monitor, Resolution } from './budget.ts'
 import { factoryOptics, type Optics } from './camera.ts'
 import './pack.css'
+import { controls } from './controls.ts'
 import { pack, carried, slotKey } from './pack.ts'
 import { album, locationName } from './album.ts'
 import { Weather, skies, type Sky } from './weather.ts'
@@ -29,6 +31,13 @@ const pace = get<HTMLInputElement>('pace')
 const snow = get<HTMLInputElement>('snow'),
   quality = get<HTMLSelectElement>('quality')
 const hints = get<HTMLInputElement>('hints')
+const music = get<HTMLInputElement>('music'),
+  nature = get<HTMLInputElement>('nature'),
+  effects = get<HTMLInputElement>('effects')
+const diagnostics = get<HTMLInputElement>('diagnostics')
+const vertical = get<HTMLInputElement>('vertical')
+const angle = get<HTMLInputElement>('angle')
+const adaptive = new Resolution()
 const gameKey = 'inari.evening.1',
   optionsKey = 'inari.options.1'
 const defaults = {
@@ -41,6 +50,12 @@ const defaults = {
   hints: true,
   quality: 'high',
   muted: false,
+  vertical: false,
+  angle: 64,
+  diagnostics: false,
+  music: 100,
+  nature: 100,
+  effects: 100,
 }
 function read(key: string) {
   try {
@@ -65,7 +80,22 @@ function configure() {
       const val = values.camera?.[k]
       if (typeof val === typeof factoryOptics[k]) Object.assign(defaults.camera, { [k]: val })
     }
-    for (const k of ['volume', 'pace', 'sense', 'snow', 'hints', 'muted', 'forecast', 'quality'] as const) {
+    for (const k of [
+      'volume',
+      'pace',
+      'sense',
+      'snow',
+      'hints',
+      'muted',
+      'forecast',
+      'quality',
+      'vertical',
+      'angle',
+      'diagnostics',
+      'music',
+      'nature',
+      'effects',
+    ] as const) {
       if (typeof values[k] === typeof defaults[k]) Object.assign(defaults, { [k]: values[k] })
     }
   } catch {
@@ -77,7 +107,14 @@ function configure() {
   snow.value = String(defaults.snow)
   sense.value = String(defaults.sense)
   hints.checked = defaults.hints
-  quality.value = defaults.quality === 'eco' ? 'eco' : 'high'
+  quality.value = ['adaptive', 'high', 'native', 'eco', 'medium'].includes(defaults.quality)
+    ? defaults.quality
+    : 'high'
+  vertical.checked = defaults.vertical
+  angle.value = String(defaults.angle)
+  diagnostics.checked = defaults.diagnostics
+  for (const k of ['music', 'nature', 'effects'] as const)
+    get<HTMLInputElement>(k).value = String(defaults[k])
 }
 function fail(message: string) {
   const notice = get('problem')
@@ -86,12 +123,18 @@ function fail(message: string) {
 }
 canvas.addEventListener('webglcontextlost', (event) => {
   event.preventDefault()
-  fail('Die Grafikverbindung wurde unterbrochen. Lade die Seite neu, um den Abend fortzusetzen.')
+  fail('Die Grafikverbindung wurde unterbrochen. Mökki wartet auf die Grafikkarte …')
+})
+canvas.addEventListener('webglcontextrestored', () => {
+  // Rebuild the WebGL resource graph after the driver has recovered.
+  location.reload()
 })
 async function run() {
   configure()
   const [world, bank] = await Promise.all([
-    landscape(canvas),
+    landscape(canvas, (phase) => {
+      title.textContent = phase
+    }),
     loadRecordings().catch((error) => {
       console.warn('Ton konnte nicht geladen werden', error)
       return null
@@ -121,13 +164,19 @@ async function run() {
         if (!wood) world.stamp(x, z, yaw, left)
         audio?.step(wood, effort, left)
       },
-      (key) => audio?.effect(key, player.s, player.view),
+      (key, variant) => audio?.effect(key, player.s, player.view, variant),
       (key) => {
         audio?.angling(key)
         if (key === 'release') save()
       },
+      (message) => {
+        toast(message)
+        save()
+      },
     )
   let player: Player = makePlayer()
+  const bindings = controls(() => player.stop())
+  let minimal = false
   const pictures = album()
   function equip(slot: Slot) {
     const hint = player.equip(slot)
@@ -147,6 +196,8 @@ async function run() {
     bagText = bag.querySelector('span')!
   let takePhoto = false
   const lens = world.lens
+  const stats = get('stats')
+  const timing = monitor(canvas, stats, world.stats)
   const optics = lens.optics
   let cameraParent = ''
   function cameraControls(settings: Optics) {
@@ -197,6 +248,7 @@ async function run() {
     lastSave = player.s.seconds
   }
   function updateVolume() {
+    audio?.mix(nature.valueAsNumber / 100, effects.valueAsNumber / 100, music.valueAsNumber / 100)
     audio?.volume(muted || document.hidden || (!playing && entered) ? 0 : volume.valueAsNumber / 100)
     get('audio')
       .querySelector('use')!
@@ -214,11 +266,22 @@ async function run() {
     }
     updateVolume()
   }
+  function updateAngle() {
+    angle.nextElementSibling!.textContent = angle.value + '°'
+  }
+  updateAngle()
   function preferences() {
+    updateAngle()
     updateVolume()
     store(
       optionsKey,
       JSON.stringify({
+        music: music.valueAsNumber,
+        nature: nature.valueAsNumber,
+        effects: effects.valueAsNumber,
+        angle: angle.valueAsNumber,
+        vertical: vertical.checked,
+        diagnostics: diagnostics.checked,
         volume: volume.valueAsNumber,
         sense: sense.valueAsNumber,
         pace: pace.valueAsNumber,
@@ -237,20 +300,32 @@ async function run() {
     preferences()
   }
   function resize() {
-    world.resize(quality.value === 'high')
+    const cap =
+      quality.value === 'native'
+        ? 8294400
+        : quality.value === 'medium'
+          ? 1650000
+          : quality.value === 'eco'
+            ? 980000
+            : 3350000
+    const pixels =
+      quality.value === 'adaptive'
+        ? Math.min(innerWidth * innerHeight * devicePixelRatio ** 2, cap) * adaptive.scale ** 2
+        : cap
+    world.resize(quality.value !== 'eco', pixels)
     for (const key of ['autoExposure', 'shafts', 'glare'])
       get<HTMLInputElement>(key).disabled = !lens.available
     for (const key of ['distortion', 'sharpness']) get<HTMLInputElement>(key).disabled = !lens.hdr
     const note = get('cameraInfo')
     note.hidden = lens.available
     note.textContent = lens.hdr
-      ? 'Die drei Lichteffekte sind mit Grafik auf „Hoch“ verfügbar.'
+      ? 'Diese drei Lichteffekte benötigen mindestens die mittlere Grafikstufe.'
       : 'Dieser Browser unterstützt die erweiterten HDR-Effekte nicht.'
     redraw = true
   }
   function toast(message?: string) {
     if (!message) return
-    get('toast').textContent = message
+    get('toast').textContent = bindings.text(message)
     toastEnd = player.s.seconds + 3.7
   }
   function inventory() {
@@ -258,7 +333,7 @@ async function run() {
     return [
       s.wood ? 'Holz × ' + s.wood : '',
       s.water ? 'Wasser × ' + s.water : '',
-      s.coffee ? 'Kaffee · F' : '',
+      s.coffee ? 'Kaffee × ' + s.coffee : '',
       s.lamp ? 'Laterne · L' : '',
     ]
       .filter(Boolean)
@@ -273,6 +348,7 @@ async function run() {
   }
   function showPanel(id: string) {
     if (panel === 'album' && id !== 'album') pictures.close()
+    if (id === 'mapping') bindings.refresh()
     if (id === 'camera') cameraParent = panel
     panel = id
     if (id === 'album') void pictures.open()
@@ -313,14 +389,15 @@ async function run() {
     if (!entered) {
       tipEnd = player.s.seconds + 11
       entered = true
-      player.view.fov = 64
+      player.view.fov = angle.valueAsNumber
     }
+    if (!player.photo) player.view.fov = angle.valueAsNumber
     player.pace = pace.valueAsNumber * 0.01
     playing = true
     fromGame = false
     showPanel('')
     menu.hidden = true
-    hud.hidden = player.photo
+    hud.hidden = player.photo || minimal
     player.stop()
     sound()
     save()
@@ -342,11 +419,22 @@ async function run() {
     // closes the pack or map before the asynchronous change event.
     locked = false
     if (document.pointerLockElement === canvas) document.exitPointerLock()
+    if (!target) void backpack.prepare()
     fromGame = !!target
     if (target) showPanel(target)
     else start.focus({ preventScroll: true })
   }
   function back() {
+    if (panel === 'mapping') {
+      showPanel('guide')
+      get('configureKeys').focus()
+      return
+    }
+    if (panel === 'soundMix') {
+      showPanel('options')
+      get('mix').focus()
+      return
+    }
     if (panel === 'camera' && cameraParent === 'options') {
       showPanel('options')
       get('openCamera').focus()
@@ -385,9 +473,26 @@ async function run() {
   }
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-panel]'))
     el.onclick = () => showPanel(el.dataset.panel!)
-  for (const el of [volume, pace, forecast, sense, snow, hints, quality])
+  for (const el of [
+    volume,
+    pace,
+    forecast,
+    sense,
+    snow,
+    hints,
+    quality,
+    vertical,
+    angle,
+    diagnostics,
+    music,
+    nature,
+    effects,
+  ])
     el.oninput = () => {
-      if (el === quality) resize()
+      if (el === quality) {
+        adaptive.reset()
+        resize()
+      }
       if (el === volume) {
         muted = false
         sound()
@@ -396,6 +501,10 @@ async function run() {
     }
   window.addEventListener('resize', resize)
   window.addEventListener('blur', () => pause())
+  canvas.addEventListener('webglcontextlost', () => {
+    pause()
+    save()
+  })
   window.addEventListener('pagehide', save)
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) pause()
@@ -412,54 +521,56 @@ async function run() {
   })
   window.addEventListener('keydown', (e) => {
     if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return
-    if (e.code === 'KeyV') {
+    if (bindings.capture(e)) return
+    const code = bindings.code(e.code)
+    if (code === 'KeyV') {
       if (playing) pause('camera')
       else if (panel === 'camera') back()
       else if (!panel || panel === 'options') showPanel('camera')
       return
     }
     if (!playing) {
-      if (e.code === 'KeyK' && (panel === 'region' || panel === 'diary')) {
+      if (code === 'KeyK' && (panel === 'region' || panel === 'diary')) {
         if (panel === 'diary') showPanel('region')
         else back()
         return
       }
       if (panel === 'pack') {
-        if (e.code === 'KeyI') {
+        if (code === 'KeyI' || code === 'Tab') {
           e.preventDefault()
           back()
           return
         }
-        if (backpack.key(e.code)) {
+        if (backpack.key(code)) {
           e.preventDefault()
           return
         }
       }
-      if (panel === 'album' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+      if (panel === 'album' && (code === 'ArrowLeft' || code === 'ArrowRight')) {
         e.preventDefault()
-        pictures.flip(e.code === 'ArrowLeft' ? -1 : 1)
+        pictures.flip(code === 'ArrowLeft' ? -1 : 1)
         return
       }
-      if (e.code === 'Escape' || (fromGame && panel !== 'pack' && e.code === 'KeyJ')) {
+      if (code === 'Escape' || (fromGame && panel !== 'pack' && code === 'KeyJ')) {
         if (panel) back()
         else if (entered) begin()
       }
       return
     }
-    if (e.code === 'Escape') {
+    if (code === 'Escape') {
       pause()
       return
     }
-    if (e.code === 'KeyK') {
+    if (code === 'KeyK') {
       pause('region')
       return
     }
-    if (e.code === 'KeyJ') {
+    if (code === 'KeyJ') {
       pause('diary')
       return
     }
     if (player.photo) {
-      if (e.code === 'KeyB') {
+      if (code === 'KeyB') {
         lens.aperture = lens.available && !lens.aperture ? 0.016 : 0
         meter(
           !lens.available
@@ -477,43 +588,50 @@ async function run() {
         return
       }
     }
-    if (e.code === 'Enter' && player.photo) {
+    if (code === 'Enter' && player.photo) {
       takePhoto = true
       return
     }
-    if (e.code === 'KeyP') {
+    if (code === 'KeyH' && !player.photo) {
+      minimal = !minimal
+      hud.hidden = minimal
+      return
+    }
+    if (code === 'KeyP') {
       player.photo = !player.photo
       lens.ev = lens.aperture = 0
       get('lens').hidden = true
-      hud.hidden = player.photo
-      player.view.fov = player.photo && !player.fishing.active ? 54 : 64
+      hud.hidden = player.photo || minimal
+      player.view.fov = player.photo && !player.fishing.active ? 54 : angle.valueAsNumber
       return
     }
-    if (e.code === 'KeyM') {
+    if (code === 'KeyM') {
       toggleSound()
       toast(muted ? 'Ton aus' : 'Ton an')
       return
     }
-    if (!player.photo && (e.code === 'KeyI' || e.code === 'Tab')) {
+    if (!player.photo && (code === 'KeyI' || code === 'Tab')) {
       e.preventDefault()
       pause('pack')
       return
     }
-    const slot = slotKey(e.code)
+    const slot = slotKey(code)
     if (slot && !player.photo) {
       equip(slot)
       return
     }
-    if (e.code === 'KeyE') use()
-    else if (e.code === 'KeyR') player.fish()
-    else if (e.code === 'KeyF') use('sip')
-    else if (e.code === 'KeyL') use('lamp')
+    if (code === 'KeyQ') {
+      if (player.cancel()) toast('Handgriff abgebrochen')
+    } else if (code === 'KeyE') use()
+    else if (code === 'KeyR') player.fish()
+    else if (code === 'KeyF') use('sip')
+    else if (code === 'KeyL') use('lamp')
     else {
-      if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault()
-      player.keys.add(e.code)
+      if (code.startsWith('Arrow') || code === 'Space') e.preventDefault()
+      if (code) player.keys.add(code)
     }
   })
-  window.addEventListener('keyup', (e) => player.keys.delete(e.code))
+  window.addEventListener('keyup', (e) => player.keys.delete(bindings.code(e.code)))
   canvas.onmousedown = (e) => {
     if (!playing) return
     if (locked && e.button === 0) use()
@@ -526,7 +644,7 @@ async function run() {
   window.addEventListener('mousemove', (e) => {
     if (playing && (locked || drag)) {
       const rate = (sense.valueAsNumber * 0.000021 * player.view.fov) / 64
-      player.look(e.movementX * rate, e.movementY * rate)
+      player.look(e.movementX * rate, e.movementY * rate * (vertical.checked ? -1 : 1))
     }
   })
   canvas.onwheel = (e) => {
@@ -542,7 +660,8 @@ async function run() {
     if (player.photo) return
     const angling = v.mode === 'pier'
     const action = player.label()
-    const rodHint = angling && (!player.timer || player.fishing.active) ? player.fishing.label() : ''
+    const rodHint =
+      angling && (!player.timer || player.fishing.active) ? bindings.text(player.fishing.label()) : ''
     const rod = get('rod')
     if (rod.textContent !== rodHint) rod.textContent = rodHint
     rod.classList.toggle('bite', player.fishing.phase === 'bite')
@@ -554,7 +673,9 @@ async function run() {
       !hints.checked || angling || s.seconds < toastEnd
         ? ''
         : s.seconds < tipEnd && s.seconds >= tipEnd - 6
-          ? 'WASD gehen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   J Tagebuch   ·   K Karte   ·   Esc Pause'
+          ? bindings.text(
+              'W A S D gehen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   J Tagebuch   ·   K Karte   ·   Esc Pause',
+            )
           : v.mode === 'walk' && !action && inside
             ? 'Aufguss am Eimer   ·   ' + Math.round(s.heat) + ' °C'
             : ''
@@ -577,7 +698,7 @@ async function run() {
       if (playing) {
         accumulator += dt
         while (accumulator >= step) {
-          tick(player.s, step)
+          tick(player.s, step, weather.wind)
           player.update(step, optics.movement * 0.01)
           accumulator -= step
         }
@@ -589,6 +710,9 @@ async function run() {
         visualTime += dt
         weather.advance(visualTime, dt, forecast.value as Sky, snow.valueAsNumber * 0.01)
       }
+      stats.hidden = !diagnostics.checked || !playing || player.photo || minimal
+      if (playing && !player.photo && quality.value === 'adaptive' && adaptive.sample(dt)) resize()
+      timing.begin()
       const nearby = world.render(
         player.s,
         visualTime,
@@ -600,6 +724,11 @@ async function run() {
         player.photo,
         player.held,
       )
+      timing.end(dt)
+      if (playing && player.observeSky(weather.cover, dt)) {
+        save()
+        if (!player.photo && hints.checked) toast('Im Tagebuch · Nordlicht über dem Steg')
+      }
       if (playing && player.observe(nearby, dt)) {
         save()
         if (!player.photo && hints.checked) toast('Im Tagebuch · Rentiere am Waldrand')
@@ -636,12 +765,15 @@ async function run() {
     })
   }
   resize()
-  title.textContent = 'Licht wird vorbereitet'
+  // Queue the four inspectable models concurrently with the main program links.
+  void backpack.prepare()
   await world.prepare()
   updateVolume()
   draw(performance.now())
   home()
   start.disabled = false
+  performance.mark('moekki-ready')
+  get('arrival').classList.add('ready')
 }
 run().catch((error) => {
   console.error(error)

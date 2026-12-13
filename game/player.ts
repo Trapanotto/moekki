@@ -1,22 +1,26 @@
-import { durations, smooth, type Gesture } from './gesture.ts'
+import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
 import { inReach, landing, navigable, docked } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
 import {
-  act,
+  commit,
+  plan,
   prompt,
   remember,
   type Anchor,
   type Evening,
   type Held,
+  type Intent,
   type Slot,
   type Target,
+  type Variant,
 } from './evening.ts'
 import {
   clamp,
   eye,
   floor,
   homes,
+  onPier,
   deckHeight,
   seats,
   start,
@@ -39,7 +43,7 @@ const seatAngles = {
   chair: [0.01, -0.19],
 }
 export type Step = (x: number, z: number, yaw: number, left: boolean, wood: boolean, effort: number) => void
-export type Action = (id: Target) => void
+export type Action = (id: Target, variant?: Variant) => void | (() => void)
 const mooring = (): Point => [targets.boat![0], targets.boat![2], 0]
 const approach = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-dt * k))
 
@@ -59,12 +63,16 @@ export class Player {
   step: Step
   effect: Action
   timer = 0
-  private action?: Target
+  private action?: Intent
+  private pending?: { origin: Anchor; cancel?: () => void }
+  private notice?: string
+  private onCommit: (message?: string) => void
   gesture(alpha = 1): Gesture | undefined {
     if (!this.action || this.timer <= 0) return
     return {
-      id: this.action,
-      progress: clamp(1 - (this.timer + (1 - alpha) / 60) / durations[this.action], 0, 1),
+      ...this.action,
+      progress: clamp(1 - (this.timer + (1 - alpha) / 60) / duration(this.action), 0, 1),
+      committed: !this.pending,
     }
   }
   get held(): Held {
@@ -133,6 +141,7 @@ export class Player {
     step: Step,
     effect: Action,
     angling: (key: FishingEvent) => void = () => {},
+    onCommit: (message?: string) => void = () => {},
   ) {
     this.fishing = new Fishing((key) => {
       if (key === 'release') remember(this.s, 'fish')
@@ -142,6 +151,7 @@ export class Player {
     this.s = s
     this.step = step
     this.effect = effect
+    this.onCommit = onCommit
   }
   anchor(): Anchor {
     const { x, z, yaw, pitch } = this.view.mode === 'walk' ? this.view : this.saved
@@ -228,6 +238,22 @@ export class Player {
     return view
   }
   private watching = 0
+  private skyTime = 0
+  observeSky(cover: number, dt: number) {
+    const v = this.view
+    if (this.s.memories.includes('sky')) return false
+    const looking =
+      (v.mode === 'pier' || (v.mode === 'walk' && onPier(v.x, v.z))) &&
+      !this.fishing.active &&
+      !this.transfer &&
+      cover < 0.68 &&
+      Math.cos(v.yaw) > 0.34 &&
+      v.pitch > 0.1
+    this.skyTime = looking ? this.skyTime + dt : 0
+    if (this.skyTime < 1.25) return false
+    remember(this.s, 'sky')
+    return true
+  }
   // Watch a moving animal for a moment. Crossing its path or standing on
   // the far side of a cabin does not create a journal entry.
   observe(animals: readonly { x: number; z: number }[], dt: number) {
@@ -268,8 +294,14 @@ export class Player {
     const { x, y, z, yaw, pitch } = this.view
     return this.world.focus(this.s, x, y, z, yaw, pitch)
   }
+  extraFocus() {
+    const { x, y, z, yaw, pitch, mode } = this.view
+    if (mode !== 'walk' || this.timer > 0 || this.photo || !this.world.focusExtra) return
+    const id = this.world.aim(this.s, x, y, z, yaw, pitch)
+    if (id && !Object.hasOwn(targets, id)) return id
+  }
   label() {
-    if (this.action && this.timer > 0) return ''
+    if (this.timer > 0) return ''
     const mode = this.view.mode
     if (mode === 'float') return this.canLand() ? 'An der Insel anlegen' : 'Zurück zum Hüttensteg'
     if (mode === 'dip') return 'Aus dem See steigen'
@@ -331,10 +363,17 @@ export class Player {
       if (this.s.door[id] && Math.abs(v.z - h.z - h.d / 2) < 0.34 && Math.abs(v.x - h.x) < 0.87)
         return 'Tritt einen Schritt aus dem Türrahmen.'
     }
-    const out = act(this.s, id)
-    this.action = out.effect
-    this.timer = out.effect ? durations[out.effect] : 0.22
-    if (out.effect) this.effect(out.effect)
+    const intent = plan(this.s, id)
+    if (typeof intent === 'string') return intent
+    this.action = intent
+    this.timer = duration(intent)
+    if (contact(intent) > 0) {
+      const cancel = this.effect(intent.id, intent.variant)
+      this.pending = { origin: this.anchor(), cancel: typeof cancel === 'function' ? cancel : undefined }
+      return
+    }
+    const out = commit(this.s, intent)
+    this.effect(intent.id)
     if (out.mode) {
       this.transfer = { from: this.renderView(1), time: 0 }
       this.saved = this.anchor()
@@ -358,6 +397,45 @@ export class Player {
     }
     return out.message
   }
+  cancel() {
+    if (!this.pending) return false
+    this.pending.cancel?.()
+    this.action = this.pending = undefined
+    this.timer = 0
+    return true
+  }
+  private advanceGesture(dt: number) {
+    const a = this.action
+    this.timer = Math.max(0, this.timer - dt)
+    if (!a) return
+    if (this.pending) {
+      const { x, z, yaw, pitch } = this.pending.origin
+      const v = this.view
+      // The cup follows the player. Other implements stay at their station.
+      if (
+        a.id !== 'sip' &&
+        (Math.hypot(v.x - x, v.z - z) > 0.67 ||
+          Math.cos(yaw - v.yaw) < 0.49 ||
+          Math.abs(pitch - v.pitch) > 1.01)
+      ) {
+        this.cancel()
+        return
+      }
+      if (duration(a) - this.timer + 1e-9 >= contact(a)) {
+        this.pending = undefined
+        this.notice = commit(this.s, a).message
+        this.onCommit()
+      }
+    }
+    if (this.timer === 0) {
+      this.action = undefined
+      if (this.notice) {
+        const message = this.notice
+        this.notice = undefined
+        this.onCommit(message)
+      }
+    }
+  }
   update(dt: number, motion: boolean | number) {
     const sway = Number(motion)
     this.rememberPose()
@@ -365,8 +443,7 @@ export class Player {
       this.transfer.time += dt
       if (this.transfer.time > 0.6) this.transfer = undefined
     }
-    this.timer = Math.max(0, this.timer - dt)
-    if (this.timer === 0) this.action = undefined
+    this.advanceGesture(dt)
     const v = this.view,
       k = (code: string) => Number(this.keys.has(code))
     this.turn = (k('ArrowRight') - k('ArrowLeft')) * dt * 1.55

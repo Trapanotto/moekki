@@ -375,6 +375,14 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
   )
   let active = true
   return {
+    queue() {
+      if (!hdr) return
+      for (const pass of [downsample, reflect, volumes, readings, horizontal, vertical, hazeX, hazeY])
+        renderer.queueScreen(pass)
+      renderer.queueScreen(output, true)
+      renderer.queueScreen(display, true)
+      renderer.gl.flush()
+    },
     resize(high: boolean) {
       active = high && hdr
       if (!hdr) return

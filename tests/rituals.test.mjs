@@ -1,19 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { arrive, tick } from '../game/evening.ts'
+import { arrive, tick, restore, encode } from '../game/evening.ts'
 import { Grounds, targets } from '../game/grounds.ts'
-import { durations } from '../game/gesture.ts'
+import { durations, contact } from '../game/gesture.ts'
 import { Player } from '../game/player.ts'
 import { Weather } from '../game/weather.ts'
 
 const dt = 1 / 60
 function face(id, x, y, z) {
-  const effects = []
+  const effects = [],
+    notices = []
   const p = new Player(
     arrive(),
     new Grounds(),
     () => {},
     (key) => effects.push(key),
+    undefined,
+    (message) => notices.push(message),
   )
   const [a, b, c] = targets[id]
   Object.assign(p.view, {
@@ -25,46 +28,56 @@ function face(id, x, y, z) {
   })
   p.stop()
   assert.equal(p.focus(), id)
-  return { p, effects }
+  return { p, effects, notices }
 }
 function advance(p) {
   tick(p.s, dt)
   p.update(dt, false)
 }
 
-test('a rejected pour stays silent and a successful one cannot be interrupted or spent twice', () => {
-  const { p, effects } = face('coffee', -2.7, 1.94, 3.1)
+test('a rejected pour stays silent and the sip hint only appears when drinking is possible', () => {
+  const { p, effects, notices } = face('coffee', -2.7, 1.94, 3.1)
+  p.s.kettle = 'coffee'
   p.interact()
   assert.equal(p.gesture(), undefined)
   assert.deepEqual(effects, [])
   for (let i = 0; i < 20; i++) advance(p)
   p.s.brew = 14
   p.interact()
-  assert.deepEqual(p.gesture(), { id: 'coffee', progress: 0 })
-  assert.equal(p.s.coffee, 3)
+  assert.deepEqual(p.gesture(), { id: 'coffee', progress: 0, committed: false })
+  assert.equal(p.s.coffee, 0)
   for (let i = 1; i * dt < durations.coffee; i++) {
     advance(p)
     p.interact('sip')
     assert.equal(p.gesture().id, 'coffee')
+    assert.equal(p.s.coffee, i * dt + 1e-9 >= contact(p.gesture()) ? 3 : 0)
+    assert.equal(notices.filter(Boolean).length, 0)
     assert.ok(Math.abs(p.gesture(0.5).progress - ((i - 0.5) * dt) / durations.coffee) < 1e-7)
   }
   advance(p)
   assert.equal(p.gesture(), undefined)
   assert.equal(p.s.coffee, 3)
+  assert.match(notices.at(-1), /F zum Trinken/)
   p.interact()
   assert.deepEqual(effects, ['coffee', 'sip'])
-  assert.equal(p.s.coffee, 2)
   assert.equal(p.gesture().id, 'sip')
+  assert.equal(p.s.coffee, 3)
+  for (let i = 0; i < 41; i++) advance(p)
+  assert.equal(p.s.coffee, 2)
 })
 
-test('ladle gesture and steam start together and keep separate durations', () => {
+test('water and steam only change on contact with the stones', () => {
   const { p, effects } = face('ladle', -2.4, 2.09, -5.89)
   p.s.water = 3
   p.s.heat = 79
   p.interact()
   for (let i = 0; i < 45; i++) advance(p)
   assert.deepEqual(effects, ['ladle'])
-  assert.ok(Math.abs(p.gesture().progress * durations.ladle - (9 - p.s.steam)) < 1e-7)
+  assert.equal(p.s.water, 3)
+  assert.equal(p.s.steam, 0)
+  for (let i = 0; i < 3; i++) advance(p)
+  assert.equal(p.s.water, 2)
+  assert.equal(p.s.steam, 9)
   for (let i = 0; i < 70; i++) advance(p)
   p.interact()
   assert.equal(p.gesture(), undefined)
@@ -171,7 +184,67 @@ test('the pier can be left during a cast without creating a false diary entry', 
   p.interact()
   assert.equal(p.fishing.active, false)
   assert.equal(p.view.mode, 'walk')
+  assert.deepEqual(p.s.memories, [])
+})
+
+test('looking north at the open sky is required for a memory even when seated at the pier', () => {
+  const { p } = face('pier', -8.2, 2.01, -11.92)
+  p.interact()
+  for (let i = 0; i < 60; i++) advance(p)
+  assert.equal(p.observeSky(1, 2), false)
+  assert.equal(p.observeSky(0, 0.95), false)
+  p.view.yaw = Math.PI
+  assert.equal(p.observeSky(0, 2), false)
+  p.view.yaw = 0
+  assert.equal(p.observeSky(0, 0.95), false)
+  assert.equal(p.observeSky(0, 0.31), true)
+  assert.equal(p.observeSky(0, 0.5), false)
   assert.deepEqual(p.s.memories, ['sky'])
+})
+test('actions can be cancelled before contact and make exactly one persistent change after contact', () => {
+  const { p, notices } = face('chop', 0.25, 1.95, 6.75)
+  p.interact()
+  for (let i = 0; i < 24; i++) advance(p)
+  assert.equal(restore(encode(p.s)).wood, 0)
+  p.stop()
+  assert.equal(p.gesture().committed, false)
+  assert.equal(p.cancel(), true)
+  for (let i = 0; i < 60; i++) advance(p)
+  assert.deepEqual(notices, [])
+  p.interact()
+  for (let i = 0; i < 31; i++) advance(p)
+  assert.equal(p.cancel(), false)
+  assert.equal(restore(encode(p.s)).wood, 2)
+  for (let i = 0; i < 60; i++) advance(p)
+  assert.equal(notices.length, 2)
+  assert.match(notices[1], /2 Scheite/)
+  assert.equal(p.s.wood, 2)
+})
+test('walking away from a bucket or looking away from the fire aborts before contact', () => {
+  const { p } = face('water', -8.2, 2.01, -9.2)
+  p.interact()
+  p.keys.add('KeyS')
+  for (let i = 0; i < 80; i++) advance(p)
+  assert.equal(p.gesture(), undefined)
+  assert.equal(p.s.water, 0)
+  const other = face('coffee', -2.7, 1.94, 3.1).p
+  other.interact()
+  other.look(1.2, 0)
+  advance(other)
+  assert.equal(other.gesture(), undefined)
+  assert.equal(other.s.kettle, 'empty')
+})
+
+test('birch whisk is only active once warm and records a memory at first contact', () => {
+  const { p } = face('vihta', -1.8, 2.09, -5.95)
+  assert.match(p.interact(), /60/)
+  p.s.heat = 68
+  p.interact()
+  for (let i = 0; i < 70; i++) advance(p)
+  assert.deepEqual(p.s.memories, [])
+  for (let i = 0; i < 5; i++) advance(p)
+  assert.deepEqual(p.s.memories, ['vihta'])
+  assert.deepEqual(restore(encode(p.s)), p.s)
 })
 
 test('the reindeer entry requires a sustained unobstructed look', () => {

@@ -225,6 +225,11 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
       i % 2 ? 0 : half,
     )
   const kettle = new Group()
+  const lid = new Group()
+  lid.position.set(0, 0.282, -0.144)
+  const bow = new Group()
+  bow.position.y = 0.224
+  kettle.add(lid, bow)
   const ironwork = new Batch()
   function forge(b: Batch, x: number, z: number) {
     // Blackened coffee kettle with rolled seams, inset lid, hinged bail and open spout.
@@ -244,11 +249,16 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
         [0.145, 0.251],
         [0.138, 0.269],
         [0.137, 0.286],
-        [0, 0.286],
+        [0.129, 0.286],
+        [0.129, 0.262],
+        [0.185, 0.178],
+        [0.184, 0.056],
+        [0, 0.056],
       ],
       56,
     )
-    b.turn(p.nickel, x, 1, z, [
+    const cover = new Batch()
+    cover.turn(p.nickel, x, 1, z, [
       [0.14, 0.279],
       [0.155, 0.281],
       [0.155, 0.289],
@@ -258,7 +268,7 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
       [0.051, 0.318],
       [0, 0.318],
     ])
-    b.turn(p.graphite, x, 1, z, [
+    cover.turn(p.graphite, x, 1, z, [
       [0, 0.318],
       [0.021, 0.318],
       [0.018, 0.334],
@@ -267,6 +277,8 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
       [0.025, 0.357],
       [0, 0.358],
     ])
+    cover.pole(p.smoked, x, 1.286, z, 0.15, 0.009, 0, 0, 0.144, 40)
+    cover.finish(lid, false).position.set(0, -1.282, 0.144)
     for (const [r, h] of [
       [0.221, 0.035],
       [0.223, 0.095],
@@ -277,7 +289,9 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
       b.board(p.nickel, x, 1.209, z + s * 0.2, 0.055, 0.082, 0.017, 0.007, 0, -s * 0.51)
       b.pole(p.nickel, x, 1.223, z + s * 0.207, 0.012, 0.069, half)
     }
-    b.add(new TorusGeometry(0.22, 0.006, 8, 48, Math.PI), p.nickel, x, 1.224, z, 0, half)
+    const loop = new Batch()
+    loop.add(new TorusGeometry(0.22, 0.006, 8, 48, Math.PI), p.nickel, x, 0, z, 0, half)
+    loop.finish(bow, false)
     const spout = new LatheGeometry(
       [
         [0.08, 0],
@@ -300,8 +314,13 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
   scene.add(kettle)
   kettle.position.set(x, 1, z)
   const bail = new Node3D()
-  bail.position.set(0, 0.443, 0)
-  kettle.add(bail)
+  bail.position.set(0, 0.219, 0)
+  bow.add(bail)
+  const liquid = new Mesh(
+    new CircleGeometry(0.132, 48).rotateX(-half),
+    new SurfaceMaterial({ color: '#453029', metalness: 0.18, roughness: 0.16 }),
+  )
+  kettle.add(liquid)
   const spoutTip = new Node3D()
   spoutTip.position.set(0.32, 0.282, 0)
   kettle.add(spoutTip)
@@ -470,6 +489,9 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
     boat,
     structures,
     kettle,
+    lid,
+    bow,
+    liquid,
     bail,
     spoutTip,
     handle,
@@ -482,17 +504,17 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
       bucket.position.set(
         dockX - 0.72 - reach * 0.86,
         0.365 + 0.146 * reach - 0.708 * submerge,
-        -10.48 + 0.085 * reach,
+        -10.48 - 0.175 * reach,
       )
-      bucket.rotation.z = 0.78 * submerge
+      bucket.rotation.z = -0.78 * submerge
       surface.position.y = 0.072 + 0.284 * (filling ? Math.min(1, filling * 1.94) : s.water ? 1 : 0.29)
-      surface.rotation.z = -0.72 * submerge
+      surface.rotation.z = 0.72 * submerge
       surface.visible = !filling || filling > 0.33
       const amount = Math.min(1, s.fuel.pit / 14)
       ember.emissiveIntensity = amount * (6 + Math.sin(t * 4))
       pit(t, amount, wind)
       plume(t, 0.27 * amount, wind)
-      pot(t, amount * 0.75)
+      pot(t, amount * 0.75 * Math.min(1, s.brew / 7))
       const phase = 1 - chop
       handle.rotation.z = chop > 0 ? -Math.sin(Math.min(1, phase * 2) * Math.PI) * 1.19 : 0
       handle.position.y = bottom + 0.97 + (chop > 0 ? Math.sin(Math.min(1, phase * 2) * Math.PI) * 0.84 : 0)

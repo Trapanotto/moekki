@@ -134,5 +134,5 @@ export function inspection(canvas: HTMLCanvasElement, materials: Palette) {
     renderer.shadowMap.needsUpdate = true
     renderer.render(scene, camera)
   }
-  return { turn, select, paint }
+  return { turn, select, paint, prepare: () => renderer.compileAsync(scene) }
 }

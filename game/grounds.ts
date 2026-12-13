@@ -42,6 +42,7 @@ export const targets: Partial<Record<Target, Point>> = {
   chair: [2.05, 1.05, 1.2],
   kiuas: [-3.54, 1.04, -6.98],
   ladle: [-2.48, 1.28, -7.22],
+  vihta: [-0.288, 2, -7.618],
   bench: [-0.81, 1.12, -6.55],
   water: [dockX - 0.72, 0.76, -10.48],
   pier: [dockX, 0.56, -13.28],
@@ -113,8 +114,69 @@ export function deckHeight(x: number, z: number) {
   }
 }
 type Box = { x: number; z: number; w: number; d: number; door?: Door }
+export type FocusTarget = { id: string; pos: Point; half: Point; range?: number }
+// These dimensions describe the part that can actually be touched, not
+// the floor collision footprint. A small allowance helps at arm's length.
+const grip: Partial<Record<Target, Point>> = {
+  boat: [0.74, 0.35, 1.61],
+  ladder: [0.3, 0.56, 0.48],
+  pier: [0.72, 0.34, 0.24],
+  shelter: [1.17, 0.36, 0.27],
+  ridge: [1.17, 0.39, 0.27],
+  jetty: [0.91, 0.35, 0.26],
+  log: [0.24, 0.24, 0.97],
+  coffee: [0.2, 0.21, 0.21],
+  pit: [0.55, 0.23, 0.55],
+  cabin: [0.585, 1.064, 0.077],
+  sauna: [0.585, 1.064, 0.077],
+  chop: [0.38, 0.38, 0.34],
+  hearth: [0.45, 0.57, 0.43],
+  kiuas: [0.45, 0.61, 0.45],
+  ladle: [0.27, 0.53, 0.27],
+  vihta: [0.18, 0.32, 0.14],
+  bench: [0.54, 0.38, 1.12],
+  water: [0.24, 0.38, 0.24],
+  radio: [0.44, 0.28, 0.23],
+  chair: [0.36, 0.45, 0.4],
+  candle: [0.12, 0.23, 0.11],
+}
+const stations: FocusTarget[] = (Object.keys(targets) as Target[]).map((id) => ({
+  id,
+  pos: targets[id]!,
+  half: grip[id]!,
+  range: id === 'boat' ? 3.4 : 2.68,
+}))
+const openDoors = {
+  cabin: [3.356, 1.603, 3.492],
+  sauna: [-2.844, 1.503, -3.608],
+} satisfies Record<Door, Point>
+const openHalf: Point = [0.14, 1.064, 0.585]
+const dockedPoint: Point = [docked.x, 0.56, docked.z]
+
+// Slab intersection in metres along the aim ray. Compare actual front
+// faces so a prop behind the target cannot steal the interaction.
+function firstHit(
+  dx: number,
+  dy: number,
+  dz: number,
+  vx: number,
+  vy: number,
+  vz: number,
+  half: Point,
+  margin: number,
+) {
+  const x = dx / vx,
+    y = dy / vy,
+    z = dz / vz
+  const rx = (half[0] + margin) / Math.abs(vx)
+  const ry = (half[1] + margin) / Math.abs(vy)
+  const rz = (half[2] + margin) / Math.abs(vz)
+  const near = Math.max(0, x - rx, y - ry, z - rz)
+  return near <= Math.min(x + rx, y + ry, z + rz) ? near : Infinity
+}
 export class Grounds {
   solids: Box[] = []
+  focusExtra?: (s: Evening) => readonly FocusTarget[]
   private trees = new Map<number, Box[]>()
   // Partition distant trunks and boulders. The cottage tests stay local.
   scatter(x: number, z: number, w: number, d = w) {
@@ -185,7 +247,7 @@ export class Grounds {
     )
   }
   // Test the line of sight against the same walls and doors that block walking.
-  visible(x: number, z: number, tx: number, tz: number, s: Evening, id: Target | 'reindeer') {
+  visible(x: number, z: number, tx: number, tz: number, s: Evening, id: string) {
     for (const b of this.solids) {
       if (b.door === id || (b.door && s.door[b.door])) continue
       if (!b.door && b.w !== 0.2 && b.d !== 0.2) continue
@@ -202,31 +264,33 @@ export class Grounds {
     return true
   }
   focus(s: Evening, x: number, y: number, z: number, yaw: number, pitch: number): Target | undefined {
+    const id = this.aim(s, x, y, z, yaw, pitch)
+    return id && Object.hasOwn(targets, id) ? (id as Target) : undefined
+  }
+  aim(s: Evening, x: number, y: number, z: number, yaw: number, pitch: number): string | undefined {
     let best = Infinity,
-      selected: Target | undefined
-    const vx = -Math.sin(yaw) * Math.cos(pitch),
-      vy = Math.sin(pitch),
-      vz = -Math.cos(yaw) * Math.cos(pitch)
-    // At arm's length the handle can be well below eye level. Aiming at
-    // the closed door itself must still work right up to the threshold.
-    for (const id of doors) {
-      if (s.door[id] || Math.abs(vz) < 0.001) continue
-      const h = homes[id]
-      const distance = (h.z + h.d / 2 - z) / vz
-      if (distance <= 0 || distance > 2.68) continue
-      const hitY = y + distance * vy - h.floor
-      if (hitY >= 0 && hitY <= 2.126 && Math.abs(x + distance * vx - h.x) < 0.585) return id
-    }
-    for (const id of Object.keys(targets) as Target[]) {
-      const [a, b, c] = id === 'boat' && z < -40 ? [docked.x, 0.56, docked.z] : targets[id]!
+      selected: string | undefined
+    const vx = -Math.sin(yaw) * Math.cos(pitch) || 1e-9,
+      vy = Math.sin(pitch) || 1e-9,
+      vz = -Math.cos(yaw) * Math.cos(pitch) || 1e-9
+    const extra = this.focusExtra?.(s)
+    const count = stations.length + (extra?.length ?? 0)
+    for (let i = 0; i < count; i++) {
+      const target = stations[i] ?? extra![i - stations.length]
+      const { id, pos, half, range = 2.68 } = target
+      const open = (id === 'cabin' || id === 'sauna') && s.door[id] ? id : null
+      const [a, b, c] = open ? openDoors[open] : id === 'boat' && z < -40 ? dockedPoint : pos
       const dx = a - x,
         dy = b - y,
         dz = c - z
-      const dist = Math.hypot(dx, dy, dz)
-      if (dist > (id === 'boat' ? 3.4 : 2.68)) continue
-      const alignment = (vx * dx + vy * dy + vz * dz) / dist
-      const score = 1 - alignment + dist * 0.009
-      if (alignment < 0.79 || score >= best) continue
+      if (dx * dx + dy * dy + dz * dz > range * range) continue
+      const extent = open ? openHalf : half
+      let score = firstHit(dx, dy, dz, vx, vy, vz, extent, 0)
+      if (!Number.isFinite(score)) {
+        // Forgiveness only applies if the ray did not hit another object.
+        score = 5 + firstHit(dx, dy, dz, vx, vy, vz, extent, 0.08)
+      }
+      if (score >= best) continue
       if (!this.visible(x, z, a, c, s, id)) continue
       best = score
       selected = id

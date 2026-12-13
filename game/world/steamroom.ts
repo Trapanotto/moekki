@@ -18,7 +18,6 @@ function vihta(b: Batch, p: Palette, x: number, y: number, z: number) {
     m.side = DoubleSide
     return m
   })
-  b.pole(p.brass, x, y + 0.13, z - 0.062, 0.017, 0.17, half)
   b.add(new TorusGeometry(0.063, 0.006, 6, 18), p.pine, x, y + 0.08, z)
   for (let i = 0; i < 34; i++) {
     const phi = i * 2.399
@@ -153,7 +152,11 @@ export function saunaFurniture(root: Group, p: Palette) {
   for (let i = 0; i < 4; i++) b.board(p.ash, 1.145, 0.81, 1.077 + i * 0.04, 0.18, 0.016, 0.032)
   b.board(p.white, 1.15, 0.837, 1.137, 0.117, 0.039, 0.079, 0.014, 0.17)
   candles(b, p, root, 1.635, 0.792, 1.154)
-  vihta(b, p, 1.912, 1.799, -1.518)
+  b.pole(p.brass, 1.912, 1.929, -1.58, 0.017, 0.17, half)
+  const twigs = new Batch()
+  vihta(twigs, p, 0, 0.05, 0)
+  const whisk = twigs.finish(root, false)
+  whisk.position.set(1.912, 1.749, -1.518)
   // Soapstone surround, timber bucket stand, steam vents and slate floor.
   for (let j = 0; j < 6; j++)
     for (let i = 0; i < 2; i++) {
@@ -220,6 +223,7 @@ export function saunaFurniture(root: Group, p: Palette) {
   light(root, 0.084, 1.68, 0.29, 0.87, 3.88, 0xffc290)
   light(root, 0.996, 0.461, 0.4, 0.36, 1.66, 0xffad51)
   b.finish(root)
+  return whisk
 }
 export function stove(b: Batch, p: Palette, sx: number, sz: number, sauna: boolean) {
   b.board(p.slate, sx, 0.031, sz, 1.167, 0.074, 1.12, 0.018)

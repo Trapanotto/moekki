@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { arrive, act, tick, encode, restore, brewingTime } from '../game/evening.ts'
+import { arrive, act, tick, encode, restore, brewingTime, boilTime, prompt } from '../game/evening.ts'
 import { Grounds, homes, targets, start, floor, dockX } from '../game/grounds.ts'
 import { Player } from '../game/player.ts'
 
@@ -14,6 +14,14 @@ test('fire needs a log, a full stove rejects extra wood, fuel runs out', () => {
   for (let i = 0; i < 4; i++) act(s, 'chop')
   assert.equal(s.wood, 4)
   act(s, 'hearth')
+  assert.equal(s.fuel.hearth, 0)
+  assert.equal(s.laid.hearth, true)
+  assert.equal(s.wood, 3)
+  assert.deepEqual(restore(encode(s)), s)
+  assert.match(prompt(s, 'hearth'), /anzünden/)
+  act(s, 'hearth')
+  assert.equal(s.laid.hearth, false)
+  assert.equal(s.wood, 3)
   act(s, 'hearth')
   act(s, 'hearth')
   assert.equal(s.wood, 2)
@@ -31,18 +39,22 @@ test('sauna needs water, hot stones and recovery between pours', () => {
   assert.equal(s.steam, 0)
   act(s, 'chop')
   act(s, 'kiuas')
+  act(s, 'kiuas')
   const open = structuredClone(s)
   act(open, 'sauna')
-  tick(s, 13)
-  tick(open, 13)
+  const gust = structuredClone(open)
+  tick(s, 34)
+  tick(open, 34)
+  tick(gust, 34, 2.2)
+  assert.ok(gust.heat < open.heat)
   assert.ok(s.heat >= 60 && open.heat < 60)
   act(s, 'ladle')
   act(s, 'ladle')
   assert.equal(s.water, 2)
   assert.equal(s.steam, 9)
-  tick(s, 15)
+  tick(s, 20)
   act(s, 'ladle')
-  tick(s, 15)
+  tick(s, 20)
   act(s, 'ladle')
   assert.equal(s.water, 0)
   tick(s, 15)
@@ -61,7 +73,16 @@ test('the heat model integrates over a fire going out', () => {
 })
 test('one brew gives three sips and cannot be poured twice', () => {
   const s = arrive()
+  tick(s, 20)
+  assert.equal(s.brew, 0)
   act(s, 'coffee')
+  assert.equal(s.coffee, 0)
+  assert.equal(s.kettle, 'water')
+  tick(s, brewingTime * 2)
+  assert.equal(s.brew, boilTime)
+  assert.match(prompt(s, 'coffee'), /mahlen/)
+  act(s, 'coffee')
+  assert.equal(s.kettle, 'coffee')
   assert.equal(s.coffee, 0)
   tick(s, brewingTime)
   act(s, 'coffee')
@@ -144,6 +165,7 @@ function walker(x, z, id) {
     () => {},
   )
   const [a, b, c] = targets[id]
+  if (id === 'sauna') player.s.door.sauna = false
   const y = floor(x, z) + 1.65
   Object.assign(player.view, {
     x,
@@ -170,6 +192,7 @@ test('all stations can be targeted, including kettle and fire beneath it', () =>
     ['kiuas', -2.55, -5.71],
     ['bench', -2.1, -5.62],
     ['ladle', -2.33, -5.94],
+    ['vihta', -1.8, -5.95],
     ['boat', -8.75, -12],
     ['ladder', -8.2, -12],
     ['water', -8.2, -9.2],
@@ -198,5 +221,42 @@ test('photo mode prevents accidentally using a station and action delay prevents
   p.photo = false
   p.interact()
   p.interact()
+  assert.equal(p.s.wood, 0)
+  for (let i = 0; i < 40; i++) p.update(1 / 60, false)
   assert.equal(p.s.wood, 2)
+})
+
+test('aim follows an open door and rejects the empty frame and nearby air', () => {
+  const g = new Grounds(),
+    s = arrive()
+  assert.equal(g.focus(s, -2.2, 2.09, -2.65, 0, 0), undefined)
+  assert.equal(g.focus(s, -2.2, 2.09, -5.75, Math.PI, 0), undefined)
+  assert.equal(g.focus(s, -2.2, 2.09, -5.75, Math.atan2(0.64, -2.34), -0.23), 'sauna')
+  assert.equal(g.focus(s, -2.7, 1.94, 3.1, 0, 0), undefined)
+  assert.equal(g.focus(s, -2.7, 1.94, 3.1, 0, -0.42), 'coffee')
+  assert.equal(g.focus(s, -2.7, 1.94, 3.1, 0, -0.68), 'pit')
+})
+test('extra targets respect occlusion and compete on distance with built-in objects', () => {
+  const g = new Grounds(),
+    s = arrive()
+  g.focusExtra = () => [{ id: 'note', pos: [4, 1.73, 2], half: [0.1, 0.1, 0.1] }]
+  assert.equal(g.aim(s, 4, 1.73, 4, 0, 0), 'cabin')
+  s.door.cabin = true
+  assert.equal(g.aim(s, 4, 1.73, 4, 0, 0), 'note')
+  assert.equal(g.focus(s, 4, 1.73, 4, 0, 0), undefined)
+  assert.equal(g.aim(s, 4, 1.73, 4.9, 0, 0), undefined)
+})
+
+test('older automatic brews continue after loading, staged logs and paused brewing persist', () => {
+  const s = arrive()
+  delete s.kettle
+  delete s.laid
+  s.brew = 8
+  const migrated = restore(encode(s))
+  assert.equal(migrated.kettle, 'coffee')
+  assert.deepEqual(migrated.laid, { pit: false, kiuas: false, hearth: false })
+  tick(migrated, 6)
+  assert.equal(migrated.brew, brewingTime)
+  assert.equal(restore(encode({ ...migrated, kettle: 'water' })), null)
+  assert.equal(restore(encode({ ...migrated, laid: { ...migrated.laid, pit: true } })), null)
 })

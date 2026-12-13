@@ -4,6 +4,7 @@ export const moments = {
   fire: 'Ein Feuer im Kamin',
   coffee: 'Ein Schluck heißer Kaffee',
   steam: 'Löyly auf heißen Steinen',
+  vihta: 'Birkenduft in der Sauna',
   swim: 'Ins kalte Wasser',
   sky: 'Nordlicht über dem Steg',
   row: 'Mit dem Boot auf dem See',
@@ -23,6 +24,7 @@ export type Target =
   | 'chop'
   | 'water'
   | 'ladle'
+  | 'vihta'
   | 'coffee'
   | 'sip'
   | 'candle'
@@ -40,9 +42,11 @@ export type Evening = {
   water: number
   coffee: number
   brew: number
+  kettle: 'empty' | 'water' | 'coffee'
   heat: number
   steam: number
   fuel: Record<Stove, number>
+  laid: Record<Stove, boolean>
   door: Record<Door, boolean>
   lamp: boolean
   radio: number
@@ -57,9 +61,11 @@ export function arrive(): Evening {
     water: 0,
     coffee: 0,
     brew: 0,
+    kettle: 'empty',
     heat: 12,
     steam: 0,
     fuel: { hearth: 0, kiuas: 0, pit: 145 },
+    laid: { hearth: false, kiuas: false, pit: false },
     door: { cabin: false, sauna: true },
     lamp: false,
     candle: true,
@@ -72,17 +78,22 @@ export function remember(s: Evening, m: Memory) {
 }
 export const maxWood = 4
 export const brewingTime = 14
+export const boilTime = 7
 export const hot = 60
-export function tick(s: Evening, dt: number) {
+export function tick(s: Evening, dt: number, wind = 0) {
   s.seconds += dt
   const burn = Math.min(s.fuel.kiuas, dt)
-  const gain = s.door.sauna ? 0.049 : 0.086
-  const cooling = s.door.sauna ? 0.03 : 0.007
+  const draft = Math.max(0, Math.min(4, wind))
+  const gain = s.door.sauna ? 0.018 / (1 + 0.16 * draft) : 0.031 / (1 + 0.012 * draft)
+  const cooling = s.door.sauna ? 0.025 + 0.006 * draft : 0.006 + 0.0004 * draft
   const peak = 88 - (88 - s.heat) * Math.exp(-gain * burn)
   s.heat = 12 + (peak - 12) * Math.exp(-cooling * (dt - burn))
   s.steam = Math.max(0, s.steam - dt)
-  if (s.fuel.pit > 0 && !s.coffee) s.brew = Math.min(brewingTime, s.brew + Math.min(dt, s.fuel.pit))
-  if (s.fuel.pit <= 0) s.brew = Math.max(0, s.brew - dt * 0.1)
+  if (s.kettle !== 'empty') {
+    const heating = Math.min(dt, s.fuel.pit)
+    const limit = s.kettle === 'water' ? boilTime : brewingTime
+    s.brew = Math.max(0, Math.min(limit, s.brew + heating) - (dt - heating) * 0.1)
+  }
   for (const id of ['pit', 'hearth', 'kiuas'] as const) s.fuel[id] = Math.max(0, s.fuel[id] - dt)
 }
 const place = { hearth: 'Kamin', kiuas: 'Saunaofen', pit: 'Lagerfeuer' }
@@ -92,6 +103,7 @@ export const names: Record<Target, string> = {
   chop: 'Holz spalten',
   water: 'Eimer füllen',
   ladle: 'Aufguss machen',
+  vihta: 'Vihta · Mit Birkenzweigen abklopfen',
   coffee: 'Kaffee einschenken',
   sip: 'Kaffee trinken',
   radio: 'Hüttenradio',
@@ -123,27 +135,79 @@ export function prompt(s: Evening, id: Target): string {
     case 'kiuas':
       return (
         place[id] +
-        (s.fuel[id] > 0 ? ' · Holz nachlegen' : ' anzünden') +
+        (s.fuel[id] > 0 ? ' · Holz nachlegen' : s.laid[id] ? ' anzünden' : ' · Scheit einlegen') +
         (id === 'kiuas' ? ' · ' + Math.round(s.heat) + ' °C' : '')
       )
     case 'ladle':
       return 'Aufguss · ' + Math.round(s.heat) + ' °C'
-    case 'coffee':
-      return s.coffee
-        ? 'Kaffee trinken'
-        : s.brew < brewingTime && s.fuel.pit > 0
-          ? 'Kaffee zieht · ' + Math.ceil(brewingTime - s.brew) + ' s'
-          : names.coffee
+    case 'coffee': {
+      if (s.coffee) return 'Kaffee trinken'
+      if (s.brew >= brewingTime) return names.coffee
+      if (!s.fuel.pit) return 'Kanne kalt · Lagerfeuer anzünden'
+      if (s.kettle === 'empty') return 'Trinkwasser aufsetzen'
+      if (s.kettle === 'water')
+        return s.brew < boilTime
+          ? 'Wasser erhitzt sich · ' + Math.ceil(boilTime - s.brew) + ' s'
+          : 'Kaffeebohnen mahlen und aufbrühen'
+      return 'Kaffee zieht · ' + Math.ceil(brewingTime - s.brew) + ' s'
+    }
     default:
       return names[id]
   }
 }
 export type Result = { message?: string; mode?: Mode; effect?: Target }
+export type Variant = 'boil' | 'grind' | 'ignite'
+export type Intent = { id: Target; variant?: Variant }
+
+// Resolve what the player meant before moving the hands. Inventory, memories
+// and fuel remain untouched until the motion reaches its contact frame.
+export function plan(s: Evening, id: Target): Intent | string {
+  switch (id) {
+    case 'chop':
+      if (s.wood === maxWood) return 'Die Arme sind voll. Lege Holz am Feuer nach.'
+      break
+    case 'pit':
+    case 'hearth':
+    case 'kiuas':
+      if (s.laid[id]) return { id, variant: 'ignite' }
+      if (s.fuel[id] > 180) return 'Das Feuer hat genug Holz.'
+      if (!s.wood) return 'Spalte zuerst Holz am Hackklotz vor der Hütte.'
+      break
+    case 'water':
+      if (s.water === 3) return 'Der Eimer ist voll.'
+      break
+    case 'ladle':
+      if (!s.water) return 'Fülle den Eimer am Steg.'
+      if (s.heat < hot)
+        return s.fuel.kiuas
+          ? 'Die Steine brauchen noch etwas Zeit. Warte bis 60 °C.'
+          : 'Heize zuerst den Saunaofen an.'
+      if (s.steam > 4) return 'Genieße den Dampf.'
+      break
+    case 'vihta':
+      if (s.heat < hot) return 'In der warmen Sauna duften die Birkenblätter. Warte bis 60 °C.'
+      break
+    case 'coffee':
+      if (s.coffee) return { id: 'sip' }
+      if (s.brew >= brewingTime) return { id }
+      if (!s.fuel.pit) return 'Entfache das Lagerfeuer unter der Kanne.'
+      if (s.kettle === 'empty') return { id, variant: 'boil' }
+      if (s.kettle === 'water' && s.brew >= boilTime) return { id, variant: 'grind' }
+      return s.kettle === 'water' ? 'Warte, bis das Wasser kocht.' : 'Lass den Kaffee noch kurz ziehen.'
+    case 'sip':
+      if (!s.coffee) return 'Die Kaffeekanne hängt am Lagerfeuer.'
+      break
+  }
+  return { id }
+}
 export function act(s: Evening, id: Target): Result {
-  const hint = (message: string) => ({ message })
+  const intent = plan(s, id)
+  return typeof intent === 'string' ? { message: intent } : commit(s, intent)
+}
+export function commit(s: Evening, { id, variant }: Intent): Result {
   const done = (message?: string) => {
     // Keep the lamp in hand in the dark. New supplies still go in the pack.
-    if (!s.lamp) {
+    if (!s.lamp && !variant) {
       if (id === 'chop') s.held = 'wood'
       if (id === 'coffee' || id === 'water') s.held = id
     }
@@ -164,48 +228,50 @@ export function act(s: Evening, id: Target): Result {
       s[id] = !s[id]
       return done()
     case 'chop':
-      if (s.wood === maxWood) return hint('Die Arme sind voll. Lege Holz am Feuer nach.')
       s.wood = Math.min(maxWood, s.wood + 2)
       remember(s, 'wood')
       return done(s.wood + ' Scheite · Kamin, Sauna oder Lagerfeuer')
     case 'pit':
     case 'hearth':
     case 'kiuas':
-      if (s.fuel[id] > 180) return hint('Das Feuer hat genug Holz.')
-      if (!s.wood) return hint('Spalte zuerst Holz am Hackklotz vor der Hütte.')
-      s.wood--
+      if (variant === 'ignite') s.laid[id] = false
+      else {
+        s.wood--
+        if (!s.fuel[id]) {
+          s.laid[id] = true
+          return done('Das Holz liegt bereit. Zünde jetzt das Feuer an.')
+        }
+      }
       s.fuel[id] += 150
       if (id === 'hearth') remember(s, 'fire')
       return done(id === 'kiuas' ? 'Die Steine heizen auf. Wasser gibt es am Steg.' : place[id] + ' knistert')
     case 'water':
-      if (s.water === 3) return hint('Der Eimer ist voll.')
       s.water = 3
       return done('Seewasser für drei Aufgüsse')
+    case 'vihta':
+      remember(s, 'vihta')
+      return done('Vihta · Die Birkenblätter duften')
     case 'ladle':
-      if (!s.water) return hint('Fülle den Eimer am Steg.')
-      if (s.heat < hot)
-        return hint(
-          s.fuel.kiuas
-            ? 'Die Steine brauchen noch etwas Zeit. Warte bis 60 °C.'
-            : 'Heize zuerst den Saunaofen an.',
-        )
-      if (s.steam > 4) return hint('Genieße den Dampf.')
       s.water--
       s.steam = 9
       s.heat -= 7
       remember(s, 'steam')
       return done('Löyly · Der Dampf steigt auf')
     case 'coffee':
-      if (s.coffee) return act(s, 'sip')
-      if (s.brew < brewingTime)
-        return hint(
-          s.fuel.pit ? 'Lass den Kaffee noch kurz ziehen.' : 'Entfache das Lagerfeuer unter der Kanne.',
-        )
+      if (variant === 'boil') {
+        s.kettle = 'water'
+        s.brew = 0
+        return done('Wenn das Wasser kocht, mahle die Bohnen an der Kanne.')
+      }
+      if (variant === 'grind') {
+        s.kettle = 'coffee'
+        return done('Frisch gemahlen · Der Kaffee zieht')
+      }
+      s.kettle = 'empty'
       s.brew = 0
       s.coffee = 3
       return done('Heißer Kaffee · F zum Trinken')
     case 'sip':
-      if (!s.coffee) return hint('Die Kaffeekanne hängt am Lagerfeuer.')
       s.coffee--
       remember(s, 'coffee')
       return done(s.coffee ? 'Ein warmer Schluck' : 'Der letzte Schluck')
@@ -215,9 +281,6 @@ export function act(s: Evening, id: Target): Result {
     case 'boat':
       remember(s, 'row')
       return { mode: 'float', effect: id }
-    case 'pier':
-      remember(s, 'sky')
-      return { mode: id }
     default:
       return { mode: id }
   }
@@ -231,6 +294,8 @@ export function restore(json: string | null): Evening | null {
     const { version, state: s } = JSON.parse(json)
     if (s && !Object.hasOwn(s, 'radio')) s.radio = 0
     if (s && !Object.hasOwn(s, 'held')) s.held = s.coffee ? 'coffee' : null
+    if (s && !Object.hasOwn(s, 'kettle')) s.kettle = s.brew > 0 ? 'coffee' : 'empty'
+    if (s && !Object.hasOwn(s, 'laid')) s.laid = { hearth: false, kiuas: false, pit: false }
     if (
       version !== 1 ||
       !within(s.seconds, 1e9) ||
@@ -240,9 +305,16 @@ export function restore(json: string | null): Evening | null {
       (s.held !== null && (!['wood', 'water', 'coffee'].includes(s.held) || !s[s.held])) ||
       !count(s.radio, 2) ||
       !within(s.brew, brewingTime) ||
+      !['empty', 'water', 'coffee'].includes(s.kettle) ||
+      (s.kettle === 'water' && s.brew > boilTime) ||
+      (s.kettle === 'empty' && s.brew !== 0) ||
+      (s.kettle !== 'empty' && s.coffee > 0) ||
       !within(s.heat, 88) ||
       !within(s.steam, 9) ||
       ![s.fuel.pit, s.fuel.kiuas, s.fuel.hearth].every((x) => within(x, 330)) ||
+      !['pit', 'hearth', 'kiuas'].every(
+        (id) => typeof s.laid[id] === 'boolean' && !(s.laid[id] && s.fuel[id]),
+      ) ||
       ![s.door.cabin, s.door.sauna, s.lamp, s.candle].every((x) => typeof x === 'boolean') ||
       !Array.isArray(s.memories) ||
       s.memories.length > Object.keys(moments).length ||

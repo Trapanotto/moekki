@@ -10,9 +10,11 @@ import {
 } from '../engine/index.ts'
 import { envelope, smooth, type Gesture } from '../gesture.ts'
 import type { Evening } from '../evening.ts'
-import { pitX, pitZ, targets, clamp, type Point } from '../grounds.ts'
+import { chopX, chopZ, pitX, pitZ, targets, clamp, type Point } from '../grounds.ts'
 import { Batch, glow, tau, type Palette } from './kit.ts'
 import { hands } from './hands.ts'
+import { alignGrip, approachGrip } from './grasp.ts'
+import { coffeeKit } from './coffeeKit.ts'
 import { coffee, firewood, handGesture, handoff } from './carry.ts'
 import { stormlight } from './stormlight.ts'
 import type { lodge } from './lodge.ts'
@@ -60,8 +62,9 @@ export function rituals(
   rig.scale.setScalar(0.46)
   camera.add(rig)
   const { left, right } = hands(rig, p)
-  const { cup, surface, steam } = coffee(rig, p)
+  const { cup, surface, steam, hold } = coffee(rig, p)
   const pour = coffeeJet(rig)
+  const brewer = coffeeKit(rig, p)
   const wood = firewood(rig, p)
   const lamp = new Group()
   const oil = stormlight(lamp, p)
@@ -98,20 +101,37 @@ export function rituals(
   }
   // Project the wrist onto the line of sight to the moving tool. Interpolate
   // from below the frame to avoid snapping on when a hand first reaches out.
-  function reach(which: typeof right, prop: Node3D, offset: Point, amount: number, twist: number, sign = 1) {
+  function reach(
+    which: typeof right,
+    prop: Node3D,
+    offset: Point,
+    amount: number,
+    twist: number,
+    sign = 1,
+    axis: Point = [1, 0, 0],
+  ) {
     if (!amount) return
-    const target = worldToGrip(prop, offset)
+    const target = rig.worldToLocal(prop.localToWorld(point.set(...offset)))
     if (target.z > -0.11 || Math.abs(target.x / target.z) > 1.26 || Math.abs(target.y / target.z) > 0.95)
       return
-    target.lerp(back.set(0.32 * sign, -0.48, -0.24), 1 - amount)
-    which.hold(target.toArray(), [0.12, -0.1 * sign, twist], 1 - amount)
+    const along = rig
+      .worldToLocal(prop.localToWorld(back.set(...axis).add(destination.set(...offset))))
+      .sub(target)
+    const { point: palm, depth } = approachGrip(target, sign, amount)
+    const grip = alignGrip(along, twist)
+    const open = 1 - smooth(0.52, 1, amount)
+    const pose = new Quaternion().slerpQuaternions(rest, grip, smooth(0.06, 0.86, amount))
+    which.hold(palm.toArray(), pose, open * 0.76, open * 0.61, 0.1 * amount * open, depth)
   }
   let settle = 0
   return (s: Evening, t: number, dt: number, v?: View, action?: Gesture, photo = false) => {
     action = handGesture(action)
     const a = action?.id,
       u = action?.progress ?? 0
-    const pouring = a === 'coffee' ? u : 0,
+    const variant = action?.variant
+    const prep = variant === 'boil' || variant === 'grind'
+    const grinding = variant === 'grind'
+    const pouring = a === 'coffee' && !prep ? u : 0,
       drinking = a === 'sip' ? u : 0
     const pickup = envelope(pouring, 0.217, 0.789) * smooth(handoff, 0.184, pouring)
     const tilt = envelope((pouring - 0.1) / 0.78, 0.213, 0.752)
@@ -123,6 +143,14 @@ export function rituals(
       0.0036 * Math.sin(t * 1.58 + 0.17 * Math.sin(t * 0.67)) - settle * 0.0051 * Math.cos(stride * 2 - 0.34)
     left.hide()
     right.hide()
+    left.elbowOffset.set(0, 0, 0)
+    right.elbowOffset.set(0, 0, 0)
+    yard.handle.rotation.y = 0
+    yard.bow.rotation.z = 0
+    yard.lid.rotation.x = 0
+    yard.liquid.visible = false
+    const { flask, grinder, crank, knob, grounds, spout, water, grains } = brewer
+    flask.visible = grinder.visible = grounds.visible = grains.visible = water.visible = false
     cup.visible = wood.visible = lamp.visible = match.visible = false
     rig.visible = !!v && !photo
     rig.updateWorldMatrix(true, false)
@@ -154,12 +182,13 @@ export function rituals(
       return
     }
     const free = v.mode !== 'float' && v.mode !== 'dip'
-    const holding = a === 'coffee' || a === 'sip'
-    const busy = !!a && a !== 'sip' && a !== 'coffee' && a !== 'lamp'
+    const holding = !!pouring || a === 'sip'
+    const busy = prep || (!!a && a !== 'sip' && a !== 'coffee' && a !== 'lamp')
     cup.visible = holding
     if (holding) {
       const reach = Math.max(1, 0.85 / camera.aspect)
-      const drain = s.coffee + (a === 'sip' ? 1 - smooth(0.37, 0.69, drinking) : 0)
+      const drain =
+        s.coffee + (a === 'sip' ? Number(action?.committed !== false) - smooth(0.37, 0.69, drinking) : 0)
       const fill = smooth(0.333, 0.755, pouring)
       const fullness = a === 'coffee' ? fill : drain / 3
       const stowed = s.held !== 'coffee' || s.lamp
@@ -192,21 +221,108 @@ export function rituals(
       surface.scale.z = 1.013 / Math.cos(surface.rotation.x)
       surface.position.y = Math.min(height, 0.053 - 0.056 * Math.abs(Math.tan(surface.rotation.x)))
       steam(t, 0.51 * fullness)
-      point
-        .set(0.112 + 0.006 * lift, 0.003, 0.014)
-        .applyQuaternion(cup.quaternion)
-        .add(cup.position)
-      right.hold(point.toArray(), [cup.rotation.x - 0.08, -0.4, -0.133])
+      hold(right)
     }
     if (pouring) {
       const on = envelope(pouring, 0.16, 0.888) * smooth(handoff, 0.155, pouring)
       const grip = rig.worldToLocal(yard.bail.getWorldPosition(point))
-      if (pickup < 1) grip.lerp(back.set(-0.31, -0.43, -0.34), 1 - on)
-      left.hold(grip.toArray(), [-0.57, 0.036, 0.42 - 0.17 * tilt], 1 - on)
+      const pose = approachGrip(grip, -1, on)
+      const loop = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI * 0.5)
+      loop.premultiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -1.75 - 0.21 * tilt))
+      left.elbowOffset.set(-0.257 * on, 0.12 * on, 0.06)
+      left.hold(
+        pose.point.toArray(),
+        new Quaternion().slerpQuaternions(rest, loop, on),
+        0.71 * (1 - on),
+        0.25 * (1 - on),
+        0,
+        pose.depth,
+      )
       rig.worldToLocal(yard.spoutTip.getWorldPosition(tip))
       rig.worldToLocal(surface.getWorldPosition(level))
     }
     pour(t, pouring, tip, level)
+
+    if (prep) {
+      // The free hand lifts the kettle and tilts the bail away from the
+      // lid. Both pouring paths end on the moving liquid, in rig space.
+      const lift =
+        envelope(u, grinding ? 0.622 : 0.316, 0.815) *
+        smooth(grinding ? 0.49 : handoff, grinding ? 0.615 : 0.303, u)
+      const open = envelope((u - (grinding ? 0.51 : 0.236)) / (grinding ? 0.417 : 0.7), 0.3, 0.811)
+      kettle.position.lerp(rig.localToWorld(destination.set(-0.091, -0.286, -0.625)), lift)
+      kettle.quaternion.slerpQuaternions(rest, camera.quaternion, lift)
+      kettle.scale.setScalar(1 + (0.578 * rig.scale.x - 1) * lift)
+      yard.bow.rotation.z = 1.23 * lift
+      yard.lid.rotation.x = -1.94 * open
+      yard.liquid.visible = true
+      const coffee = smooth(0.64, 0.772, u) * Number(grinding)
+      yard.liquid.material.color.set(grinding && coffee > 0.47 ? '#351903' : '#566b76')
+      yard.liquid.position.y = grinding ? 0.235 : 0.068 + 0.167 * smooth(0.347, 0.775, u)
+      yard.liquid.scale.setScalar(grinding ? 1.07 : 1.31 - 0.24 * smooth(0.347, 0.775, u))
+      rig.worldToLocal(yard.liquid.getWorldPosition(level))
+      const taking = grinding ? smooth(0.488, 0.588, u) : smooth(handoff, 0.22, u)
+      const raise = taking * (1 - smooth(0.869, 0.997, u))
+      if (raise > 0) {
+        const hand = approachGrip(rig.worldToLocal(yard.bail.getWorldPosition(point)), -1, raise)
+        const loop = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI * 0.5)
+        loop.premultiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -1.75))
+        left.hold(
+          hand.point.toArray(),
+          new Quaternion().slerpQuaternions(rest, loop, raise),
+          0.66 * (1 - raise),
+          0.12,
+          0,
+          hand.depth,
+        )
+      }
+      if (!grinding) {
+        flask.visible = true
+        const raised = envelope(u, 0.308, 0.802) * smooth(handoff, 0.284, u)
+        const tipOver = envelope((u - 0.246) / 0.597, 0.228, 0.817)
+        flask.position.set(
+          0.213 - 0.129 * tipOver,
+          0.092 * raised - 0.014 + 0.66 * (raised - 1) + sway,
+          -0.571,
+        )
+        flask.rotation.set(0.13, -0.083, 0.159 + 1.691 * tipOver)
+        rig.worldToLocal(spout.getWorldPosition(tip))
+        brewer.stream(tip, level, smooth(0.318, 0.396, u) * (1 - smooth(0.708, 0.776, u)), false, t)
+        point.set(0.026, -0.011, 0).applyQuaternion(flask.quaternion).add(flask.position)
+        right.hold(point.toArray(), flask.quaternion, 0.228, 0.31)
+      } else {
+        // A full rotation moves the knob in 3D. Use that very point for
+        // the hand so a change of crank speed cannot make the grip slip.
+        const work = smooth(handoff, 0.198, u) * (1 - smooth(0.415, 0.524, u))
+        if (work > 0) {
+          grinder.visible = true
+          const spin = smooth(0.168, 0.44, u) * tau * 1.82
+          grinder.position.set(-0.054 + 0.006 * Math.sin(spin), -0.135 - 0.486 * (1 - work) + sway, -0.483)
+          grinder.rotation.set(0.162, 0.24, 0.015 * Math.cos(spin))
+          crank.rotation.y = spin
+          point.set(-0.019, 0.002, 0).applyQuaternion(grinder.quaternion).add(grinder.position)
+          left.hold(point.toArray(), [0.12, 0.4, -0.09], 0.148, 0.3)
+          rig.worldToLocal(knob.getWorldPosition(point))
+          point.y += 0.024
+          right.hold(point.toArray(), [0.12 + 0.09 * Math.sin(spin), -0.62, 0.79], 0.158, 0.31)
+        }
+        const serving = smooth(0.491, 0.638, u) * (1 - smooth(0.819, 0.954, u))
+        if (serving > 0) {
+          grounds.visible = true
+          const tipOver = smooth(0.599, 0.695, u) * (1 - smooth(0.794, 0.893, u))
+          grounds.position.set(
+            0.126 - 0.152 * tipOver,
+            0.023 + 0.028 * tipOver - 0.584 * (1 - serving),
+            -0.558,
+          )
+          grounds.rotation.set(0.151, 0, 1.914 * tipOver)
+          point.set(0.017, -0.009, 0.003).applyQuaternion(grounds.quaternion).add(grounds.position)
+          right.hold(point.toArray(), grounds.quaternion, 0.173, 0.146)
+          tip.set(-0.02, 0.026, 0).applyQuaternion(grounds.quaternion).add(grounds.position)
+          brewer.stream(tip, level, smooth(0.638, 0.681, u) * (1 - smooth(0.747, 0.795, u)), true, t)
+        }
+      }
+    }
 
     if ((free || a === 'lamp') && (a === 'lamp' || s.lamp) && !pouring && !busy) {
       const light = a === 'lamp' ? (s.lamp ? u : 1 - u) : 1
@@ -230,17 +346,60 @@ export function rituals(
     }
     const start = smooth(handoff, 0.174, u)
     const amount = envelope(u, 0.237, 0.74) * start
-    if (a === 'ladle') reach(right, sauna.ladle, [0.301, 0.349, 0.045], amount, -0.26)
-    if (a === 'water') reach(left, yard.bucket, [0, 0.584, 0], amount, 1.29, -1)
+    if (a === 'ladle')
+      reach(right, sauna.ladle, [0.301, 0.349, 0.045], amount, -0.26, 1, [0.197, 0.308, 0.043])
+    if (a === 'vihta') reach(right, sauna.vihta, [0, 0, 0], amount, -0.36, 1, [0, 1, 0])
+    if (a === 'water') {
+      left.elbowOffset.set(0.128, 0.055, 0.08)
+      yard.bucket.position.z -= 0.26 * envelope(u, 0.28, 0.7)
+      reach(left, yard.bucket, [0, 0.584, 0], amount, -1.29, -1)
+    }
     if (a === 'sauna' || a === 'cabin') {
       const house = a === 'sauna' ? sauna : cabin
       reach(left, house.hinge, [0.947, 1.101, v.z > targets[a]![2] ? 0.144 : -0.144], amount, 1.37, -1)
     }
     if (a === 'chop') {
-      reach(right, yard.handle, [0.723, 0.165, 0], start * envelope(u, 0.115, 0.731), -1.41)
-      reach(left, yard.handle, [0.492, 0.141, 0], start * envelope(u, 0.161, 0.707), 1.48, -1)
+      const angle = Math.atan2(chopZ - v.z, v.x - chopX) + 0.54
+      yard.handle.rotation.y = Math.atan2(Math.sin(angle), Math.cos(angle)) * envelope(u, 0.25, 0.61)
+      yard.handle.rotation.z *= 0.74
+      yard.handle.position.y -= 0.195 * Math.sin(Math.min(1, u * 2) * Math.PI)
+      left.elbowOffset.set(-0.087, -0.025, 0)
+      right.elbowOffset.set(0.062, 0.027, 0)
+      reach(
+        right,
+        yard.handle,
+        [0.723, 0.167, 0],
+        start * envelope(u, 0.115, 0.731),
+        1.41,
+        1,
+        [0.789, 0.09, 0],
+      )
+      reach(
+        left,
+        yard.handle,
+        [0.474, 0.138, 0],
+        start * envelope(u, 0.161, 0.707),
+        -1.48,
+        -1,
+        [0.789, 0.09, 0],
+      )
     }
-    if (a === 'pit' || a === 'kiuas' || a === 'hearth') {
+    if (variant === 'ignite') {
+      const [x, y, z] = targets[a!]!
+      const center = rig.worldToLocal(
+        point.set(x, a === 'pit' ? y : y - (a === 'hearth' ? 0.486 : 0.29), a === 'pit' ? z : z + 0.452),
+      )
+      const brush = Math.sin(Math.PI * smooth(0.17, 0.295, u))
+      const press = smooth(0.314, 0.699, u) * (1 - smooth(0.74, 0.965, u))
+      center.multiplyScalar(0.826 / Math.max(0.1, center.length()))
+      match.visible = true
+      match.position.set(0.123 - 0.116 * brush, -0.149 - 0.54 * (1 - amount) - 0.074 * brush, -0.47)
+      match.position.lerp(center, press)
+      flare.visible = u > 0.234 && u < 0.75
+      flare.scale.y = 0.92 + 0.114 * Math.sin(t * 48)
+      const grip = back.copy(match.position).add(destination.set(0.091, -0.013, 0.068))
+      right.hold(grip.toArray(), [0.72, -0.73, -0.637], 0.173, 0.21)
+    } else if (a === 'pit' || a === 'kiuas' || a === 'hearth') {
       wood.visible = true
       const add = smooth(0.237, 0.72, u),
         drop = smooth(0.56, 0.82, u)
@@ -250,8 +409,23 @@ export function rituals(
       wood.position.lerp(focus, drop)
       wood.rotation.set(0.253 * add, -0.79 + 1.04 * drop, 0.31 - 0.65 * add)
       wood.scale.setScalar((1 + 0.86 * drop) * (1 - smooth(0.793, 0.881, u)))
-      const hand = back.set(0.189 - 0.11 * add, -0.138 - 0.382 * (1 - amount), -0.36 - 0.189 * add)
-      right.hold(hand.toArray(), [-1.12, 0.25, -0.38], smooth(0.54, 0.74, u))
+      for (const sign of [-1, 1]) {
+        const release = smooth(sign < 0 ? 0.42 : 0.53, sign < 0 ? 0.71 : 0.83, u)
+        const hand = sign < 0 ? left : right
+        const anchor = back
+          .set(sign * 0.11, -0.028, 0.044)
+          .applyQuaternion(wood.quaternion)
+          .add(wood.position)
+        const pose = approachGrip(anchor, sign, 1 - release)
+        hand.hold(
+          pose.point.toArray(),
+          [0.26, wood.rotation.y + 0.18 * sign, wood.rotation.z - sign * 1.36],
+          0.49 + 0.35 * release,
+          0.17,
+          0,
+          pose.depth,
+        )
+      }
     }
     if (a === 'radio') {
       const twist = smooth(0.274, 0.68, u)

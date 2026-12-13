@@ -12,6 +12,7 @@ import {
   PointLight,
   Points,
   Scene,
+  Texture,
   type Shader,
 } from './scene.ts'
 import { Device, type Program } from './gpu.ts'
@@ -84,6 +85,8 @@ function inFrame(o: Mesh, planes: Vector4[]) {
   return true
 }
 const identity = new Matrix4()
+const neutral = new Texture()
+neutral.data = new Uint8Array([255, 255, 255, 255])
 const flip = new Matrix4().makeScale(1, -1, 1)
 const bias = new Matrix4().makeScale(0.5, 0.5, 0.5).setPosition(0.5, 0.5, 0.5)
 export class Renderer {
@@ -167,16 +170,30 @@ export class Renderer {
     const { vertexShader, fragmentShader, uniforms } = source(i.mesh, i.style, this.scene, shadow, display)
     return (i[key] = { program: this.device.program(vertexShader, fragmentShader), uniforms })
   }
-  async compileAsync(scene: Scene) {
+  // Start linking batches while the CPU builds the rest of the world.
+  // Repeating the traversal only visits newly attached variants.
+  queue(scene: Scene, display = !this.target) {
     this.scene = scene
+    let linear = !display
+    if (display)
+      scene.traverse((o) => {
+        if (o instanceof LakeMirror) linear = true
+      })
     scene.traverse((o) => {
       if (!(o instanceof Mesh)) return
       for (const i of this.list(o)) {
-        this.variant(i, false, false)
-        if (!this.target) this.variant(i, false, true)
+        if (linear) this.variant(i, false, false)
+        if (display) this.variant(i, false, true)
         if (o.castShadow || (o.dynamicShadow && !i.style.transparent)) this.variant(i, true, false)
       }
     })
+    this.gl.flush()
+  }
+  queueScreen(quad: FullScreenQuad, display = false) {
+    this.variant(this.list(quad)[0], false, display)
+  }
+  async compileAsync(scene: Scene) {
+    this.queue(scene)
     await this.device.prepare()
   }
   private collect(o: Node3D) {
@@ -215,7 +232,7 @@ export class Renderer {
     if (program.bindings.has('modelViewMatrix'))
       d.uniform('modelViewMatrix', this.modelView.multiply(this.view, o.matrixWorld))
     d.uniform('cut', m.alphaTest)
-    d.uniform('map', m.map)
+    d.uniform('map', m.map ?? neutral)
     if (!shadow) {
       const fog = this.scene.fog
       d.uniform('haze', this.haze.set(fog.color.r, fog.color.g, fog.color.b, m.fog ? fog.density : 0))
@@ -238,9 +255,12 @@ export class Renderer {
       )
       d.uniform('roughness', m.roughness)
       d.uniform('metalness', m.metalness)
-      d.uniform('bumpScale', m.bumpScale)
-      d.uniform('relief', m.bumpMap)
-      d.uniform('emberMap', m.emissiveMap)
+      d.uniform('hasMap', !!m.map)
+      d.uniform('hasGrain', !!m.roughnessMap)
+      d.uniform('hasEmit', !!m.emissiveMap)
+      d.uniform('bumpScale', m.bumpMap ? m.bumpScale : 0)
+      d.uniform('relief', m.bumpMap ?? neutral)
+      d.uniform('emberMap', m.emissiveMap ?? neutral)
       d.uniform('receive', o.receiveShadow)
       d.uniform('sunDepth', this.lights.sunDepth)
       d.uniform('indoorDepth', this.lights.indoorDepth)

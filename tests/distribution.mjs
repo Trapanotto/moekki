@@ -22,7 +22,7 @@ try {
     })
     if (url.startsWith('file:')) await page.context().setOffline(true)
     await page.goto(url)
-    await page.waitForSelector('#start:enabled')
+    await page.waitForSelector('#start:enabled', { timeout: 40000 })
     await page.evaluate(() => document.fonts.ready)
     assert.ok(
       await page.evaluate(
@@ -62,7 +62,7 @@ try {
         }
       })
     await page.reload()
-    await page.waitForSelector('#start:enabled')
+    await page.waitForSelector('#start:enabled', { timeout: 40000 })
     assert.equal(await page.innerText('#start span'), 'Fortsetzen')
     await page.keyboard.press('v')
     await page.waitForSelector('#camera')

@@ -447,6 +447,12 @@ if(fineLight && !mirrored){
 
 `
 type Lodge = { base: Group; hinge: Group }
+// The compiler can work with the immutable lighting model before the
+// innermost rooms and their voxel fields have been populated.
+export const roomShader = {
+  functions: rooms + panes + illumination,
+  shade: roomInfo + '\n    illuminate(surfaceNormal,eye,interior,center,boxSize);\n  ' + matte,
+}
 export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures: Group) {
   const room = (building: Lodge) => ({
     value: occupancy(
@@ -470,13 +476,7 @@ export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures:
   const fireLight = { value: new Vector4() }
   const doorLight = { value: new Vector2() }
   scene.lighting = {
-    functions: rooms + panes + illumination,
-    shade:
-      roomInfo +
-      `
-    illuminate(surfaceNormal,eye,interior,center,boxSize);
-  ` +
-      matte,
+    ...roomShader,
     uniforms: {
       ...fields,
       fineLight,
