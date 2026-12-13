@@ -16,8 +16,19 @@ export type Placement = {
 }
 type Surface = 'wood' | 'snow' | 'wall' | 'item'
 export type Contact = (slot: Slot, surface: Surface, speed: number, pos: Point) => void
-type Motion = { rest: boolean; tilt: number; spin: number; cooldown: number }
-type Hand = { slot: Slot; goal: Point; yaw: number; previous?: Placement }
+type Motion = {
+  rest: boolean
+  tilt: number
+  spin: number
+  cooldown: number
+  grounded: boolean
+  base?: Slot
+  gradeX: number
+  gradeZ: number
+  sampleX: number
+  sampleZ: number
+}
+type Hand = { slot: Slot; goal: Point; yaw: number; previous?: Placement; velocity: Point; strain: number }
 
 // A conservative swept foot print includes handles. Wood rolls about its
 // long (local X) axis. Water and coffee add weight per remaining portion.
@@ -28,6 +39,14 @@ const items = {
   water: { radius: 0.14, height: 0.316, mass: 0.74, fill: 0.84, bounce: 0.055, friction: 0.61 },
 }
 export const weight = (slot: Slot, quantity: number) => items[slot].mass + quantity * items[slot].fill
+// The log is a circular segment, with its cut face 13 mm above the centre
+// of the bark. Its centre drops as the sawn face comes to rest underneath.
+export function modelLift(slot: Slot, m: Placement) {
+  if (slot !== 'wood') return 0
+  const c = Math.cos(m.pitch)
+  const bark = c >= -0.21 ? 0.064 : 0.063 * Math.abs(Math.sin(m.pitch)) - 0.013 * c
+  return bark - 0.009 * c - 0.055
+}
 export function bounds(slot: Slot, m: Placement): Point {
   const { radius, height } = items[slot]
   if (slot === 'wood')
@@ -111,20 +130,88 @@ function intersects(k: Slot, a: Point, l: Slot, b: Point) {
     (a[0] - b[0]) ** 2 + (a[2] - b[2]) ** 2 < (items[k].radius + items[l].radius) ** 2
   )
 }
-const idle = (): Motion => ({ rest: false, tilt: 0, spin: 0, cooldown: 0 })
+const idle = (): Motion => ({
+  rest: false,
+  grounded: false,
+  tilt: 0,
+  spin: 0,
+  cooldown: 0,
+  gradeX: 0,
+  gradeZ: 0,
+  sampleX: Infinity,
+  sampleZ: Infinity,
+})
+const maxSpeed = (v: Point, limit: number) => {
+  const speed = Math.hypot(...v)
+  if (speed > limit) for (let i = 0; i < 3; i++) v[i] *= limit / speed
+}
+// Use the powder under the full footprint. Tiny grooves compress under
+// load instead of tipping a mug each time it crosses a patch of grain.
+function grade(state: Motion, x: number, z: number) {
+  if (Math.abs(state.sampleX - x) + Math.abs(state.sampleZ - z) < 0.046) return
+  state.sampleX = x
+  state.sampleZ = z
+  const a = (floor(x + 0.2, z) - floor(x - 0.2, z)) / 0.4
+  const b = (floor(x, z + 0.2) - floor(x, z - 0.2)) / 0.4
+  const slope = Math.hypot(a, b)
+  const scale = clamp((slope - 0.15) / 0.09, 0, 1) * Math.min(1, 0.87 / Math.max(0.001, slope))
+  state.gradeX = a * scale
+  state.gradeZ = b * scale
+}
 
 export class Props {
   readonly placed: Partial<Record<Slot, Placement>> = {}
   hand?: Hand
   private motions: Record<Slot, Motion> = { coffee: idle(), lamp: idle(), wood: idle(), water: idle() }
+  // Render the same instant as the interpolated camera. Keep these poses
+  // out of game saves and never feed a presentation value back into physics.
+  private frames = new WeakMap<Placement, { before: Placement; display: Placement }>()
+  private snapshot(m: Placement) {
+    let frame = this.frames.get(m)
+    if (!frame) {
+      frame = { before: body(m.pos, m.yaw, m.quantity), display: body(m.pos, m.yaw, m.quantity) }
+      this.frames.set(m, frame)
+    }
+    const a = frame.before
+    for (let i = 0; i < 3; i++) a.pos[i] = m.pos[i]
+    a.yaw = m.yaw
+    a.pitch = m.pitch
+    a.roll = m.roll
+  }
+  sample(k: Slot, alpha: number) {
+    const m = this.placed[k]
+    if (!m || alpha >= 1) return m
+    const frame = this.frames.get(m)
+    if (!frame) return m
+    const { before: a, display: q } = frame
+    // Repairs and restores are discontinuities, not motions through walls.
+    if (distance(a.pos, m.pos) > 0.25) return m
+    const t = Math.max(0, alpha)
+    for (let i = 0; i < 3; i++) {
+      q.pos[i] = a.pos[i] + (m.pos[i] - a.pos[i]) * t
+      q.velocity[i] = m.velocity[i]
+    }
+    q.yaw = a.yaw + (m.yaw - a.yaw) * t
+    const angle = m.pitch - a.pitch
+    q.pitch = a.pitch + (Math.abs(angle) > Math.PI ? Math.atan2(Math.sin(angle), Math.cos(angle)) : angle) * t
+    q.roll = a.roll + (m.roll - a.roll) * t
+    q.quantity = m.quantity
+    return q
+  }
   private verify = false
+  private keys: Slot[] = []
+  private probe = 0
+  private lastSolids = -1
+  private doors = -1
   restore(k: Slot, m: Placement) {
     const b = body(m.pos, m.yaw, m.quantity)
     if (Array.isArray(m.velocity) && finite(m.velocity) && Math.hypot(...m.velocity) <= 9)
       b.velocity = [...m.velocity]
-    for (const axis of ['pitch', 'roll'] as const)
-      if (Number.isFinite(m[axis])) b[axis] = clamp(m[axis], -0.92, 0.92)
+    if (Number.isFinite(m.pitch))
+      b.pitch = k === 'wood' ? clamp(m.pitch, -64, 64) : clamp(m.pitch, -0.92, 0.92)
+    if (Number.isFinite(m.roll)) b.roll = clamp(m.roll, -0.92, 0.92)
     this.placed[k] = b
+    this.motions[k] = idle()
     this.verify = true
   }
   private free(p: Player, k: Slot, a: Point) {
@@ -198,6 +285,10 @@ export class Props {
         return false
     } else {
       if (!finite(target)) return false
+      // Looking straight down brings the apparent hand close to the eye
+      // axis. Preserve a little space for the wrist instead of refusing G.
+      if (Math.hypot(target[0] - x, target[2] - z) < 0.2)
+        target = [x - 0.2 * Math.sin(yaw), target[1], z - 0.2 * Math.cos(yaw)]
       const from: Point = [x, y - 0.31, z]
       const start = distance(target, from)
       if (start > 2.75) return false
@@ -222,7 +313,9 @@ export class Props {
       slot: k,
       goal: [...target],
       yaw: previous?.yaw ?? yaw,
-      previous: previous && body(previous.pos, previous.yaw, previous.quantity),
+      previous: previous && { ...previous, pos: [...previous.pos], velocity: [...previous.velocity] },
+      velocity: [0, 0, 0],
+      strain: 0,
     }
     this.motions[k] = idle()
     return true
@@ -230,32 +323,49 @@ export class Props {
   aim(p: Player, goal: Point, yaw?: number) {
     if (!this.hand || !finite(goal)) return
     const { x, y, z } = p.view
-    const t = Math.min(1, 2.86 / Math.max(0.001, distance([x, y, z], goal)))
+    const reach = distance([x, y, z], goal)
+    const t = reach < 2.4 ? 1 : (2.4 + 0.46 * Math.tanh((reach - 2.4) / 0.46)) / reach
     this.hand.goal = [x + (goal[0] - x) * t, y + (goal[1] - y) * t, z + (goal[2] - z) * t]
     if (yaw !== undefined && Number.isFinite(yaw)) this.hand.yaw = yaw
   }
-  release(impulse?: Point) {
+  release(impulse?: Point, mode: 'free' | 'set' = 'free') {
     if (!this.hand) return
-    const k = this.hand.slot
+    const { slot: k, velocity } = this.hand
     this.hand = undefined
     const m = this.placed[k]!
-    const damping = impulse?.some((v) => v !== 0) ? 0.48 : 0.12
-    m.velocity = m.velocity.map((v) => v * damping) as Point
+    // Preserve hand motion on free release. The automatic gesture deliberately
+    // decelerates above the surface. Never propel a prop through a wall just
+    // because the hand's velocity before contact was still in the filter.
+    for (let i = 0; i < 3; i++) {
+      const v = m.velocity[i]
+      m.velocity[i] =
+        mode === 'set' || Math.abs(v) < 0.032
+          ? 0
+          : v * velocity[i] > 0
+            ? 0.67 * v + 0.33 * velocity[i]
+            : v * 0.6
+    }
+    maxSpeed(m.velocity, 3.85 / Math.pow(weight(k, m.quantity), 0.14))
     if (impulse) this.push(k, impulse)
   }
-  push(k: Slot, impulse: Point) {
+  push(k: Slot, impulse: Point, point?: Point) {
     const m = this.placed[k]
-    if (!m || this.hand?.slot === k || !finite(impulse)) return false
+    if (!m || this.hand?.slot === k || !finite(impulse) || (point && !finite(point))) return false
     const mass = weight(k, m.quantity)
     const v = m.velocity
     const len = Math.hypot(...impulse)
     const scale = Math.min(1 / mass, 7 / Math.max(0.001, len))
     for (let i = 0; i < 3; i++) v[i] += impulse[i] * scale
-    const speed = Math.hypot(...v)
-    if (speed > 7) for (let i = 0; i < 3; i++) v[i] *= 7 / speed
+    maxSpeed(v, 7)
     const state = this.motions[k]
     state.rest = false
-    state.spin = clamp(state.spin + 1.4 * (v[2] * Math.sin(m.yaw) + v[0] * Math.cos(m.yaw)), -5, 5)
+    if (point) {
+      const r = items[k].radius
+      const armX = clamp(point[0] - m.pos[0], -r, r),
+        armZ = clamp(point[2] - m.pos[2], -r, r)
+      const torque = armZ * impulse[0] - armX * impulse[2]
+      state.spin = clamp(state.spin + torque / (0.5 * mass * r * r), -7, 7)
+    }
     return true
   }
   private repair(p: Player, k: Slot, m: Placement) {
@@ -264,6 +374,22 @@ export class Props {
     if (this.free(p, k, m.pos) && y <= h + 3.3 && y >= h - 0.1) {
       m.pos[1] = Math.max(y, h)
       return
+    }
+    // A swinging door can encroach only a few millimetres per frame.
+    // Correct the shortest distance at the current height, preserving the
+    // same body and the hand spring, instead of resetting it on the floor.
+    if (y >= h - 0.12 && y < h + 3.3) {
+      for (let r = 0.004; r < 0.55; r *= 1.48)
+        for (let i = 0; i < 16; i++) {
+          const a = (i * Math.PI) / 8
+          const u = x + Math.cos(a) * r,
+            v = z + Math.sin(a) * r
+          const candidate: Point = [u, Math.max(y, support(k, u, y, v)), v]
+          if (!this.free(p, k, candidate)) continue
+          m.pos = candidate
+          this.motions[k].rest = false
+          return
+        }
     }
     // Old table slots, a closing door or changed terrain may obstruct the
     // saved point. Resolve locally before falling back to the arrival path.
@@ -278,7 +404,7 @@ export class Props {
           b = v + Math.sin(j * 2.4) * r
         const q: Point = [a, overlapsTop(a, b, -0.08) && y > 1.32 ? desk.top : floor(a, b), b]
         if (this.free(p, k, q)) {
-          this.set(k, body(q, m.yaw, m.quantity))
+          this.set(k, body(q, m.yaw, m.quantity), false)
           return
         }
       }
@@ -306,9 +432,13 @@ export class Props {
       const decay = Math.exp(-frequency * dt)
       const [gx, gy, gz] = hand.goal
       // On a tabletop reach clear the candle and books before lowering.
-      const aboveTable = gy >= desk.top && overlapsTop(gx, gz, 0) && Math.hypot(q[0] - gx, q[2] - gz) > 0.026
+      const across = Math.hypot(q[0] - gx, q[2] - gz)
+      const clearance =
+        gy >= desk.top && overlapsTop(gx, gz, 0)
+          ? Math.max(0, desk.top + 0.378 - gy) * clamp((across - 0.02) / 0.134, 0, 1)
+          : 0
       for (let i = 0; i < 3; i++) {
-        const delta = q[i] - (aboveTable && i === 1 ? Math.max(gy, desk.top + 0.378) : hand.goal[i])
+        const delta = q[i] - (i === 1 ? gy + clearance : hand.goal[i])
         const j = v[i] + frequency * delta
         v[i] = clamp((v[i] - frequency * j * dt) * decay, -5.5, 5.5)
       }
@@ -320,12 +450,23 @@ export class Props {
       state.spin *= Math.exp(-4.2 * dt)
     }
     for (const i of [0, 2] as const) {
+      if (!v[i]) continue
       const old = q[i]
       q[i] += v[i] * dt
       if (blocked(p, k, ...q) || floor(q[0], q[2]) - q[1] > 0.115) {
-        q[i] = old
+        // Sweep up to the contact plane rather than rebounding a full
+        // step too early. Retain velocity tangent to a wall or table leg.
+        let clear = old,
+          stop = q[i]
+        for (let j = 0; j < 6 && Math.abs(clear - stop) > 0.00045; j++) {
+          q[i] = (clear + stop) * 0.5
+          if (blocked(p, k, ...q) || floor(q[0], q[2]) - q[1] > 0.115) stop = q[i]
+          else clear = q[i]
+        }
+        q[i] = clear
         this.contact(k, 'wall', Math.abs(v[i]), notify)
-        v[i] *= hand ? 0 : -def.bounce
+        v[i] *= hand || Math.abs(v[i]) < 0.45 ? 0 : -def.bounce
+        if (hand) hand.velocity[i] = 0
       }
     }
     const [x, y, z] = q
@@ -337,58 +478,147 @@ export class Props {
         : 'snow'
     if (y < desk.bottom && overlapsTop(x, z, def.radius))
       top = Math.min(top, underTable(x, z, def.radius) - def.height)
-    for (const l of slots) {
+    state.base = undefined
+    for (const l of this.keys) {
       const b = this.placed[l]
       if (!b || l === k || Math.hypot(x - b.pos[0], z - b.pos[2]) >= def.radius + items[l].radius) continue
       const otherTop = b.pos[1] + items[l].height
       if (y >= otherTop - 1e-6 && otherTop > ground) {
         ground = otherTop
         surface = 'item'
+        state.base = l
       }
       if (y + def.height <= b.pos[1] + 1e-6) top = Math.min(top, b.pos[1] - def.height)
     }
     q[1] = Math.max(ground, Math.min(top, y + v[1] * dt))
+    // Follow a continuous downhill contact patch. Losing and regaining
+    // contact at every grid sample would chatter and replay landing sounds.
+    if (state.grounded && !hand && surface === 'snow' && v[1] <= 0 && y - ground < 0.064) q[1] = ground
     if (q[1] >= top && v[1] > 0) {
       this.contact(k, 'wall', v[1], notify)
       v[1] *= -0.07
     }
     const resting = q[1] <= ground + 0.0001
+    state.grounded = resting
+    if (!resting) state.base = undefined
+    let edgeX = 0,
+      edgeZ = 0
+    if (resting && !hand) {
+      // The broad collision envelope includes handles. Only a contact patch
+      // below the centre of mass can actually support an object at rest.
+      if (state.base) {
+        const b = this.placed[state.base]!
+        const dx = x - b.pos[0],
+          dz = z - b.pos[2]
+        const c = Math.cos(b.yaw),
+          s = Math.sin(b.yaw)
+        const side = dx * c - dz * s,
+          forward = dx * s + dz * c
+        const topRadius = state.base === 'water' ? 0.096 : state.base === 'lamp' ? 0.029 : 0.053
+        const width = state.base === 'wood' ? 0.18 : topRadius
+        if ((side / width) ** 2 + (forward / topRadius) ** 2 > 1) {
+          edgeX = dx
+          edgeZ = dz
+        }
+      } else if (overlapsTop(x, z, def.radius) && ground >= desk.top) {
+        edgeX = x - clamp(x, desk.x - desk.w, desk.x + desk.w)
+        edgeZ = z - clamp(z, desk.z - desk.d, desk.z + desk.d)
+        if (ground > desk.top + 0.00001) {
+          for (const o of clutter) {
+            if (Math.abs(ground - desk.top - o.h) > 0.00001) continue
+            const dx = x - o.x,
+              dz = z - o.z
+            if (o.r ? Math.hypot(dx, dz) > o.r * 0.56 : Math.abs(dx) > o.w! || Math.abs(dz) > o.d!) {
+              edgeX = dx
+              edgeZ = dz
+            }
+          }
+        }
+      }
+    }
+    const edge = Math.hypot(edgeX, edgeZ)
+    const terrain = surface === 'snow' && resting && !hand
+    if (terrain) grade(state, x, z)
+    const sx = terrain ? state.gradeX : 0,
+      sz = terrain ? state.gradeZ : 0
+    const c = Math.cos(m.yaw),
+      s = Math.sin(m.yaw)
     if (resting) {
       const speed = -v[1]
       if (!hand && speed >= 0) q[1] = ground
       this.contact(k, surface, speed, notify)
       if (speed > 0) v[1] = !hand && speed > 0.84 ? speed * def.bounce * (surface === 'snow' ? 0.31 : 1) : 0
       if (!hand) {
-        const planar = Math.hypot(v[0], v[2])
-        const drag = def.friction * gravity * (surface === 'snow' ? 1.85 : 1) * dt
-        const friction = Math.max(0, 1 - drag / Math.max(0.00001, planar))
-        v[0] *= friction
-        v[2] *= friction
+        const incline = Math.hypot(sx, sz)
+        const load = (gravity * dt) / (1 + incline ** 2)
+        if (edge > 0.00001) {
+          v[0] += (edgeX / edge) * load * 0.57
+          v[2] += (edgeZ / edge) * load * 0.57
+        } else {
+          const sliding = Math.hypot(v[0], v[2]) > 0.015
+          const roughness = def.friction * (terrain ? 1.45 : 1)
+          const unstable = incline > roughness * (sliding ? 1 : 1.16)
+          if (sliding || unstable) {
+            v[0] -= sx * load
+            v[2] -= sz * load
+          }
+          // A split log glides more easily across the grain, but resists
+          // end-on sliding. Resolve friction in the local X/Z directions.
+          // A slow push to the support carries the upper object along.
+          // A sudden tug exceeds static friction and leaves the load behind.
+          const base = state.base && this.placed[state.base]?.velocity
+          const bx = base?.[0] ?? 0,
+            bz = base?.[2] ?? 0
+          const ax = (v[0] - bx) * c - (v[2] - bz) * s,
+            az = (v[0] - bx) * s + (v[2] - bz) * c
+          const drag = (roughness * load) / Math.max(0.00001, Math.hypot(ax, az))
+          const along = ax * Math.max(0, 1 - drag * (k === 'wood' ? 1.31 : 1))
+          const across = az * Math.max(0, 1 - drag * (k === 'wood' ? 0.75 : 1))
+          v[0] = bx + along * c + across * s
+          v[2] = bz + across * c - along * s
+        }
         if (speed > 0.5) state.tilt += Math.min(3.6, speed * 0.82)
       }
     }
-    const forward = v[2] * Math.cos(m.yaw) + v[0] * Math.sin(m.yaw)
-    const lateral = v[0] * Math.cos(m.yaw) - v[2] * Math.sin(m.yaw)
-    const rock = k === 'wood' ? 0.64 : 0.096
-    const roll = clamp(-0.043 * lateral, -0.09, 0.09)
-    // A split log rocks on its bark and settles. No endless rolling on
-    // slopes, and the heavy bucket remains upright as its handle swings.
-    state.tilt += dt * (155 * (clamp(0.095 * forward, -rock, rock) - m.pitch) - 12 * state.tilt)
-    m.pitch = clamp(m.pitch + state.tilt * dt, -rock, rock)
+    const forward = v[2] * c + v[0] * s,
+      lateral = v[0] * c - v[2] * s
+    const slopePitch = -Math.atan(sx * s + sz * c)
+    const slopeRoll = Math.atan(sx * c - sz * s)
+    const rolling = k === 'wood' && resting && !hand && Math.abs(forward) > 0.14
+    const restAngle = k === 'wood' ? Math.round((m.pitch - slopePitch) / Math.PI) * Math.PI : 0
+    const pitch = restAngle + slopePitch + clamp(0.091 * forward, -0.096, 0.096)
+    const roll = slopeRoll + clamp(-0.043 * lateral, -0.09, 0.09)
+    if (rolling) {
+      // No-slip angular speed on the round bark. Damp the transition back
+      // onto the cut face rather than snapping the orientation on release.
+      state.tilt += (clamp(forward / 0.064, -25, 25) - state.tilt) * (1 - Math.exp(-31 * dt))
+    } else state.tilt += dt * (155 * (pitch - m.pitch) - 14 * state.tilt)
+    m.pitch += state.tilt * dt
     m.roll += (roll - m.roll) * (1 - Math.exp(-14 * dt))
+    if (hand) {
+      const gain = 1 - Math.exp(-31 * dt)
+      for (let i = 0; i < 3; i++) hand.velocity[i] += (v[i] - hand.velocity[i]) * gain
+    }
     if (
       !hand &&
       resting &&
       Math.hypot(...v) < 0.004 &&
-      Math.abs(state.spin) + Math.abs(state.tilt) + Math.abs(m.pitch) + Math.abs(m.roll) < 0.003
+      edge <= 0.00001 &&
+      Math.abs(state.spin) +
+        Math.abs(state.tilt) +
+        Math.abs(m.pitch - restAngle - slopePitch) +
+        Math.abs(m.roll - slopeRoll) <
+        0.003
     ) {
       v.fill(0)
-      m.pitch = m.roll = 0
+      m.pitch = (restAngle % (2 * Math.PI)) + slopePitch || 0
+      m.roll = slopeRoll || 0
+      state.spin = state.tilt = 0
       state.rest = true
     }
   }
   private pair(p: Player, a: Slot, b: Slot, u: Placement, v: Placement, notify?: Contact) {
-    if (!intersects(a, u.pos, b, v.pos)) return
+    if (!intersects(a, u.pos, b, v.pos)) return false
     const dx = v.pos[0] - u.pos[0],
       dz = v.pos[2] - u.pos[2],
       d = Math.hypot(dx, dz)
@@ -417,37 +647,45 @@ export class Props {
       u.velocity[2] -= nz * impulse * ia
       v.velocity[0] += nx * impulse * ib
       v.velocity[2] += nz * impulse * ib
+      maxSpeed(u.velocity, 7)
+      maxSpeed(v.velocity, 7)
       this.contact(a, 'item', dv, notify)
     }
     this.motions[a].rest = this.motions[b].rest = false
+    return true
   }
   step(p: Player, dt: number, notify?: Contact) {
     if (!(dt > 0 && Number.isFinite(dt))) return false
-    const keys = slots.filter((k) => this.placed[k])
+    const keys = this.keys
+    keys.length = 0
+    for (const k of slots) if (this.placed[k]) keys.push(k)
     if (!keys.length) return false
     const palm = this.hand
-    if (palm && distance(this.placed[palm.slot]!.pos, [p.view.x, p.view.y, p.view.z]) > 3.65) this.release()
+    if (palm) {
+      const q = this.placed[palm.slot]!.pos
+      const reach = distance(q, [p.view.x, p.view.y, p.view.z])
+      palm.strain = Math.max(0, palm.strain + dt * (reach > 3.29 ? 1 : -3))
+      if (reach > 4.3 || palm.strain > 0.13) this.release(undefined, 'set')
+    }
     let dirty = this.verify
+    this.probe -= dt
+    const doors = Number(p.s.door.cabin) + 2 * Number(p.s.door.sauna)
+    const probe = this.probe <= 0 || this.lastSolids !== p.world.solids.length || doors !== this.doors
+    if (probe) {
+      this.probe = 0.15
+      this.lastSolids = p.world.solids.length
+      this.doors = doors
+    }
     for (const k of keys) {
       const m = this.placed[k]!
-      if (this.verify || blocked(p, k, ...m.pos)) {
+      const state = this.motions[k]
+      this.snapshot(m)
+      if (this.verify || ((probe || !state.rest) && blocked(p, k, ...m.pos))) {
         this.repair(p, k, m)
         dirty = true
       }
       // A supporting object may have been taken away since this one slept.
-      if (
-        this.motions[k].rest &&
-        m.pos[1] > support(k, ...m.pos) + 0.0001 &&
-        !keys.some((l) => {
-          if (l === k) return false
-          const base = this.placed[l]!.pos
-          return (
-            Math.abs(m.pos[1] - base[1] - items[l].height) < 0.0001 &&
-            Math.hypot(m.pos[0] - base[0], m.pos[2] - base[2]) < items[l].radius + items[k].radius
-          )
-        })
-      )
-        this.motions[k].rest = false
+      if (state.base && (!this.placed[state.base] || !this.motions[state.base].rest)) state.rest = false
       if (this.hand?.slot === k) this.motions[k].rest = false
     }
     this.verify = false
@@ -457,12 +695,18 @@ export class Props {
     const h = Math.min(dt, 0.25) / count
     for (let n = 0; n < count; n++) {
       for (const k of keys) if (!this.motions[k].rest) this.move(p, k, this.placed[k]!, h, notify)
-      for (let i = 0; i < keys.length; i++)
-        for (let j = i + 1; j < keys.length; j++) {
-          const a = keys[i],
-            b = keys[j]
-          this.pair(p, a, b, this.placed[a]!, this.placed[b]!, notify)
-        }
+      // Extra contact passes handle chains (a mug between two heavier
+      // props) without spending extra solver work on non-touching pairs.
+      for (let pass = 0; pass < 3 && keys.length > 1; pass++) {
+        let overlap = false
+        for (let i = 0; i < keys.length; i++)
+          for (let j = i + 1; j < keys.length; j++) {
+            const a = keys[i],
+              b = keys[j]
+            if (this.pair(p, a, b, this.placed[a]!, this.placed[b]!, notify)) overlap = true
+          }
+        if (!overlap) break
+      }
     }
     return true
   }

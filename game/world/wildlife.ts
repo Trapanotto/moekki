@@ -71,15 +71,19 @@ function winterCoat() {
     m.bumpMap = nap
     m.bumpScale = 0.00079
     const density = m === coat ? 0.4 : 0.77
+    m.outdoor = true
     m.customize = (s) => {
-      s.fragmentShader = s.fragmentShader.replace(
-        'diffuseColor*=texel;',
-        `
+      s.uniforms.coatDensity = { value: density }
+      s.fragmentShader =
+        'uniform float coatDensity;\n' +
+        s.fragmentShader.replace(
+          'diffuseColor*=texel;',
+          `
         float pale=smoothstep(.34,.69,vColor.g);
-        float pile=length(st)>.00001?${density}*(1.-.68*pale):0.;
+        float pile=length(st)>.00001?coatDensity*(1.-.68*pale):0.;
         diffuseColor.rgb*=mix(vec3(1.),texel.rgb*1.86,pile);
       `,
-      )
+        )
     }
   }
 }

@@ -368,6 +368,7 @@ export function understory(scene: Scene, p: Palette, surface: { texture: Texture
     transformed.y-=scrape*drift*.85;
     transformed.x+=scrape*.56*drift;
   `
+  blades.outdoor = true
   blades.customize = (shader) => {
     shader.uniforms.sedgeWind = wind
     shader.uniforms.pressedSnow = { value: surface.texture }
@@ -392,6 +393,7 @@ export function understory(scene: Scene, p: Palette, surface: { texture: Texture
     n.layers.set(1)
     if (!(n instanceof Mesh) || !(n.material instanceof SurfaceMaterial)) return
     const bark = n.material.clone()
+    bark.outdoor = true
     bark.customize = (shader) => {
       shader.uniforms.sedgeWind = wind
       shader.uniforms.pressedSnow = { value: surface.texture }

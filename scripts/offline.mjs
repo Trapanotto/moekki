@@ -15,8 +15,12 @@ for (const key of [
   'havu',
   'kaarna',
   'hanki',
+  'villa',
+  'nahka',
+  'sormet',
 ])
   maps[key] = embedded(key + '.webp', 'image/webp')
+maps.varjo = embedded('varjo.bin', 'application/octet-stream')
 const script = /<script [^>]*src="([^"]+\.js)"[^>]*><\/script>/g
 const style = /<link [^>]*href="([^"]+\.css)"[^>]*>/g
 if ([...page.matchAll(script)].length !== 1 || !page.match(style) || page.includes('modulepreload'))

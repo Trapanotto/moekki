@@ -14,53 +14,22 @@ import {
   mergeGeometries,
   smoothstep,
 } from '../engine/index.ts'
-import { half, painted, sequence, tau, type Palette } from './kit.ts'
+import type { Texture } from '../engine/index.ts'
+import { half, tau, type Palette } from './kit.ts'
 import type { Point } from '../grounds.ts'
-import { alignGrip, approachGrip, contactPhase, contactPoint, elbowJoint, type ReachKind } from './grasp.ts'
+import {
+  alignGrip,
+  approachGrip,
+  contactPhase,
+  contactPoint,
+  elbowJoint,
+  mugGrip,
+  type ReachKind,
+} from './grasp.ts'
 import { smooth } from '../gesture.ts'
 
-// The cuff, pattern and plain stocking stitch share one continuous knit.
-// Rows run around the arm. Both sides of each loop pick up light from above.
-function wool() {
-  const rnd = sequence(928)
-  const map = painted(1024, 1024, (c) => {
-    c.fillStyle = '#232e39'
-    c.fillRect(0, 0, 1024, 1024)
-    c.lineCap = 'round'
-    for (let row = -1; row <= 116; row++) {
-      for (let col = -1; col <= 96; col++) {
-        const dx = Math.abs((col % 16) - 8)
-        const y = Math.abs(row - 22)
-        const cross = y < 6 && (y === dx || (y < 4 && dx === 0) || (y === 0 && dx < 4))
-        const motif = cross || dx + y === 7 || dx + y === 6 || (y === 4 && (dx === 8 || dx === 0))
-        const snow = y === 9 || y === 12 || motif || (y === 16 && dx % 4 === 0)
-        const berry = y === 10 || y === 11 || (y < 2 && dx > 6)
-        const base = snow ? [228, 211, 183] : berry ? [167, 70, 46] : [65, 84, 96]
-        const rib = row < 8 ? (col % 2 === 0 ? 0.85 : 0.6) : 1
-        const u = (col * 1024) / 96 + 0.36 * Math.sin(row * 0.53 + col)
-        const v = (row * 1024) / 115 + rnd() * 0.7
-        const tint = rib * (0.88 + rnd() * 0.21)
-        for (const sign of [-1, 1]) {
-          const start = u + sign * (4.24 + rnd() * 0.61)
-          for (let k = 0; k < 3; k++) {
-            const shade = tint * (0.47 + k * 0.35)
-            c.lineWidth = 6.5 - k * 2.3
-            c.strokeStyle = 'rgb(' + base.map((n) => Math.round(shade * n)).join(',') + ')'
-            c.beginPath()
-            c.moveTo(start, v - 1 - k * 0.5)
-            c.bezierCurveTo(start + sign, v + 2, u + sign * 1.7, v + 4, u + sign, v + 8 - k * 0.5)
-            c.stroke()
-          }
-        }
-      }
-    }
-    const image = c.getImageData(0, 0, 1024, 1024)
-    for (let i = 0; i < image.data.length; i += 4) {
-      const fuzz = 0.84 + 0.32 * rnd()
-      for (let j = i; j < i + 3; j++) image.data[j] *= fuzz
-    }
-    c.putImageData(image, 0, 0)
-  })
+// Baked with scripts/fibres.ts so the first grab needs no canvas painting.
+function wool(map: Texture) {
   map.anisotropy = 8
   map.wrapS = RepeatWrapping
   return new SurfaceMaterial({ map, bumpMap: map, bumpScale: 0.00048, roughness: 0.95 })
@@ -90,131 +59,7 @@ function sleeveShape() {
   return g.computeVertexNormals()
 }
 
-// Two-dimensional cutting patterns for the back, palm and finger gussets.
-// Seams and holes are in the relief map too, so they follow every bend.
-function hide(finger: boolean) {
-  const rnd = sequence(4543)
-  const w = finger ? 384 : 1024,
-    h = 512
-  const map = painted(w, h, (c) => {
-    c.fillStyle = '#c28049'
-    c.fillRect(0, 0, w, h)
-    function panel(outline: string, fill?: string, thread = '#f3c88d') {
-      const path = new Path2D(outline)
-      c.save()
-      if (fill) {
-        c.fillStyle = fill
-        c.fill(path)
-      }
-      c.lineJoin = c.lineCap = 'round'
-      c.strokeStyle = '#51271146'
-      c.lineWidth = 17
-      c.stroke(path)
-      c.strokeStyle = '#4b2416'
-      c.lineWidth = 8
-      c.stroke(path)
-      c.translate(3, 3)
-      c.lineWidth = 4
-      c.strokeStyle = '#f8be7a'
-      c.stroke(path)
-      c.translate(8, 6)
-      c.lineWidth = 6
-      c.strokeStyle = '#552712'
-      c.setLineDash([11, 10])
-      c.stroke(path)
-      c.strokeStyle = thread
-      c.lineWidth = 3.8
-      c.setLineDash([10, 11])
-      c.stroke(path)
-      c.restore()
-    }
-    // A soft shadow inside a compressed fold and a worn, raised lip. The
-    // irregular taper keeps the creases separate from the stitched seams.
-    function crease(x: number, y: number, dx: number, dy: number, depth: number) {
-      c.save()
-      c.translate(x, y)
-      c.rotate(Math.atan2(dy, dx))
-      const length = Math.hypot(dx, dy)
-      for (const [i, shade] of ['#4929162c', '#57261675', '#ffe0b267'].entries()) {
-        const fade = c.createLinearGradient(0, 0, length, 0)
-        fade.addColorStop(0, '#62301a00')
-        fade.addColorStop(0.53, shade)
-        fade.addColorStop(1, '#62301a00')
-        c.strokeStyle = fade
-        c.lineWidth = [13, 4, 3.1][i]
-        if (i === 2) c.translate(0, 3)
-        c.beginPath()
-        c.moveTo(0, 0)
-        c.bezierCurveTo(length * 0.37, depth, length * 0.65, depth * 0.29, length, 0)
-        c.stroke()
-      }
-      c.restore()
-    }
-    if (finger) {
-      panel('M15 -10 Q22 205 19 327 Q22 495 100 501 Q181 485 177 327 L175 -10', '#b9733d')
-      panel('M212 -10 L210 340 Q219 471 289 485 Q360 469 366 335 L369 -10', '#a95f31')
-      for (const y of [177, 194, 204, 316, 329])
-        for (const x of [26, 218]) crease(x + rnd() * 27, y, 96 + 36 * rnd(), rnd() * 24 - 12, 22 * rnd())
-    } else {
-      // Three narrow darts run toward the knuckles. The palm reinforcement
-      // borders the thumb web and wraps over the heel of the hand.
-      panel('M5 -22 Q73 283 22 560 M506 -22 Q464 236 518 560')
-      for (const sign of [-1, 1]) {
-        for (let i = 0; i < 7; i++)
-          crease(
-            253 + sign * (135 + 57 * rnd()),
-            149 + i * 29,
-            sign * (-96 - 41 * rnd()),
-            73 * rnd() - 36,
-            22 * rnd() - 11,
-          )
-        for (let i = 0; i < 3; i++)
-          crease(
-            267 + sign * (134 + 38 * rnd()),
-            342 + i * 16,
-            sign * (-83 - 50 * rnd()),
-            46 + rnd() * 24,
-            19,
-          )
-      }
-      for (let i = 0; i < 4; i++) crease(74 + i * 102, 414, 91, 16 * rnd() - 8, 20)
-      for (const x of [182, 254, 326])
-        panel('M' + x + ' 148 q' + (x - 254) * 0.58 + ' 122 ' + (x - 254) * 0.26 + ' 233')
-      panel('M559 36 C559 184 657 104 694 263 C735 400 873 345 923 211 L957 34 Z', '#a86235')
-      panel('M569 421 Q752 342 820 422 T1001 427')
-      panel('M-28 52 Q239 97 512 66 T1052 54 L1052 123 Q771 142 512 123 T-28 122 Z', '#734329')
-      panel('M113 76 Q87 109 113 136 L310 128 Q352 90 305 76 Z', '#8e512b')
-      const brass = c.createRadialGradient(141, 98, 1, 146, 105, 17)
-      brass.addColorStop(0, '#ffddb1')
-      brass.addColorStop(0.7, '#b88845')
-      brass.addColorStop(1, '#46301c')
-      c.fillStyle = brass
-      c.beginPath()
-      c.arc(146, 105, 17, 0, tau)
-      c.fill()
-    }
-    // Contact shading stays inside the crease between the finger stalls
-    // and the palm, even when a light is directly under the glove.
-    const shade = c.createLinearGradient(0, 0, 0, h)
-    shade.addColorStop(0, finger ? '#421d11a0' : '#311912c7')
-    shade.addColorStop(0.14, '#371e1100')
-    shade.addColorStop(0.78, '#371e1100')
-    shade.addColorStop(1, finger ? '#371e1100' : '#381c0fa1')
-    c.fillStyle = shade
-    c.fillRect(0, 0, w, h)
-    for (let i = 0; i < w * 6; i++) {
-      c.fillStyle = rnd() > 0.5 ? '#ffdfbd12' : '#54251315'
-      c.beginPath()
-      c.ellipse(rnd() * w, rnd() * h, 1 + 6 * rnd(), 0.8 + rnd(), 2.8 * rnd(), 0, tau)
-      c.fill()
-    }
-    const image = c.getImageData(0, 0, w, h)
-    for (let i = 0; i < image.data.length; i += 4) {
-      const v = 0.88 + 0.22 * rnd()
-      for (let j = i; j < i + 3; j++) image.data[j] *= v
-    }
-    c.putImageData(image, 0, 0)
-  })
+function hide(map: Texture) {
   map.wrapS = RepeatWrapping
   map.anisotropy = 8
   return new SurfaceMaterial({
@@ -366,7 +211,7 @@ function fingerShape(index: number, open: number) {
   return g.computeVertexNormals()
 }
 
-function makePattern() {
+function makePattern(p: Palette) {
   const shape = (open: number) => mergeGeometries([0, 1, 2, 3, 4].map((i) => fingerShape(i, open)))
   const fingers = shape(0),
     relaxed = shape(0.5),
@@ -381,9 +226,9 @@ function makePattern() {
     fingers,
     palm: palmShape(),
     sleeve: sleeveShape(),
-    shell: hide(false),
-    leather: hide(true),
-    yarn: wool(),
+    shell: hide(p.leather),
+    leather: hide(p.fingertip),
+    yarn: wool(p.yarn),
   }
 }
 
@@ -395,7 +240,7 @@ function deform(shader: Shader, uniforms: string, body: string) {
     shader.vertexShader.replace('/*deform*/', body).replace('normal/max(norms', 'adjustedNormal/max(norms')
 }
 function patternFor(p: Palette) {
-  const pattern = patterns.get(p) ?? makePattern()
+  const pattern = patterns.get(p) ?? makePattern(p)
   patterns.set(p, pattern)
   return pattern
 }
@@ -406,14 +251,17 @@ export function hands(parent: Group, p: Palette) {
     const palm = new Group()
     const leather = pattern.leather.clone()
     const curl = { value: new Vector4() },
+      loopGrip = { value: 0 },
       thumb = { value: 0 }
     leather.customize = (shader) => {
       shader.uniforms.curl = curl
+      shader.uniforms.loopGrip = loopGrip
       shader.uniforms.thumb = thumb
       deform(
         shader,
         `
         uniform vec4 curl;
+        uniform float loopGrip;
         uniform float thumb;
         layout(location=9) in vec3 bend;
         layout(location=10) in vec3 shape;
@@ -424,6 +272,13 @@ export function hands(parent: Group, p: Palette) {
         int finger=gl_VertexID/${pattern.fingers.attributes.position.count / 5};
         float f=clamp(finger==4 ? thumb : curl[min(3,finger)],0.,1.);
         transformed=mix(position,shape,f)+4.*f*(1.-f)*(bend-.5*(position+shape));
+        // The middle two fingers enter the loop. The thumb rests across
+        // the top weld while the little finger supports the lower curve.
+        float pad=loopGrip*smoothstep(.32,.97,1.-uv.y);
+        vec3 contact = finger==4?vec3(.009,.007,.006):
+          finger==0?vec3(.004,.007,.003):
+          finger==3?vec3(.003,-.006,.002):vec3(.001,0.,.014);
+        transformed+=pad*contact;
         vec3 adjustedNormal=normalize(mix(normal,track,f)+4.*f*(1.-f)*(color-.5*(normal+track)));
       `,
       )
@@ -453,15 +308,22 @@ export function hands(parent: Group, p: Palette) {
     // Scale the cuff with the palm. Keep more volume towards the elbow
     // when reaching to a small distant object in the shared depth buffer.
     const taper = { value: 1 }
+    const sweep = { value: new Vector3() }
     const yarn = pattern.yarn.clone()
     yarn.customize = (shader) => {
       shader.uniforms.taper = taper
-      shader.vertexShader =
-        'uniform float taper;\n' +
-        shader.vertexShader.replace(
-          '/*deform*/',
-          'transformed.xz*=mix(taper,1.,smoothstep(.04,.89,position.y));',
-        )
+      shader.uniforms.sweep = sweep
+      deform(
+        shader,
+        'uniform float taper; uniform vec3 sweep;\n',
+        `
+        float h=clamp(position.y,0.,1.);
+        transformed.xz*=mix(taper,1.,smoothstep(.04,.89,h));
+        transformed.xz+=sweep.xz*(4.*h*(1.-h));
+        vec3 adjustedNormal=normal;
+        adjustedNormal.y-=dot(normal.xz,sweep.xz)*(4.-8.*h);
+      `,
+      )
     }
     const sleeve = new Mesh(pattern.sleeve, yarn)
     fingers.frustumCulled = false
@@ -492,10 +354,11 @@ export function hands(parent: Group, p: Palette) {
         trail = 0,
         depth = 1,
         digit?: ReachKind,
+        gripSize = 1.125,
       ) {
         sleeve.visible = palm.visible = true
         armature.scale.setScalar(depth)
-        const radius = Math.min(1, Math.max(0.55, 1.125 / (parent.scale.x * depth)))
+        const radius = Math.min(1, Math.max(0.26, gripSize / (parent.scale.x * depth)))
         taper.value = radius
         palm.scale.set(sign * radius, radius, radius)
         palm.position.set(...point)
@@ -508,12 +371,13 @@ export function hands(parent: Group, p: Palette) {
         const close = 1 - smooth(0.13, 0.84, f)
         const pointIndex = digit === 'press' ? close : 0
         const loop = digit === 'coffee' ? close : 0
+        loopGrip.value = loop
         const pinch = digit === 'knob' ? close : 0
         curl.value.set(
-          f + 0.119 * relax + 0.65 * trail + 0.94 * pointIndex + 0.094 * loop + 0.046 * pinch,
+          f + 0.119 * relax + 0.65 * trail + 0.94 * pointIndex + 0.063 * loop + 0.046 * pinch,
           f + 0.042 * relax + 0.14 * trail + 0.012 * pinch,
           f - 0.058 * relax - 0.33 * trail + 0.037 * loop + 0.076 * pinch,
-          f - 0.144 * relax - 0.84 * trail + 0.184 * loop + 0.169 * pinch,
+          f - 0.144 * relax - 0.84 * trail + 0.091 * loop + 0.169 * pinch,
         )
         thumb.value = f - 0.19 * relax + 0.96 * trail + 0.07 * loop + 0.047 * pinch
         const q = palm.quaternion
@@ -542,6 +406,9 @@ export function hands(parent: Group, p: Palette) {
         sleeve.scale.y = Math.max(0.24, arm.length() + 0.04)
         sleeve.quaternion.setFromUnitVectors(up, arm.normalize())
         sleeve.rotateY(sign * half)
+        const orientation = sleeve.quaternion
+        local.set(-orientation.x, -orientation.y, -orientation.z, orientation.w)
+        sweep.value.set(sign * 0.027, -0.015, 0.018).applyQuaternion(local)
       },
     }
   }
@@ -562,8 +429,8 @@ export function reachingHand(camera: PerspectiveCamera, p: Palette) {
     pose = new Quaternion(),
     rotation = new Quaternion()
   const axis = new Vector3(),
-    direction = new Vector3(),
-    origin = new Vector3()
+    local = new Quaternion(),
+    inverse = new Quaternion()
   const angle = new Euler(0, 0, 0, 'YXZ')
   const offset = new Vector3()
   return (
@@ -574,6 +441,7 @@ export function reachingHand(camera: PerspectiveCamera, p: Palette) {
     scale = 1,
     pitch = 0,
     roll = 0,
+    attitude?: Quaternion,
   ) => {
     rig.visible = false
     if (!target) return
@@ -585,22 +453,19 @@ export function reachingHand(camera: PerspectiveCamera, p: Palette) {
     const { amount, arc, close, spread, delay } = phase
     const horizontal = kind === 'water' || kind === 'lamp' || kind === 'lever'
     const small = kind === 'press' || kind === 'knob'
-    if (horizontal) {
-      rig.worldToLocal(origin.set(...target))
-      direction.set(1, 0, 0).applyQuaternion(rotation.fromEuler(angle.set(pitch, yaw, roll)))
-      rig
-        .worldToLocal(axis.copy(direction).add(offset.set(...target)))
-        .sub(origin)
-        .normalize()
-    }
-    const relativeYaw = Math.atan2(Math.sin(yaw - camera.rotation.y), Math.cos(yaw - camera.rotation.y))
+    const object = attitude ?? new Quaternion().fromEuler(angle.set(pitch, yaw, roll))
+    const cam = camera.quaternion
+    inverse.set(-cam.x, -cam.y, -cam.z, cam.w)
+    local.product(inverse, object)
+    axis.set(1, 0, 0).applyQuaternion(local)
+    const relativeYaw = Math.atan2(-axis.z, axis.x)
     // The ends of a billet are interchangeable. The nearer right-hand
     // end should stay in the right hand, even when viewed from behind.
     const swap = kind === 'wood' && Math.cos(relativeYaw) < 0
     for (const side of [-1, 1]) {
       if (kind !== 'wood' && side !== (kind === 'lamp' ? -1 : 1)) continue
       const hand = side === 1 ? right : left
-      const world = contactPoint(target, kind, yaw, scale, swap ? -side : side, pitch, roll)
+      const world = contactPoint(target, kind, yaw, scale, swap ? -side : side, pitch, roll, object)
       const grip = rig.worldToLocal(world)
       if (grip.z > -0.09 || Math.abs(grip.x / grip.z) > 1.55 || Math.abs(grip.y / grip.z) > 1.12) continue
       const retreat = progress > 0.72
@@ -608,7 +473,7 @@ export function reachingHand(camera: PerspectiveCamera, p: Palette) {
       if (horizontal) {
         rotation.slerpQuaternions(idle, alignGrip(axis, side * 1.5), 1)
       } else if (kind === 'coffee') {
-        rotation.fromEuler(angle.set(0.085, Math.max(-1.14, Math.min(0.64, relativeYaw - 0.27)), 0))
+        rotation.product(local, mugGrip)
       } else if (kind === 'wood') {
         rotation.fromEuler(
           angle.set(0.26 + pitch, Math.atan(Math.tan(relativeYaw)) + 0.18 * side, roll - side * 1.36),
@@ -619,7 +484,7 @@ export function reachingHand(camera: PerspectiveCamera, p: Palette) {
         )
       }
       pose.slerpQuaternions(idle, rotation, smooth(0, 0.86, amount))
-      hand.elbowOffset.set(side * (0.081 * arc + 0.074 * amount), -0.027 * arc, -0.057 * amount)
+      hand.elbowOffset.set(side * (0.086 * arc + 0.032 * amount), -0.027 * arc, -0.062 * arc)
       const point = path.point
       if (small) {
         offset.set(...((kind === 'press' ? [0.005, -0.04, 0.106] : [0.006, -0.005, 0.009]) as Point))
@@ -641,10 +506,11 @@ export function reachingHand(camera: PerspectiveCamera, p: Palette) {
         point.toArray(),
         pose,
         spread + closed * close,
-        0.54 * (1 - close) + 0.12 * close,
+        0.54 * (1 - close) + 0.174 * close,
         delay,
         path.depth,
         kind,
+        kind === 'coffee' ? scale : undefined,
       )
     }
   }

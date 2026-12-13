@@ -217,6 +217,7 @@ export function backcountry(
   }
   const stems = p.rail.clone()
   stems.side = DoubleSide
+  stems.outdoor = true
   stems.customize = (s) => {
     s.uniforms.weatherClock = clock
     s.vertexShader =

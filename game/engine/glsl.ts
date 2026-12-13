@@ -284,6 +284,9 @@ export function source(o: Mesh, m: Material, scene: Scene, shadow = false, scree
   if (m.emissiveMap && !shadow) features.push('FIRE_MAP')
   if (m instanceof SurfaceMaterial && !shadow) features.push('LIT')
   const lit = features.includes('LIT')
+  const illumination = lit
+    ? (m instanceof SurfaceMaterial && m.outdoor && scene.lighting.exterior) || scene.lighting.shade
+    : ''
   // All standard surfaces use the same uniform-driven texture code.
   // Deforming and custom shaders keep their authored feature flags.
   const header = '#version 300 es\nprecision highp float;\nprecision highp int;\n'
@@ -296,7 +299,7 @@ export function source(o: Mesh, m: Material, scene: Scene, shadow = false, scree
           : fragment
               .replace('/*baseColor*/', lit ? surfaceColor : unlitColor)
               .replace('/*lighting*/', lit ? brdf + scene.lighting.functions : '')
-              .replace('/*room*/', lit ? scene.lighting.shade : ''),
+              .replace('/*room*/', illumination),
         uniforms: {},
       }
   m.customize(shader)

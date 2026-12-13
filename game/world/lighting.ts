@@ -1,5 +1,5 @@
 import { Group, Scene, SpotLight, Vector3, Vector4 } from '../engine/index.ts'
-import {propLighting} from './propLight.ts'
+import { propLighting } from './propLight.ts'
 import { occupancy } from '../engine/volume.ts'
 import { homes } from '../grounds.ts'
 import { forestCabin } from '../region.ts'
@@ -48,7 +48,7 @@ float practical(highp sampler3D field, vec3 voxel, vec3 n,vec3 delta, vec3 inv){
   for(int i=0;i<8;i++){
     float d=1.92+float(i)*2.14+float(i*i)*.55;
     float inFront=1.-smoothstep(dist-6.,dist-3.9,d);
-    if(inFront<=0.)break;
+    if(inFront<=0.||occ>1.54)break;
     float level=.84+.276*float(i);
     occ+=textureLod(field,(voxel+n*1.29+dir*d)*inv,level).r*inFront;
   }
@@ -113,6 +113,11 @@ float moonMask(vec3 p,vec3 dir,bool sauna){
  return moonPane(p-vec3(0.,1.505,-2.8),dir,vec2(.86,.665),true)
    +moonPane((p-vec3(-3.2,1.505,-.15)).zyx,dir.zyx,vec2(.86,.665),true);
 }
+// Trace only to the first wall, even when looking through the side pane.
+float paneReach(vec3 p,vec3 axis,bool bath){
+ vec2 t=(p.xz+(bath?vec2(2.2,1.8):vec2(3.2,2.8)))/max(-axis.xz,vec2(.0001));
+ return max(0.,min(t.x,t.y));
+}
 // Opposite angles of warm and cool light. Positions are in building
 // coordinates, matching the first cabin and last sauna festoon bulbs.
 // The projecting aperture is recessed behind the exterior glass.
@@ -157,7 +162,7 @@ float windowVisibility(highp sampler3D field,vec3 cell,vec3 axis,float lengthToP
  for(int i=0;i<9;i++){
    float s=.079+.062*float(i)+.032*float(i*i);
    float weight=1.-smoothstep(end-.09,end+.015,s);
-   if(weight<=0.)break;
+   if(weight<=0.||obstruction>1.)break;
    vec3 at=(coord+s*axis*24.)/vec3(192.,96.,224.);
    obstruction+=textureLod(field,at,.57+.23*float(i)).r*weight;
  }
@@ -419,7 +424,7 @@ if(refuge) {
   width2=max(.0012,width2);
   float moon=moonMask(cell,sunAxis,saunaRoom);
   if(moon>0. && dot(n,sunAxis)>0.){
-    float reach=(cell.z+(saunaRoom?1.8:2.8))/-sunAxis.z;
+    float reach=paneReach(cell,sunAxis,saunaRoom);
     if(fineLight&&!mirrored)moon*=saunaRoom?
         windowVisibility(saunaField,cell+n*.049,sunAxis,reach):
         windowVisibility(cabinField,cell+n*.049,sunAxis,reach);
@@ -491,7 +496,9 @@ if(refuge) {
     float slit=opening(hit,vec2(.21,.187),radius,false);
     lightSum.indirectSpecular+=vec3(3.56,1.12,.23)*fire*fresnel*slit*smoothstep(.01,.31,delta.z)/(1.+1.91*radius);
   }
-}else if(worldSurface.y<3.37&&abs(worldSurface.x)<12.&&abs(worldSurface.z)<12.){
+}`
+const yardLighting = `
+if(worldSurface.y<3.37&&abs(worldSurface.x)<12.&&abs(worldSurface.z)<12.){
   vec3 n=surfaceNormal;
   vec3 p=worldSurface;
   float glow=0.;
@@ -595,9 +602,31 @@ type Lodge = { base: Group; hinge: Group }
 // innermost rooms and their voxel fields have been populated.
 export const roomShader = {
   functions: rooms + panes + illumination + propLighting,
-  shade: roomInfo + '\n    illuminate(surfaceNormal,eye,interior||refuge,center,boxSize);\n  ' + matte + '\n propShadows(worldSurface,surfaceNormal,interior||refuge);',
+  shade:
+    roomInfo +
+    '\n    illuminate(surfaceNormal,eye,interior||refuge,center,boxSize);\n  ' +
+    matte +
+    'else ' +
+    yardLighting +
+    '\n propShadows(worldSurface,surfaceNormal,eye,interior||refuge);',
+  // Snow, foliage and the pier have no indoor receivers. Keeping the same
+  // yard path preserves all window spill, voxel contacts and prop shadows.
+  exterior: `
+    vec3 sP=worldSurface-saunaOrigin;
+    vec3 cP=worldSurface-cabinOrigin;
+    const bool saunaRoom=false, cabinRoom=false, interior=false;
+    illuminate(surfaceNormal,eye,false,vec3(0.),vec3(0.));
+    ${yardLighting}
+    propShadows(worldSurface,surfaceNormal,eye,false);
+  `,
 }
-export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures: Group) {
+export function lightRooms(
+  scene: Scene,
+  cabin: Lodge,
+  sauna: Lodge,
+  structures: Group,
+  baked?: ReturnType<typeof occupancy>[],
+) {
   const room = (building: Lodge) => ({
     value: occupancy(
       building.base,
@@ -612,9 +641,9 @@ export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures:
   const fineLight = { value: true }
   const bounced = { value: true }
   const fields = {
-    cabinField: room(cabin),
-    saunaField: room(sauna),
-    shoreField: { value: occupancy(structures, new Vector3(-12, -0.5, -16), 224, 48, 240, 10) },
+    cabinField: baked ? { value: baked[0] } : room(cabin),
+    saunaField: baked ? { value: baked[1] } : room(sauna),
+    shoreField: { value: baked?.[2] ?? occupancy(structures, new Vector3(-12, -0.5, -16), 224, 48, 240, 10) },
   }
   const origin = (h: typeof homes.cabin) => ({ value: new Vector3(h.x, h.floor, h.z) })
   const fireLight = { value: new Vector4() }

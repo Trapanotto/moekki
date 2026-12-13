@@ -97,9 +97,17 @@ export class Targets {
   images = new WeakMap<Texture, WebGLTexture>()
   private targets = new WeakMap<RenderTarget, Frame>()
   private current?: Frame
+  private samples: number[]
   constructor(gl: GL) {
     this.gl = gl
     this.hdr = !!gl.getExtension('EXT_color_buffer_float')
+    this.samples = Array.from(
+      gl.getInternalformatParameter(
+        gl.RENDERBUFFER,
+        this.hdr ? gl.RGBA16F : gl.RGBA8,
+        gl.SAMPLES,
+      ) as Int32Array,
+    )
   }
   private check() {
     const gl = this.gl,
@@ -110,10 +118,7 @@ export class Targets {
     const gl = this.gl,
       { width: w, height: h } = target
     const format = this.hdr ? gl.RGBA16F : gl.RGBA8
-    const samples =
-      Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) as Int32Array).find(
-        (n) => n <= target.samples,
-      ) ?? 0
+    const samples = this.samples.find((n) => n <= target.samples) ?? 0
     const read = gl.createFramebuffer(),
       draw = samples ? gl.createFramebuffer() : read
     const out: Frame = { draw, read, w, h, buffers: [], images: [] }
@@ -199,12 +204,11 @@ export class Targets {
 export class ShadowArray {
   width: number
   image: WebGLTexture
-  frame: WebGLFramebuffer
+  private frames: WebGLFramebuffer[] = []
   gl: GL
   constructor(gl: GL, size: number, count: number) {
     this.gl = gl
     this.width = size
-    this.frame = gl.createFramebuffer()
     this.image = gl.createTexture()
     const target = gl.TEXTURE_2D_ARRAY
     gl.bindTexture(target, this.image)
@@ -215,15 +219,23 @@ export class ShadowArray {
     gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    // Immutable storage means these attachments stay valid for the whole
+    // lifetime of the atlas. Never wait for a GPU round-trip in the frame loop.
+    for (let layer = 0; layer < count; layer++) {
+      const frame = gl.createFramebuffer()
+      this.frames.push(frame)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.image, 0, layer)
+      gl.drawBuffers([gl.NONE])
+      gl.readBuffer(gl.NONE)
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+        throw Error('Shadow target unavailable')
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   }
   begin(layer: number) {
     const gl = this.gl
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.frame)
-    gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.image, 0, layer)
-    gl.drawBuffers([gl.NONE])
-    gl.readBuffer(gl.NONE)
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
-      throw Error('Shadow target unavailable')
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.frames[layer])
     gl.viewport(0, 0, this.width, this.width)
     gl.depthMask(true)
     gl.clear(gl.DEPTH_BUFFER_BIT)

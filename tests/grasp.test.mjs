@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Vector3 } from '../game/engine/math.ts'
+import { Euler, Quaternion, Vector3 } from '../game/engine/math.ts'
 import { alignGrip, approachGrip, elbowJoint, contactPhase, contactPoint } from '../game/world/grasp.ts'
-import { restPose, restScale, carryPose } from '../game/world/carry.ts'
+import { restPose, restScale, restRotation, carryPose } from '../game/world/carry.ts'
 import { PerspectiveCamera } from '../game/engine/index.ts'
 
 test('the moving handle stays locked until release, with a separate finger lead and wrist return', () => {
@@ -35,6 +35,28 @@ test('a tipped pail and a rolled lamp move their handles with the body', () => {
   assert.ok(pitch.distanceTo(new Vector3(2, 3, 4.3)) < 1e-8)
   const roll = contactPoint([2, 3, 4], 'lamp', 0, 0.5, -1, 0, Math.PI / 2)
   assert.ok(roll.distanceTo(new Vector3(2 - 0.263, 3, 4)) < 1e-8)
+})
+
+test('the mug handle arrives at the carry pose without changing tilt or contact at handoff', () => {
+  const camera = new PerspectiveCamera(64, 1.56, 0.035, 420)
+  camera.position.set(4.63, 2.19, 0.78)
+  const offset = new Vector3(0.108, 0.002, 0.003).applyQuaternion(
+    new Quaternion().fromEuler(new Euler(0.078, -0.12, -0.019)),
+  )
+  const expected = new Vector3(0.139, -0.177, -0.442).add(offset)
+  for (const pitch of [-1.08, -0.66, 0, 0.32]) {
+    for (const yaw of [-3.13, -1.12, 0.38, 3.14]) {
+      camera.rotation.set(pitch, yaw, 0.094, 'YXZ')
+      const target = restPose('coffee', camera)
+      const scale = restScale('coffee')
+      const rotation = restRotation('coffee', camera)
+      const anchor = contactPoint(target, 'coffee', yaw, scale, 1, 0, 0, rotation)
+      const local = camera.worldToLocal(anchor).multiplyScalar(1 / scale)
+      const { point, depth } = approachGrip(local, 1, 1)
+      assert.equal(depth, 1)
+      assert.ok(point.distanceTo(expected) < 1e-5)
+    }
+  }
 })
 
 test('the wrist follows the tool axis and closes at its true depth', () => {

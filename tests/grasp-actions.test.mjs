@@ -164,6 +164,49 @@ test('Q on either side of a reach restores the exact previous location and a nud
   assert.equal(stay.targets.length, 1)
 })
 
+test('grip interpolation is continuous and release keeps the wrist independent from the falling prop', () => {
+  const { grasp, p, stay, tick } = game()
+  grasp.begin(stay, p, 'mouse')
+  tick(7)
+  const close = grasp.active.near
+  tick(1)
+  assert.equal(grasp.sample(0).near, close)
+  assert.ok(Math.abs(grasp.sample(0.5).near - (close + grasp.active.near) / 2) < 1e-6)
+  tick(35)
+  grasp.nudge(stay, p)
+  const at = [...grasp.active.released.pos]
+  tick(7)
+  assert.deepEqual(grasp.active.released.pos, at)
+  assert.ok(stay.placed.coffee.pos[2] < at[2] - 0.05)
+})
+
+test('a competing input cannot replace a reach or create a second transfer', () => {
+  const { p, stay, grasp, tick, saves } = game(true)
+  grasp.begin(stay, p, 'keyboard')
+  const first = grasp.active
+  tick(3)
+  grasp.fixture('drawer')
+  grasp.take('coffee-placed', p)
+  grasp.begin(stay, p, 'mouse')
+  assert.equal(grasp.active, first)
+  grasp.up('keyboard')
+  tick(65)
+  assert.equal(stay.drawer, false)
+  assert.equal(stay.holding, null)
+  assert.equal(saves.length, 1)
+})
+test('stepping out of reach before contact leaves a handle unchanged', () => {
+  const { p, stay, grasp, tick, sounds, saves } = game()
+  p.world.focusExtra = () => [{ id: 'drawer', pos: [p.view.x, p.view.y, 7], half: [0.3, 0.1, 0.1] }]
+  grasp.fixture('drawer')
+  tick(8)
+  p.view.z = 12
+  tick(35)
+  assert.equal(stay.drawer, false)
+  assert.equal(grasp.active, undefined)
+  assert.deepEqual(sounds, [])
+  assert.deepEqual(saves, [])
+})
 test('drawer, cupboard and Kaarna door change only at hand contact and stay put through withdrawal', () => {
   for (const [id, seconds] of [
     ['drawer', 0.77],

@@ -158,9 +158,11 @@ footer {
   border: 1px solid #f5f2e778;
   border-radius: 50%;
   justify-content: center;
-  backdrop-filter: blur(8px);
   background: #09172833;
   pointer-events: auto;
+}
+#menu .round {
+  backdrop-filter: blur(8px);
 }
 .round:hover {
   background: #ffffff2c;
@@ -574,12 +576,18 @@ body:has(#menu:not([hidden])) #sleepFade {
   pointer-events: none;
   backdrop-filter: blur(12px);
 }
+/* Avoid resampling the full WebGL canvas behind each in-game control.
+   Keep the stronger glass blur on the stationary settings panels. */
 #pause {
+  background: #0917288a;
   top: 24px;
   right: 28px;
   height: 38px;
   width: 38px;
   opacity: 0.77;
+}
+#pause:hover {
+  background: #122942bd;
 }
 #prompt,
 #toast,
@@ -591,8 +599,10 @@ body:has(#menu:not([hidden])) #sleepFade {
   gap: 14px;
   padding: 12px 18px;
   border-radius: 4px;
-  background: #061321a8;
-  backdrop-filter: blur(10px);
+  background: #061321cc;
+  box-shadow:
+    inset 0 0 0 1px #f6e9c817,
+    0 3px 12px #01091324;
 }
 #prompt,
 #toast {
@@ -623,7 +633,7 @@ kbd {
   top: 24px;
   font-size: 13px;
   padding: 9px 14px;
-  background: #07142379;
+  background: #071423b3;
   font-weight: 500;
 }
 #tip:empty,
@@ -699,9 +709,8 @@ kbd {
   letter-spacing: 0.014em;
   padding: 12px 19px;
   color: #fff4dd;
-  background: #061321ab;
+  background: #061321cc;
   border-radius: 4px;
-  backdrop-filter: blur(10px);
   transition: background 0.25s;
 }
 #rod.bite {

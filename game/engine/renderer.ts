@@ -142,8 +142,10 @@ export class Renderer {
   }
   setSize(w: number, h: number) {
     const c = this.gl.canvas
-    c.width = Math.max(1, Math.floor(w * this.ratio))
-    c.height = Math.max(1, Math.floor(h * this.ratio))
+    const width = Math.max(1, Math.floor(w * this.ratio)),
+      height = Math.max(1, Math.floor(h * this.ratio))
+    if (c.width !== width) c.width = width
+    if (c.height !== height) c.height = height
   }
   getDrawingBufferSize(v: Vector2) {
     return v.set(this.gl.drawingBufferWidth, this.gl.drawingBufferHeight)
@@ -172,14 +174,14 @@ export class Renderer {
   }
   // Start linking batches while the CPU builds the rest of the world.
   // Repeating the traversal only visits newly attached variants.
-  queue(scene: Scene, display = !this.target) {
+  queue(scene: Scene, display = !this.target, root: Node3D = scene) {
     this.scene = scene
     let linear = !display
     if (display)
-      scene.traverse((o) => {
+      root.traverse((o) => {
         if (o instanceof LakeMirror) linear = true
       })
-    scene.traverse((o) => {
+    root.traverse((o) => {
       if (!(o instanceof Mesh)) return
       for (const i of this.list(o)) {
         if (linear) this.variant(i, false, false)
@@ -195,6 +197,20 @@ export class Renderer {
   async compileAsync(scene: Scene) {
     this.queue(scene)
     await this.device.prepare()
+  }
+  // Camera-attached meshes are often hidden until the first input. Upload
+  // their independent buffers and image maps before handing control over.
+  preload(root: Node3D) {
+    const images = new Set<Texture>()
+    root.traverse((o) => {
+      if (!(o instanceof Mesh)) return
+      this.device.layout(o)
+      for (const { style } of this.list(o)) {
+        for (const t of [style.map, style.bumpMap, style.roughnessMap, style.emissiveMap])
+          if (t?.image) images.add(t)
+      }
+    })
+    this.device.preload(images)
   }
   private collect(o: Node3D) {
     if (!o.visible) return
@@ -214,7 +230,7 @@ export class Renderer {
     const gl = this.gl,
       d = this.device
     const { program, uniforms } = this.variant(i, shadow, display)
-    d.use(program)
+    const switched = d.use(program)
     if (program.pass !== this.pass) {
       program.pass = this.pass
       d.uniform('viewMatrix', this.view)
@@ -227,6 +243,8 @@ export class Renderer {
         this.lights.bind(d)
         for (const [name, v] of Object.entries(this.scene.lighting.uniforms)) d.uniform(name, v.value)
       }
+    } else if (switched) {
+      for (const key of program.volumes) d.uniform(key, this.scene.lighting.uniforms[key]?.value)
     }
     d.uniform('modelMatrix', o.matrixWorld)
     if (program.bindings.has('modelViewMatrix'))
@@ -304,6 +322,7 @@ export class Renderer {
   }
 
   private paint(view: Matrix4, projection: Matrix4, mask: number, shadow: boolean, mirror: boolean, top = 1) {
+    this.device.beginPass()
     this.pass++
     this.mirrored = mirror
     this.view = view
@@ -338,6 +357,7 @@ export class Renderer {
     for (const item of queue) this.draw(item, shadow, display)
   }
   screen(quad: FullScreenQuad) {
+    this.device.beginPass()
     this.pass++
     this.mirrored = false
     this.device.targets.bind(this.target)
@@ -358,6 +378,7 @@ export class Renderer {
       this.shadowMap.animate && this.actors.length
         ? (v, p) => {
             // Moving casters never enter the cached static shadow pass.
+            this.device.beginPass()
             this.pass++
             this.mirrored = false
             this.view = v

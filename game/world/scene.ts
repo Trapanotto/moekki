@@ -14,6 +14,7 @@ import type { Stay } from '../life.ts'
 import type { Grip } from '../grasp.ts'
 import { propLights } from './propLight.ts'
 import { belongings } from './belongings.ts'
+import { staticFields } from '../engine/staticFields.ts'
 import { lightRooms, roomShader } from './lighting.ts'
 import { breath } from './breath.ts'
 import { rituals } from './rituals.ts'
@@ -58,6 +59,8 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     await new Promise<void>((resolve) => setTimeout(resolve, 12))
   }
   phase?.('Texturen werden geladen')
+  const loading = textures()
+  const masks = staticFields()
   const renderer = new Renderer({
     canvas,
     antialias: true,
@@ -65,7 +68,6 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     alpha: false,
   })
   renderer.toneMappingExposure = 0.93
-  const loading = textures()
   renderer.shadowMap.needsUpdate = true
   const scene = new Scene()
   Object.assign(scene.lighting, roomShader)
@@ -102,8 +104,13 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     whiteout = new Color(0x6685a4)
   scene.add(ambient, moon)
   const maps = await loading
-  await stage('Wald entsteht')
+  await stage('Materialien werden vorbereitet')
   const materials = palette(maps)
+  // The close-up models already use the costly wood, brass, fabric and
+  // liquid shaders. Link them while the CPU grows the forest.
+  const carry = carryHands(camera, materials)
+  renderer.queue(scene, !lens.hdr, camera)
+  await stage('Wald entsteht')
   const grounds = new Grounds()
   camera.layers.enable(1)
   const sky = heavens(scene, maps.sky)
@@ -121,7 +128,6 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   await stage('Licht wird berechnet')
   const lamp = light(scene, 0, 0, 0, 0, 5.8)
   lamp.radius = 0.48
-  const carry = carryHands(camera, materials)
   const exhale = breath(scene, camera)
   const dust = motes(scene)
   const animate = rituals(camera, materials, yard, house, steamHouse)
@@ -132,7 +138,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   scene.add(camera)
   renderer.queue(scene, !lens.hdr)
   await stage('Schatten werden vorbereitet')
-  const bounce = lightRooms(scene, house, steamHouse, yard.structures)
+  const bounce = lightRooms(scene, house, steamHouse, yard.structures, await masks)
   const cast = propLights(scene)
   let oldDoors = '',
     fine = true,
@@ -162,6 +168,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     held: Held | null,
     stay: Stay,
     grip?: Grip,
+    alpha = 1,
   ) {
     const opacity = view?.fade ? String(1 - view.fade) : ''
     if (canvas.style.opacity !== opacity) canvas.style.opacity = opacity
@@ -281,7 +288,6 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
       view?.mode === 'dip',
       action?.id === 'water' && action.progress > 0.35 && action.progress < 0.65,
     )
-    cast(stay)
     bounce(t, s.fuel.pit, s.fuel.kiuas, s.fuel.hearth, fine, optics.bounce, s.steam, stay.door, s.candle)
     animate(s, t, dt, view, action, photo || fishing.active || !!grip)
     carry(
@@ -299,7 +305,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
         view.mode === 'float',
       action,
     )
-    home(stay, s, t, dt, view, photo, grip)
+    cast(stay, home(stay, s, t, dt, view, photo, grip, alpha))
     dust(t, pos.x, pos.z, lens.available && optics.shafts)
     exhale(view, dt, weather.wind, photo || indoor || fishing.active || !!action || !fine, s.lamp)
     if (view) angling(fishing, t, view)
@@ -325,8 +331,10 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     resize,
     lens,
     materials,
+    fields: import.meta.env.DEV ? scene.lighting.uniforms : undefined,
     prepare: async () => {
       await screen.prepare(scene)
+      renderer.preload(camera)
       await stage('Erstes Bild entsteht')
     },
     render,

@@ -26,10 +26,13 @@ uniform vec2 size;
 uniform bool reflections,bounce;
 in vec2 v;
 
+float depthAt(vec2 uv){
+  float d=textureLod(depthMap,uv,0.).r*2.-1.;
+  return (d*unproject[2][2]+unproject[3][2])/(d*unproject[2][3]+unproject[3][3]);
+}
 vec3 positionAt(vec2 uv){
-  float d=textureLod(depthMap,uv,0.).r;
-  vec4 h=unproject*vec4(uv*2.-1.,2.*d-1.,1.);
-  return h.xyz/h.w;
+  float z=depthAt(uv);
+  return vec3((1.-2.*uv)*vec2(unproject[0][0],unproject[1][1])*z,z);
 }
 vec2 projectPoint(vec3 p){
   return .5-.5*p.xy/(p.z*vec2(unproject[0][0],unproject[1][1]));
@@ -45,8 +48,9 @@ vec3 gatherDiffuse(vec3 p,vec3 n,vec2 uv,vec3 receiver){
   vec3 incoming=vec3(0.);
   // A fixed spiral stays quiet on long straight boards. Weight according
   // to the solid angle of the emitter and reject geometry behind the plane.
-  for(int i=0;i<16;i++){
-    float u=(float(i)+.5)/16.;
+  float contact=.0;
+  for(int i=0;i<12;i++){
+    float u=(float(i)+.5)/12.;
     dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
     vec2 at=uv+dir*radius*u*(.58+.42*u);
     vec3 delta=positionAt(at)-p;
@@ -54,14 +58,20 @@ vec3 gatherDiffuse(vec3 p,vec3 n,vec2 uv,vec3 receiver){
     float cosine=(dot(n,delta)-.009)*inversesqrt(.002+d2);
     if(cosine<=.04||d2>1.5)continue;
     float visible=border(at)*(1.-smoothstep(.02,1.5,d2));
-    float between=positionAt(.5*(at+uv)).z;
-    visible*=1.-smoothstep(.05,.17,between-(p.z+.5*delta.z));
-    vec3 flux=textureLod(radiance,at,.33+u*2.36).rgb;
-    incoming+=flux*cosine*visible;
+    // Near samples are already within a narrow cone. Reserve the second
+    // visibility lookup for distant or discontinuous surfaces.
+    if(d2>.034){
+      float between=depthAt(.5*(at+uv));
+      visible*=1.-smoothstep(.05,.17,between-(p.z+.5*delta.z));
+    }
+    float projected=cosine*visible;
+    contact+=projected*(1.-smoothstep(.001,.053,d2));
+    vec3 flux=textureLod(radiance,at,.48+u*2.53).rgb;
+    incoming+=flux*projected;
   }
   // Approximate surface tint on the receiver. Deep crevices stay dark.
   vec3 tint=clamp(sqrt(max(receiver,vec3(0.)))*1.8,.075,.85);
-  return incoming*tint*.078;
+  return incoming*tint*(.119/(1.+.23*contact));
 }
 
 vec3 traceHighlight(vec3 p,vec3 n,float rough){
@@ -76,34 +86,35 @@ vec3 traceHighlight(vec3 p,vec3 n,float rough){
   float last=0.;
   // Advance in view space and refine the first crossing to sub-step
   // precision. Reject disocclusions instead of smearing a foreground edge.
-  for(int i=0;i<19;i++){
+  for(int i=0;i<17;i++){
     float k=float(i+1);
-    float t=k*(.028+k*(.0019+k*.00071));
+    float t=k*(.027+k*(.0024+k*.00098));
     vec3 q=origin+t*dir;
+    if(q.z>-.1)break;
     vec2 at=projectPoint(q);
-    if(q.z>-.1||border(at)<=0.)break;
-    float depth=positionAt(at).z;
+    if(border(at)<=0.)break;
+    float depth=depthAt(at);
     if(depth>=q.z){
       float lo=last,hi=t;
       for(int j=0;j<4;j++){
         float mid=.5*(lo+hi);
         vec3 probe=origin+dir*mid;
-        if(positionAt(projectPoint(probe)).z>=probe.z)hi=mid;
+        if(depthAt(projectPoint(probe))>=probe.z)hi=mid;
         else lo=mid;
       }
       vec3 hit=origin+dir*hi;
       at=projectPoint(hit);
-      float mismatch=abs(hit.z-positionAt(at).z);
+      float mismatch=abs(hit.z-depthAt(at));
       float confidence=1.-smoothstep(.045,.14+.038*hi,mismatch);
       float falloff=(1.-smoothstep(2.8,5.96,hi))*smoothstep(.022,.105,hi);
-      float spread=rough*rough*hi*size.y*.15/max(.2,-hit.z);
+      float spread=rough*rough*hi*size.y*.174/max(.2,-hit.z);
       float level=log2(max(1.,spread*.25));
       vec3 light=textureLod(radiance,at,level).rgb;
       if(spread<4.){
         vec3 sharp=textureLod(source,at,0.).rgb;
         light=mix(sharp/(1.+.16*max(sharp.r,sharp.b)),light,smoothstep(.25,4.,spread));
       }
-      return light*(fresnel*confidence*falloff*border(at));
+      return light*(1.17*fresnel*confidence*falloff*border(at));
     }
     last=t;
   }
@@ -116,7 +127,7 @@ void main(){
   float stop=-p.z;
   vec4 material=textureLod(source,uv,0.);
   pixel=vec4(0.,0.,0.,stop);
-  if(stop<.16||stop>=13.||material.a>.98)return;
+  if(stop<.16||stop>=13.||material.a>.98||(!bounce&&material.a>=.805))return;
   vec2 dx=vec2(2./size.x,0.),dy=vec2(0.,2./size.y);
   vec3 l=p-positionAt(uv-dx),r=positionAt(uv+dx)-p;
   vec3 b=p-positionAt(uv-dy),t=positionAt(uv+dy)-p;

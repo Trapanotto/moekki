@@ -376,6 +376,7 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
   // Frost follows the grain, the nail heads and the narrow gaps between
   // the boards. Foot traffic leaves the center wet and comparatively bare.
   const decking = p.dark.clone()
+  decking.outdoor = true
   decking.customize = (s) => {
     s.uniforms.rime = { value: p.snow.map }
     s.uniforms.pierX = { value: dockX }

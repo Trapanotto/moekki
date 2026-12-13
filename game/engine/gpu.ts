@@ -7,11 +7,12 @@ import { slots } from './glsl.ts'
 type GL = WebGL2RenderingContext
 type Stream = { a: BufferAttribute; buffer: WebGLBuffer; version: number }
 type Geometry = { vao: WebGLVertexArrayObject; streams: Stream[]; indexType: number }
-type Binding = { loc: WebGLUniformLocation; type: number; unit: number }
+type Binding = { loc: WebGLUniformLocation; type: number; unit: number; last?: number | boolean }
 export class Program {
   gl: GL
   id: WebGLProgram
   bindings = new Map<string, Binding>()
+  volumes: string[] = []
   pass = -1
   constructor(gl: GL, vertex: WebGLShader, fragment: WebGLShader) {
     this.gl = gl
@@ -34,6 +35,7 @@ export class Program {
     const total = gl.getProgramParameter(id, gl.ACTIVE_UNIFORMS) as number
     for (let i = 0; i < total; i++) {
       const { name, type } = gl.getActiveUniform(id, i)!
+      if (type === gl.SAMPLER_3D) this.volumes.push(name)
       const sampler = type === gl.SAMPLER_2D || type === gl.SAMPLER_3D || type === gl.SAMPLER_2D_ARRAY_SHADOW
       this.bindings.set(name.replace(/\[0\]$/, ''), {
         loc: gl.getUniformLocation(id, name)!,
@@ -46,6 +48,7 @@ export class Program {
 export class Device {
   gl: GL
   targets: Targets
+  private parallel: KHR_parallel_shader_compile | null
   private anisotropy: EXT_texture_filter_anisotropic | null
   private maxAnisotropy: number
   private textures = new WeakMap<Texture, { tex: WebGLTexture; revision: number }>()
@@ -55,9 +58,17 @@ export class Device {
   private vertices = new Map<string, WebGLShader>()
   private fragments = new Map<string, WebGLShader>()
   private active?: Program
+  private bound: (Texture | ShadowArray)[] = []
+  private revisions: number[] = []
+  // Render target allocation and mip generation may touch the current unit.
+  // Rebuild the texture cache at the boundary of each render pass.
+  beginPass() {
+    this.bound.length = 0
+  }
   memory = { geometries: 0, textures: 0 }
   constructor(gl: GL) {
     this.gl = gl
+    this.parallel = gl.getExtension('KHR_parallel_shader_compile')
     this.targets = new Targets(gl)
     this.anisotropy = gl.getExtension('EXT_texture_filter_anisotropic')
     this.maxAnisotropy = this.anisotropy ? gl.getParameter(this.anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 1
@@ -89,7 +100,7 @@ export class Device {
   // Issue all link requests before asking for any results.
   async prepare() {
     const gl = this.gl,
-      ext = gl.getExtension('KHR_parallel_shader_compile')
+      ext = this.parallel
     const entries = [...this.programs.values()]
     if (ext) {
       while (entries.some((p) => !gl.getProgramParameter(p.id, ext.COMPLETION_STATUS_KHR)))
@@ -98,10 +109,15 @@ export class Device {
     for (const p of entries) p.finish()
   }
   use(p: Program) {
-    if (p === this.active) return
+    if (p === this.active) return false
     this.active = p
     if (!p.bindings.size) p.finish()
     this.gl.useProgram(p.id)
+    return true
+  }
+  preload(textures: Iterable<Texture>) {
+    this.beginPass()
+    for (const texture of textures) this.bindTexture(texture)
   }
   private bindTexture(t: Texture) {
     const gl = this.gl
@@ -179,15 +195,26 @@ export class Device {
     const gl = this.gl,
       { type, loc, unit } = b
     if (unit >= 0) {
+      // Sampler assignments belong to the program. Texture bindings belong to
+      // the context and must be restored when another program reused a unit.
+      if (b.last !== unit) {
+        gl.uniform1i(loc, unit)
+        b.last = unit
+      }
+      const texture = value as Texture | ShadowArray
+      const revision = texture instanceof ShadowArray ? 0 : texture.revision
+      if (this.bound[unit] === texture && this.revisions[unit] === revision) return
       gl.activeTexture(gl.TEXTURE0 + unit)
-      if (value instanceof ShadowArray) gl.bindTexture(gl.TEXTURE_2D_ARRAY, value.image)
-      else this.bindTexture(value as Texture)
-      gl.uniform1i(loc, unit)
-    } else if (typeof value === 'number') {
-      if (type === gl.INT) gl.uniform1i(loc, value)
+      if (texture instanceof ShadowArray) gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture.image)
+      else this.bindTexture(texture)
+      this.bound[unit] = texture
+      this.revisions[unit] = revision
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
+      if (b.last === value) return
+      b.last = value
+      if (typeof value === 'boolean' || type === gl.INT) gl.uniform1i(loc, +value)
       else gl.uniform1f(loc, value)
-    } else if (typeof value === 'boolean') gl.uniform1i(loc, +value)
-    else if (value instanceof Matrix4) gl.uniformMatrix4fv(loc, false, value.elements)
+    } else if (value instanceof Matrix4) gl.uniformMatrix4fv(loc, false, value.elements)
     else if (value instanceof Vector3) gl.uniform3f(loc, value.x, value.y, value.z)
     else if (value instanceof Vector4) gl.uniform4f(loc, value.x, value.y, value.z, value.w)
     else if (value instanceof Color) gl.uniform3f(loc, value.r, value.g, value.b)

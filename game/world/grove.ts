@@ -317,6 +317,7 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
   stands.finish(scene, false)
   trunks.finish(scene)
   const stems = p.end.clone()
+  stems.outdoor = true
   stems.customize = (shader) => {
     shader.uniforms.rockWind = wind
     shader.uniforms.rockTime = clock
@@ -482,6 +483,7 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
   const powder = spindrift(scene, flurries)
   const accumulation = { value: 0 }
   const marks = new SnowMarks(refresh)
+  mat.outdoor = true
   mat.customize = (s) => {
     s.uniforms.bunny = bunny
     s.uniforms.animal = animal

@@ -1,5 +1,6 @@
 import type { Player } from './player.ts'
 import type { Stay } from './life.ts'
+import type { Placement } from './physics.ts'
 import type { Slot } from './evening.ts'
 import { type Point, clamp } from './grounds.ts'
 
@@ -16,6 +17,8 @@ export type Grip = {
   pressed: boolean
   touched: boolean
   target?: Point
+  transition?: { pos: Point; at: number }
+  released?: Placement
   reach: number
   yaw: number
   progress: number
@@ -33,6 +36,18 @@ function curve(v: number) {
 // or having a missed frame cannot cause a second transfer of the same item.
 export class Grasp {
   active?: Grip
+  private previous?: Grip
+  private progress = 0
+  private near = 0
+  sample(alpha: number) {
+    const a = this.active
+    if (!a || a !== this.previous || alpha >= 1) return a
+    return {
+      ...a,
+      progress: this.progress + (a.progress - this.progress) * alpha,
+      near: this.near + (a.near - this.near) * alpha,
+    }
+  }
   private notify: (s?: string) => void
   private save: () => void
   private sound: TouchSound
@@ -54,9 +69,11 @@ export class Grasp {
     })
   }
   fixture(id: Fixture) {
+    if (this.active) return
     this.action('fixture').fixture = id
   }
   take(id: string, p: Player) {
+    if (this.active) return
     const slot = id.split('-')[0] as Slot
     if (slot === 'wood' && p.s.wood >= 4) {
       this.notify('Kein Platz für weiteres Holz')
@@ -77,6 +94,7 @@ export class Grasp {
     ]
   }
   begin(stay: Stay, p: Player, device: Device) {
+    if (this.active) return
     const id = p.extraFocus()
     const ground = id?.endsWith('-placed') && (device === 'mouse' || !p.equipped) ? id : undefined
     const slot = ground ? (ground.split('-')[0] as Slot) : p.equipped
@@ -141,7 +159,14 @@ export class Grasp {
     this.drop(stay, p, a, [-strength * Math.sin(yaw), 0.09 * strength, -strength * Math.cos(yaw)])
   }
   private drop(stay: Stay, p: Player, a: Grip, impulse?: Point) {
-    stay.release(p, impulse)
+    const m = stay.placed[a.slot!]!
+    // Capture the wrist before the object's free flight. The fingers must
+    // not follow gravity or the bounce of an object they no longer hold.
+    a.released = { ...m, pos: [...m.pos], velocity: [...m.velocity] }
+    stay.release(p, impulse, a.kind === 'set' ? 'set' : 'free')
+    if (impulse) {
+      for (let i = 0; i < 3; i++) a.released.velocity[i] += impulse[i]
+    }
     a.kind = 'withdraw'
     a.elapsed = 0
     a.progress = 0.745
@@ -152,11 +177,22 @@ export class Grasp {
   tick(stay: Stay, p: Player, dt: number) {
     const a = this.active
     if (!a) return
+    this.previous = a
+    this.progress = a.progress
+    this.near = a.near
     const t = (a.elapsed += dt)
     if (a.fixture) {
       const id = a.fixture
       a.progress = Math.min(1, t / (id === 'drawer' ? 0.77 : id === 'cupboard' ? 0.88 : 1.035))
       if (a.progress >= 0.4 && !a.touched) {
+        const handle = p.world.focusExtra?.(p.s).find((target) => target.id === id)
+        if (handle) {
+          const [x, y, z] = handle.pos
+          if (Math.hypot(x - p.view.x, y - p.view.y, z - p.view.z) > (handle.range ?? 2.9) + 0.35) {
+            this.active = undefined
+            return
+          }
+        }
         a.touched = true
         stay[id] = !stay[id]
         if (id === 'drawer') stay.remember('drawer')
@@ -186,6 +222,7 @@ export class Grasp {
     }
     if (!stay.holding) {
       this.active = undefined
+      this.save()
       return
     }
     if (a.kind === 'stow') {
@@ -204,7 +241,10 @@ export class Grasp {
     }
     a.progress = a.source ? 0.4 + 0.16 * curve((t - 0.275) / 0.18) : 0.54
     a.near = a.source ? 0 : 1 - curve(t / 0.295)
-    if (a.kind === 'set' && a.pressed && t > 0.213) a.kind = 'move'
+    if (a.kind === 'set' && a.pressed && t > 0.213) {
+      a.transition = { pos: [...stay.placed[slot]!.pos], at: t }
+      a.kind = 'move'
+    }
     if (a.kind === 'set') {
       if (!a.target) {
         if (!a.pressed) {
@@ -220,8 +260,15 @@ export class Grasp {
       stay.drag(p, [x, y + 0.012 + lift * 0.135, z], p.view.yaw)
       if (t > 0.535 && !a.pressed) this.drop(stay, p, a)
     } else {
-      stay.drag(p, this.aim(p, a), p.view.yaw + a.yaw)
-      if (!a.pressed && t > (a.source ? 0.37 : 0.18)) this.drop(stay, p, a)
+      const aim = this.aim(p, a)
+      if (a.transition) {
+        const { pos, at } = a.transition,
+          blend = curve((t - at) / 0.155)
+        for (let i = 0; i < 3; i++) aim[i] = pos[i] + (aim[i] - pos[i]) * blend
+        if (blend >= 1) a.transition = undefined
+      }
+      stay.drag(p, aim, p.view.yaw + a.yaw)
+      if (!a.pressed && t > (a.source ? 0.37 : 0.295)) this.drop(stay, p, a)
     }
   }
 }

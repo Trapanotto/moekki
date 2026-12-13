@@ -124,7 +124,10 @@ export class Material {
     })
   }
 }
-export class SurfaceMaterial extends Material {}
+export class SurfaceMaterial extends Material {
+  // Only for assets that stay outside for their entire lifetime.
+  outdoor = false
+}
 export class UnlitMaterial extends Material {}
 export class SpriteMaterial extends UnlitMaterial {}
 export class PointsMaterial extends UnlitMaterial {}
@@ -222,7 +225,7 @@ export class FogExp2 {
 }
 export class Scene extends Group {
   fog = new FogExp2(0, 0)
-  lighting = { functions: '', shade: '', uniforms: {} as Shader['uniforms'] }
+  lighting = { functions: '', shade: '', exterior: '', uniforms: {} as Shader['uniforms'] }
 }
 export class Camera extends Node3D {
   projectionMatrix = new Matrix4()

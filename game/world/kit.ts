@@ -44,15 +44,28 @@ export async function textures() {
   const embedded: Record<string, string> = JSON.parse(
     document.getElementById('embedded-maps')?.textContent || '{}',
   )
-  const [timber, tree, sky, aspen, smoke, slate, towel, branch, bark, snow] = await Promise.all(
-    ['honka', 'kuusi', 'taivas', 'haapa', 'savu', 'vuolukivi', 'frotee', 'havu', 'kaarna', 'hanki'].map(
-      async (key) => {
+  const [timber, tree, sky, aspen, smoke, slate, towel, branch, bark, snow, yarn, leather, fingertip] =
+    await Promise.all(
+      [
+        'honka',
+        'kuusi',
+        'taivas',
+        'haapa',
+        'savu',
+        'vuolukivi',
+        'frotee',
+        'havu',
+        'kaarna',
+        'hanki',
+        'villa',
+        'nahka',
+        'sormet',
+      ].map(async (key) => {
         const map = await loader.loadAsync(embedded[key] ?? import.meta.env.BASE_URL + key + '.webp')
         map.colorSpace = SRGBColorSpace
         return map
-      },
-    ),
-  )
+      }),
+    )
   timber.wrapS = timber.wrapT = RepeatWrapping
   timber.anisotropy = 8
   sky.wrapS = MirroredRepeatWrapping
@@ -64,7 +77,7 @@ export async function textures() {
   woodFinish(timber, wear, 0.36, 0.19, 0.17)
   woodFinish(smoke, wear, 0.1, 0.078, 0.34)
   woodFinish(aspen, wear, 0.854, 0.131, 0.14)
-  return { timber, tree, sky, aspen, smoke, slate, towel, branch, bark, snow, wear }
+  return { timber, tree, sky, aspen, smoke, slate, towel, branch, bark, snow, wear, yarn, leather, fingertip }
 }
 export type Maps = Awaited<ReturnType<typeof textures>>
 
@@ -314,6 +327,9 @@ export function palette(m: Maps) {
     roughness: 0.84,
   })
   return {
+    yarn: m.yarn,
+    leather: m.leather,
+    fingertip: m.fingertip,
     pine: surface(m.aspen, '#c8a17e', 0.013),
     aspen: surface(m.aspen, '#ffeecd', 0.009),
     ash: surface(m.aspen, '#d8b893', 0.008),

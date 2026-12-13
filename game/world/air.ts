@@ -51,6 +51,22 @@ float warmLight(vec3 c,vec3 s){
  return a*(1.+.37*fireLight.z)+b*(1.+.48*fireLight.y);
 }
 
+// A shaft covers many more voxels than a shadow on a nearby surface.
+// Integrate four widening footprints along the actual visible segment.
+// Sampling near the pane resolves furniture even at the far end of a room.
+float passage(highp sampler3D field,vec3 p,vec3 axis,float reach){
+  float end=reach-.151;
+  if(end<.08)return 1.;
+  vec3 cell=(p+vec3(4.,.5,4.))*24./vec3(192.,96.,224.);
+  vec3 slope=axis*(24.*end)/vec3(192.,96.,224.);
+  float mip=clamp(.49+end*.53,.61,2.29);
+  float density=textureLod(field,cell+.12*slope,.68*mip).r+
+                textureLod(field,cell+.36*slope,mip).r+
+                textureLod(field,cell+.65*slope,mip+.21).r+
+                textureLod(field,cell+.891*slope,mip+.25).r;
+  return exp(-6.2*density);
+}
+
 void main(){
  vec4 view=unproject*vec4(2.*v-1.,2.*texture(depthMap,v).r-1.,1.);
  vec3 ray=mat3(cameraPose)*normalize(view.xyz);
@@ -60,8 +76,14 @@ void main(){
  // Restrict expensive integration to the local shadow atlas. A working
  // distance cap keeps samples fine even when the background is the sky.
  float march=min(stop,19.);
- float stepSize=march/28.;
- float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+ // Reject rays wholly beyond the moon atlas and the outlying refuge.
+ vec2 range=abs(ray.xz)*march;
+ bool yard=all(lessThan(abs(origin.xz)-range,vec2(29.)));
+ bool refuge=all(lessThan(abs(origin.xz-vec2(-26.,91.))-range,vec2(2.5,2.)));
+ if(!yard&&!refuge){pixel=vec4(0.,0.,0.,stop);return;}
+ int steps=int(clamp(ceil(march*5.92),16.,28.));
+ float stepSize=march/float(steps);
+ float jitter=.09+.82*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
  vec3 start=origin+ray*(stepSize*jitter);
  vec3 stepRay=ray*stepSize;
  vec3 shadow=(shadowMatrix[0]*vec4(start,1.)).xyz*.5+.5;
@@ -70,13 +92,13 @@ void main(){
  float localMist=0.;
  vec3 co=abs(origin-cabinOrigin),so=abs(origin-saunaOrigin);
  float outdoors=smoothstep(-.19,.24,min(max(co.x-3.2,co.z-2.8),max(so.x-2.2,so.z-1.8)));
- for(int i=0;i<28;i++){
+ for(int i=0;i<steps;i++){
    vec3 p=start+stepRay*float(i);
    if(p.y>8.&&ray.y>0.) break;
    vec3 c=p-cabinOrigin,s=p-saunaOrigin;
    bool cabin=abs(c.x)<3.2 && abs(c.z)<2.8 && c.y<2.88;
    bool bath=abs(s.x)<2.2 && abs(s.z)<1.8 && s.y<2.43;
-   if(abs(p.x+26.)<2.47&&abs(p.z-91.)<1.97&&p.y<7.5){
+   if(refuge&&abs(p.x+26.)<2.47&&abs(p.z-91.)<1.97&&p.y<8.41){
      vec3 hut=p-vec3(-26.,4.5,91.);
      float window=forestMoon(hut,sunAxis);
      float reach=(hut.z+2.)/max(.001,-sunAxis.z);
@@ -84,29 +106,35 @@ void main(){
      float opening=(1.-smoothstep(.53,.66,abs(h.x)))*(1.-smoothstep(.98,1.07,abs(h.y)));
      cold+=window*.89+opening*doorLight.z;
      vec3 lamp=hut-vec3(-.377,1.28,1.119);
-     amber+=.89/(1.+dot(lamp,lamp)*8.);
+     vec3 ember=hut-vec3(1.834,.57,.706);
+     amber+=1.06/(1.+dot(lamp,lamp)*8.)+(.49+.09*fireLight.w)/(1.+dot(ember,ember)*8.);
    }else if(cabin||bath){
      float humidity=bath?mistFilm:0.;
      localMist+=humidity;
      vec3 cell=bath?s:c;
      float beam=moonMask(cell,sunAxis,bath);
-     if(beam>0.){
-       float reach=(cell.z+(bath?1.8:2.8))/-sunAxis.z;
-       float transmission=bath?windowVisibility(saunaField,cell,sunAxis,reach):
-                              windowVisibility(cabinField,cell,sunAxis,reach);
+     if(beam>.001){
+       float reach=paneReach(cell,sunAxis,bath);
+       float transmission=bath?passage(saunaField,cell,sunAxis,reach):
+                              passage(cabinField,cell,sunAxis,reach);
        // Multiply illuminated path length by aerosol density. The wet
        // sauna holds more vapour than the cabin after a ladle of water.
-       cold+=beam*transmission*(1.15+humidity*1.34);
+       cold+=beam*transmission*(1.26+humidity*1.65);
      }
      // The warm column fans out from the smaller near light. Its
      // penumbra widens across the room along the same rays as the rug.
      WindowRay porch=porchRay(cell,bath);
      if(porch.mask>.001){
-       float transmission=bath?windowVisibility(saunaField,cell,porch.axis,porch.reach):
-                              windowVisibility(cabinField,cell,porch.axis,porch.reach);
+       float transmission=bath?passage(saunaField,cell,porch.axis,porch.reach):
+                              passage(cabinField,cell,porch.axis,porch.reach);
        float forward=max(0.,dot(ray,porch.axis));
        amber+=transmission*porch.mask*(.61+.82*forward*forward)*(1.+humidity);
      }
+     // Suspended particles catch the firebox glow above the glass,
+     // confined to the room and bounded by the opaque depth buffer.
+     vec3 ember=cell-(bath?vec3(-1.34,.54,-.411):vec3(-2.04,.54,-1.291));
+     float stream=dot(ember.xz,ember.xz)+.63*ember.y*ember.y;
+     amber+=(bath?fireLight.y:fireLight.z)*3.4*smoothstep(-.15,.14,ember.z)/(1.+9.*stream);
      if(!bath){
        amber+=westWindow(cell)*.27;
        vec3 toFlame=p-vec3(5.84,1.69,.15);
@@ -118,7 +146,7 @@ void main(){
        vec3 lamp=p-objects[3].xyz-vec3(0.,.155,0.);
        amber+=1.54/(1.+dot(lamp,lamp)*22.);
      }
-   }else{
+   }else if(yard){
      if(p.y<3.35&&abs(p.x)<11.6&&abs(p.z)<12.6)
        warm+=warmLight(c,s);
      vec3 at=shadow+float(i)*ds;
@@ -148,19 +176,28 @@ vec3 volume(vec2 uv, float stop){
  vec2 dims=vec2(textureSize(airMap,0));
  vec2 grid=uv*dims-.5;
  vec2 f=fract(grid);
+ // Group a separable cubic B-spline into four hardware-filtered pairs.
+ // Each sample carries its own hit depth, rejecting foreground geometry
+ // without repeatedly marching the same shaft at full display resolution.
+ vec2 a=1.-f;
+ vec2 w0=a*a*a*(1./6.);
+ vec2 w3=f*f*f*(1./6.);
+ vec2 weightA=w0+2./3.-f*f+.5*f*f*f;
+ vec2 weightB=1.-weightA;
+ vec2 left=(floor(grid)+.5-w0/weightA)/dims;
+ vec2 right=(floor(grid)+1.5+w3/weightB)/dims;
  vec3 result=vec3(0.);
  float total=.0;
  for(int i=0;i<4;i++){
    vec2 corner=vec2(i&1,i>>1);
-   vec2 at=(floor(grid)+corner+.5)/dims;
-   vec4 fog=texture(airMap,at);
-   vec2 w=1.-abs(corner-f);
+   vec4 fog=texture(airMap,mix(left,right,corner));
+   vec2 w=mix(weightA,weightB,corner);
    // Far geometry beyond the end of the march shares the same air.
    float delta=(min(19.,fog.a)-min(19.,stop))/(.11+.056*stop);
    float weight=w.x*w.y/(1.+delta*delta);
    result+=fog.rgb*weight;
    total+=weight;
  }
- return result/max(.19,total);
+ return result/max(.10,total);
 }
 `

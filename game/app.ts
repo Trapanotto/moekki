@@ -132,19 +132,44 @@ canvas.addEventListener('webglcontextrestored', () => {
   // Rebuild the WebGL resource graph after the driver has recovered.
   location.reload()
 })
+function pixelBudget() {
+  return quality.value === 'native'
+    ? 8294400
+    : quality.value === 'medium'
+      ? 1650000
+      : quality.value === 'eco'
+        ? 980000
+        : 3350000
+}
 async function run() {
   configure()
+  // Resizing a canvas after linking starts can drain the entire GL submission queue.
+  const ratio = Math.min(devicePixelRatio, Math.sqrt(pixelBudget() / (innerWidth * innerHeight)))
+  canvas.width = Math.max(1, Math.floor(innerWidth * ratio))
+  canvas.height = Math.max(1, Math.floor(innerHeight * ratio))
+  let audio: Soundscape | undefined
   const [world, bank] = await Promise.all([
     landscape(canvas, (phase) => {
       title.textContent = phase
     }),
-    loadRecordings().catch((error) => {
-      console.warn('Ton konnte nicht geladen werden', error)
-      return null
-    }),
+    loadRecordings()
+      .then((bank) => {
+        // Build the mixer and the room impulses during loading. Playback still
+        // starts exclusively on a user gesture, even if autoplay is allowed.
+        try {
+          audio = new Soundscape(bank)
+          void audio.ctx.suspend().catch(() => {})
+        } catch {
+          /* Some platforms require a gesture even for construction. */
+        }
+        return bank
+      })
+      .catch((error) => {
+        console.warn('Ton konnte nicht geladen werden', error)
+        return null
+      }),
   ])
-  let audio: Soundscape | undefined,
-    playing = false,
+  let playing = false,
     entered = false
   let muted = defaults.muted,
     drag = false,
@@ -331,14 +356,7 @@ async function run() {
     preferences()
   }
   function resize() {
-    const cap =
-      quality.value === 'native'
-        ? 8294400
-        : quality.value === 'medium'
-          ? 1650000
-          : quality.value === 'eco'
-            ? 980000
-            : 3350000
+    const cap = pixelBudget()
     const pixels =
       quality.value === 'adaptive'
         ? Math.min(innerWidth * innerHeight * devicePixelRatio ** 2, cap) * adaptive.scale ** 2
@@ -1010,7 +1028,8 @@ async function run() {
         player.photo,
         player.held,
         stay,
-        grasp.active,
+        grasp.sample(accumulator / step),
+        accumulator / step,
       )
       timing.end(dt)
       if (playing && player.observeSky(Math.max(weather.light.blue, weather.cover), dt)) {
@@ -1058,9 +1077,9 @@ async function run() {
     })
   }
   resize()
-  // Queue the four inspectable models concurrently with the main program links.
-  void backpack.prepare()
+  // Creating a second context during linking can force a cross-context GL sync.
   await world.prepare()
+  void backpack.prepare()
   updateVolume()
   draw(performance.now())
   home()

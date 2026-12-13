@@ -1,3 +1,4 @@
+import { glints } from './glints.ts'
 import { DoubleSide, Group, SurfaceMaterial, TorusGeometry } from '../engine/index.ts'
 import { Batch, glow, half, tau, type Palette } from './kit.ts'
 
@@ -17,19 +18,7 @@ export function stormlight(parent: Group, p: Palette) {
     depthWrite: false,
   })
   // The thin chimney catches elongated reflections of the sky and flame.
-  glass.customize = (s) => {
-    s.fragmentShader = s.fragmentShader.replace(
-      'float extinction=',
-      `
-      float f = pow(1.-abs(dot(eye,surfaceNormal)), 3.);
-      vec3 ray = reflect(-eye,surfaceNormal);
-      float stripe = pow(max(0.,dot(normalize(ray.xz),vec2(-.8,.6))),100.);
-      float warm = pow(max(0.,dot(normalize(ray.xz),vec2(.94868,.31623))),34.);
-      result = result*.38 + vec3(.58,.84,1.)*(f+.9*stripe)+vec3(1.,.47,.15)*warm;
-      diffuseColor.a = clamp(.075+f*.53+stripe*.24+warm*.24,.07,.8);
-      float extinction=`,
-    )
-  }
+  glass.customize = glints('chimney')
   const ring = (m: typeof shell, r: number, h: number, w: number) =>
     b.add(new TorusGeometry(r, w, 8, 64), m, 0, h, 0, half)
   b.turn(

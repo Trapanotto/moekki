@@ -1,3 +1,4 @@
+import { glints } from './glints.ts'
 import {
   CatmullRomCurve3,
   CircleGeometry,
@@ -22,7 +23,7 @@ import type { Evening, Held, Mode, Slot } from '../evening.ts'
 import { clamp, type Point } from '../grounds.ts'
 import { smooth, type Gesture } from '../gesture.ts'
 import { hands } from './hands.ts'
-import { alignGrip, grips } from './grasp.ts'
+import { alignGrip, grips, mugGrip } from './grasp.ts'
 import { cut, vapor } from './hearth.ts'
 import { Batch, half, painted, sequence, tau, type Palette } from './kit.ts'
 import type { View } from './scene.ts'
@@ -117,32 +118,7 @@ export function coffee(parent: Group, p: Palette) {
   const brown = new SurfaceMaterial({ color: '#36190a', roughness: 0.155 })
   // Thin ripples move the glint of the sky. The meniscus climbs up the rim.
   const ripple = { value: 0 }
-  brown.customize = (shader) => {
-    shader.uniforms.ripple = ripple
-    shader.fragmentShader =
-      'uniform float ripple;\n' +
-      shader.fragmentShader
-        .replace(
-          'float grain=roughness;',
-          `
-      vec2 q=st-.5;
-      float radius=length(q);
-      float ring=sin(radius*60.-ripple*4.)*.008 + cos(dot(q,vec2(22.,32.))+ripple*3.1)*.015;
-      vec2 slope=q*(ring+smoothstep(.443,.505,radius)*.19);
-      surfaceNormal=normalize(surfaceNormal+vec3(slope.x,0.,slope.y));
-      float grain=roughness;`,
-        )
-        .replace(
-          'float extinction=',
-          `
-      vec3 ray=reflect(-eye,surfaceNormal);
-      float edge=pow(1.-clamp(dot(eye,surfaceNormal),0.,1.),4.);
-      float arc=smoothstep(.29,.48,radius)*(.5+.5*ray.y);
-      vec3 sky=mix(vec3(.29,.43,.68),vec3(.41,.77,.73),smoothstep(.22,.78,ray.y));
-      result+=sky*(.025+edge*.245+arc*.037)+vec3(.048,.014,.004)*(1.-smoothstep(.14,.49,radius));
-      float extinction=`,
-        )
-  }
+  brown.customize = glints('coffee', ripple)
   b.pole(brown, 0, 0, 0, 0.055, 0.0015, 0, 0, 0.055, 64)
   b.add(new TorusGeometry(0.054, 0.0014, 6, 64), brown, 0, 0.001, 0, half)
   const foam = new SurfaceMaterial({ color: '#c79052', roughness: 0.38 })
@@ -161,14 +137,13 @@ export function coffee(parent: Group, p: Palette) {
   }
   // Bind the palm and thumb to the enamel loop in cup coordinates.
   const knuckles = new Vector3()
-  const curl = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -0.27)
   const pose = new Quaternion()
   function hold(hand: ReturnType<typeof hands>['right'], t = 0, tension = 0) {
     knuckles
       .set(...grips.coffee)
       .applyQuaternion(cup.quaternion)
       .add(cup.position)
-    pose.product(cup.quaternion, curl)
+    pose.product(cup.quaternion, mugGrip)
     hand.hold(
       knuckles.toArray(),
       pose,
@@ -240,25 +215,7 @@ export function bucket(parent: Group, p: Palette) {
   const body = b.finish(parent, false)
   const water = new SurfaceMaterial({ color: '#416e84', roughness: 0.18, metalness: 0.47 })
   const clock = { value: 0 }
-  water.customize = (shader) => {
-    shader.uniforms.waveClock = clock
-    shader.fragmentShader =
-      'uniform float waveClock;\n' +
-      shader.fragmentShader.replace(
-        '/*pigment*/',
-        `
-      vec2 p=st-.5;
-      float d=length(p);
-      float w=sin(p.y*71.+4.*p.x+waveClock*3.)*.043
-             +sin(p.x*34.-17.*p.y+waveClock*2.1)*.028;
-      float arc=pow(max(0.,1.-abs(p.y+.19+w)*4.),3.);
-      float rim=smoothstep(.23,.49,d);
-      diffuseColor.rgb*=1.1-.53*rim;
-      totalEmissiveRadiance+=vec3(.133,.223,.28)*arc;
-      totalEmissiveRadiance+=vec3(.36,.54,.67)*smoothstep(.47,.498,d)*(.5+w*5.);
-    `,
-      )
-  }
+  water.customize = glints('water', clock)
   b.add(new CircleGeometry(0.106, 72), water, 0, 0, 0, -half)
   const surface = b.finish(body, false)
   surface.position.y = 0.17
@@ -391,6 +348,17 @@ export const handoff = 0.094
 
 export const carryScale = 0.43
 export const lampScale = 0.46
+export function restRotation(slot: Slot, camera: PerspectiveCamera): Quaternion {
+  const rotation =
+    slot === 'coffee'
+      ? new Euler(0.078, -0.12, -0.019)
+      : slot === 'wood'
+        ? new Euler(0.058, 0.72, -0.049, 'YXZ')
+        : slot === 'lamp'
+          ? new Euler(0, -0.37, 0)
+          : new Euler(0.16, -0.25, 0.015, 'YXZ')
+  return new Quaternion().product(camera.quaternion, new Quaternion().fromEuler(rotation))
+}
 export const restScale = (slot: Slot) => (slot === 'lamp' ? lampScale * 0.57 : carryScale)
 export function restPose(slot: Slot, camera: PerspectiveCamera): Point {
   const reach = Math.max(1, 0.85 / camera.aspect)
@@ -446,6 +414,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     wrist = 0,
     fingertips = 0,
     sit = 0,
+    resumed = 1,
     leftRaised = 1,
     resume = true,
     equipped: Held = null,
@@ -467,6 +436,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     }
     if (resume) {
       resume = false
+      resumed = 0
       equipped = held
       raised = leftRaised = 1
     }
@@ -547,7 +517,11 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     const weight = 0.009 * gait * Math.sin(phase - 0.29) - 0.016 * lateral
     const drag = 0.036 * turn - 0.024 * (side - lateral)
     const press = 0.022 * (ahead - forward)
-    const breath = Math.sin(t * 1.58 + 0.17 * Math.sin(t * 0.67))
+    // The first frame after the world rig releases the mug must be its
+    // exact rest pose, even in the middle of a breath or footfall.
+    const motion = smooth(0, 0.18, resumed)
+    resumed = Math.min(1, resumed + dt)
+    const breath = motion * Math.sin(t * 1.58 + 0.17 * Math.sin(t * 0.67))
     const drift = 0.0036 * breath - 0.0051 * bounce
     const frame = clamp(camera.aspect / 1.56, 0.44, 1.23)
     // Hands have a constant apparent reach across changes of lens.
@@ -665,11 +639,15 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     } else if (equipped === 'coffee') {
       const { cup, surface, steam } = mug
       cup.position.set(
-        0.139 * frame + 0.7 * (weight + drag),
-        -0.177 * reach + drift - drop,
-        -0.442 * reach - 0.009 * wrist + press * 0.5,
+        0.139 * frame + 0.7 * motion * (weight + drag),
+        -0.177 * reach + motion * drift - drop,
+        -0.442 * reach + motion * (-0.009 * wrist + press * 0.5),
       )
-      cup.rotation.set(0.078 + 0.013 * bounce, -0.12 + 0.011 * swing, -0.019 + 0.013 * Math.sin(t * 2.7))
+      cup.rotation.set(
+        0.078 + 0.013 * motion * bounce,
+        -0.12 + 0.011 * motion * swing,
+        -0.019 + 0.013 * motion * Math.sin(t * 2.7),
+      )
       const fullness = s.coffee / 3
       surface.visible = fullness > 0
       surface.position.y = -0.039 + 0.078 * fullness

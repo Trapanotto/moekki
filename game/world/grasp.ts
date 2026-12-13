@@ -4,6 +4,7 @@ import { smooth } from '../gesture.ts'
 import type { Slot } from '../evening.ts'
 
 export type ReachKind = Slot | 'knob' | 'lever' | 'press'
+export const mugGrip = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -0.27)
 // Offsets are in the object's own frame and metres. Refer to this table
 // both during the handoff and while holding the prop in front of the lens.
 export const grips: Record<ReachKind, Point> = {
@@ -24,10 +25,11 @@ export function contactPoint(
   side = 1,
   pitch = 0,
   roll = 0,
+  attitude?: Quaternion,
 ) {
   const [u, h, v] = grips[kind]
   const x = kind === 'wood' ? u * side : u
-  const rotation = new Quaternion().fromEuler(new Euler(pitch, yaw, roll, 'YXZ'))
+  const rotation = attitude ?? new Quaternion().fromEuler(new Euler(pitch, yaw, roll, 'YXZ'))
   return new Vector3(x, h, v)
     .multiplyScalar(scale)
     .applyQuaternion(rotation)
@@ -67,11 +69,14 @@ export function elbowJoint(wrist: Vector3, side: number, offset: Vector3) {
   shoulder.x -= side * 0.022 * extensionBias
   shoulder.y += 0.025 * extensionBias
   const reach = wrist.clone().sub(shoulder)
-  const d = Math.max(0.085, reach.length())
+  const length = Math.max(0.085, reach.length())
   reach.normalize()
-  const extension = Math.max(0, d - 0.631)
-  const upper = 0.34 + extension * 0.58
-  const lower = 0.31 + extension * 0.42
+  // At full extension the chest leans towards the object. A soft limit
+  // preserves the length of both links without snapping the elbow straight.
+  const d = 0.5 * (length + 0.629 - Math.hypot(length - 0.629, 0.047))
+  shoulder.add(reach.clone().multiplyScalar(length - d))
+  const upper = 0.34
+  const lower = 0.31
   const along = (upper * upper - lower * lower + d * d) / (2 * d)
   const bend = Math.sqrt(Math.max(0, upper * upper - along * along))
   const pole = new Vector3(side * (0.59 + 0.23 * extensionBias), -1, 0.12)
@@ -88,7 +93,7 @@ export function elbowJoint(wrist: Vector3, side: number, offset: Vector3) {
 // testing against the tool, preserving a comfortable apparent arm length.
 export function approachGrip(grip: Vector3, side: number, amount: number, retreat = false) {
   const contact = clamp(amount, 0, 1)
-  const distance = Math.max(1, grip.length() / 1.023)
+  const distance = Math.max(1, grip.length() / 0.738)
   const depth = 1 + (distance - 1) * contact
   const arc = 4 * contact * (1 - contact)
   const point = new Vector3(side * 0.277, -0.48, -0.29).lerp(

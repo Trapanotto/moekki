@@ -3,6 +3,30 @@ import test from 'node:test'
 import { Group, Scene, Vector4 } from '../game/engine/index.ts'
 import { air } from '../game/world/air.ts'
 import { lightRooms, roomShader } from '../game/world/lighting.ts'
+import { propLights } from '../game/world/propLight.ts'
+
+test('moving lanterns illuminate from their displayed pose and shadow anchors stay below cup and log', () => {
+  const scene = new Scene()
+  const update = propLights(scene)
+  const { objects, anyObjects } = scene.lighting.uniforms
+  const item = (x) => ({ pos: [x, 0.54, 0.1], yaw: 0.73 })
+  const stay = { placed: { lamp: item(1), coffee: item(2), wood: item(3) } }
+  update(stay)
+  assert.equal(anyObjects.value, true)
+  assert.equal(objects.value[12], 1)
+  assert.equal(objects.value[5], -100)
+  const shown = { lamp: new Group(), coffee: new Group(), wood: new Group() }
+  shown.coffee.position.set(3, 1.455, 0.21)
+  shown.lamp.position.set(4, 1.39, 0.19)
+  shown.wood.position.set(5, 1.457, 0.13)
+  update(stay, shown)
+  assert.equal(objects.value[12], 4)
+  for (const i of [1, 9]) assert.ok(Math.abs(objects.value[i] - 1.4) < 1e-6)
+  assert.equal(stay.placed.lamp.pos[0], 1)
+  update({ placed: {} }, shown)
+  assert.equal(anyObjects.value, false)
+  for (const i of [1, 5, 9, 13]) assert.equal(objects.value[i], -100)
+})
 
 test('volumetric and opaque lighting share the door and candle channels', () => {
   const scene = new Scene()

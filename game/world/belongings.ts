@@ -7,10 +7,11 @@ import { Batch, type Palette, plain, light, sequence } from './kit.ts'
 import { coffee, bucket, firewood } from './carry.ts'
 import { stormlight } from './stormlight.ts'
 import { vapor } from './hearth.ts'
+import { modelLift } from '../physics.ts'
 import { Liquid } from '../liquid.ts'
 import type { Grip } from '../grasp.ts'
 import { forestCabin } from '../region.ts'
-import { restPose, restScale } from './carry.ts'
+import { restPose, restScale, restRotation } from './carry.ts'
 import { hands, knit, reachingHand } from './hands.ts'
 import { wilderness, cabinBedTarget, cabinDoorTarget } from './wilderness.ts'
 import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
@@ -254,6 +255,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     view: View | undefined,
     photo: boolean,
     grasp?: Grip,
+    alpha = 1,
   ) => {
     const handles = room.update(dt, stay.drawer, stay.cupboard)
     const angle = forest.update(dt, stay.door)
@@ -289,7 +291,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       world.focusExtra = () => (stay.targets.length ? targets.concat(stay.targets) : targets)
     }
     for (const key of ['wood', 'coffee', 'lamp', 'water'] as const) {
-      const m = stay.placed[key],
+      const m = stay.renderPose(key, alpha),
         o = places[key]
       o.visible = !!m
       if (!m) continue
@@ -297,7 +299,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       const near = taking ? grasp!.near : 0
       const size = 1 + (restScale(key) - 1) * near
       const [x, y, z] = m.pos
-      const baseY = y + (key === 'wood' ? 0.057 : key === 'coffee' ? 0.055 : 0)
+      const baseY = y + modelLift(key, m) + (key === 'wood' ? 0.057 : key === 'coffee' ? 0.055 : 0)
       let yaw = m.yaw
       o.position.set(x, baseY, z)
       if (near > 0 && view) {
@@ -311,8 +313,26 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         yaw += near * Math.atan2(Math.sin(delta), Math.cos(delta))
       }
       o.scale.setScalar(size)
-      o.rotation.set(m.pitch * (1 - near), yaw, m.roll * (1 - near), 'YXZ')
-      if (taking)
+      o.rotation.set(m.pitch, m.yaw, m.roll, 'YXZ')
+      if (near > 0) o.quaternion.slerpQuaternions(o.quaternion, restRotation(key, camera), near)
+      if (taking && grasp.released) {
+        const release = grasp.released
+        const [x, y, z] = release.pos,
+          [vx, vy, vz] = release.velocity
+        const follow =
+          Math.min(0.052, 0.086 / (0.01 + Math.hypot(vx, vy, vz))) *
+          (1 - Math.exp(-Math.max(0, grasp.progress - 0.745) * 38))
+        const offset = modelLift(key, release) + (key === 'wood' ? 0.057 : key === 'coffee' ? 0.055 : 0)
+        reach(
+          [x + follow * vx, y + offset + follow * vy, z + follow * vz],
+          grasp.progress,
+          key,
+          release.yaw,
+          1,
+          release.pitch,
+          release.roll,
+        )
+      } else if (taking)
         reach(
           o.position.toArray(),
           grasp!.progress,
@@ -321,6 +341,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
           size,
           m.pitch * (1 - near),
           m.roll * (1 - near),
+          o.quaternion,
         )
       if (key === 'water' || key === 'coffee') {
         const wave = liquids[key]
@@ -396,7 +417,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         thigh.rotation.x = thighAngle
       }
     rig.visible = !!view && !grasp && stay.shovel && !photo && view.mode === 'walk'
-    if (!rig.visible) return
+    if (!rig.visible) return places
     const u = stay.digging,
       cut = Math.sin(Math.PI * u),
       toss = Math.max(0, Math.sin(2 * Math.PI * u))
@@ -410,5 +431,6 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         .add(tool.position)
       hand.hold([point.x + (i ? -0.03 : 0.033), point.y, point.z], [-0.52, 0.2, i ? 1.5 : -1.45], 0.07)
     }
+    return places
   }
 }

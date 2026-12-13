@@ -235,6 +235,7 @@ class Skeleton {
       vertexColors: true,
       roughness: 1,
     })
+    mat.outdoor = true
     mat.customize = (s) => {
       s.uniforms.pose = { value: transforms }
       s.uniforms.fleece = { value: coat }

@@ -38,7 +38,7 @@ Der Build erzeugt die Website in `dist` und die eigenständige HTML-Datei mit ei
 
 Öffne mit **I** den Rucksack, wähle mit **1–4** einen Gegenstand und drehe ihn mit Maus oder Pfeiltasten. Mit **E** nimmst du ihn in die Hand. Schau auf einen freien Platz und stelle ihn mit einem kurzen Druck auf **G** ab. Die Hand lässt erst in der Nähe der Oberfläche los. Auf dem Tisch musst du Platz für Kerze, Geschirr und Bücher lassen. Falls du etwas verlegst, zeigt der Rucksack Entfernung und Richtung an.
 
-**Freies Greifen** · Halte **G** für den Gegenstand in deiner Hand oder die **rechte Maustaste** über einem abgestellten Gegenstand. Bewege die Maus und verändere mit dem Mausrad den Abstand. Mit **Umschalt + Mausrad** drehst du ihn. Lässt du die Taste los, setzt die Hand den Gegenstand ab oder lässt ihn fallen. Mit **E** oder einem Linksklick gibst du ihm einen kleinen Schubs. **Q** bricht den Griff ab. Ein kurzer Druck auf **E** nimmt einen abgestellten Gegenstand wieder ins Inventar.
+**Freies Greifen** · Halte **G** für den Gegenstand in deiner Hand oder die **rechte Maustaste** über einem abgestellten Gegenstand. Bewege die Maus und verändere mit dem Mausrad den Abstand. Mit **Umschalt + Mausrad** drehst du ihn. Lässt du die Taste los, setzt die Hand den Gegenstand ab oder lässt ihn fallen. Beim Loslassen übernimmt der Gegenstand die Bewegung deiner Hand. Ein voller Eimer reagiert träger als eine Tasse. Mit **E** oder einem Linksklick gibst du ihm einen kleinen Schubs. **Q** bricht den Griff ab. Ein kurzer Druck auf **E** nimmt einen abgestellten Gegenstand wieder ins Inventar.
 
 **X** öffnet die Ausrüstung. Im Schnee kannst du mit der Schaufel und **E** eine Spur räumen. Beim Skilaufen gleitest du nach dem Anschub weiter. Auf dem Steg und in den Hütten wechselst du automatisch zu Fuß.
 
@@ -92,11 +92,16 @@ Das Wetter wechselt im Lauf des Abends. Unter **Einstellungen → Wetter** kanns
 
 Die [eigene 3D-Engine](game/engine) verwendet WebGL 2 direkt. [Renderer](game/engine/renderer.ts), [Geometrie](game/engine/shapes.ts), [GPU-Puffer](game/engine/gpu.ts), [Beleuchtung](game/engine/glsl.ts) und [Renderziele](game/engine/targets.ts) sind Teil dieses Projekts. Für den Ton verwendet das Spiel Web Audio. Die externen Laufzeitpakete liefern die zwei Schriftfamilien. Vite und TypeScript dienen dem Build.
 
+Die Bewegung von Hand, Kamera und gehaltenem Gegenstand wird zwischen den Simulationsschritten gemeinsam dargestellt. Die Gegenstände verwenden vereinfachte Kollisionskörper. Die Physik rechnet mit Teilschritten von höchstens 1/120 Sekunde. Bei ruhenden Objekten reicht eine gelegentliche Prüfung, bis sich beispielsweise eine Tür bewegt oder eine Stütze wegfällt.
+
+Die vorberechneten Texturen für Strick und Leder sowie die statischen Lichtdaten liegen in `public`. Nach Änderungen an der Hütte, der Sauna, den Uferbauten oder den Textilvorlagen erzeugt `npm run bake` die vier Dateien erneut. Dazu dient derselbe Browser wie für die Spieltests. Mit `npm run bake -- --textiles` werden nur die Texturen erstellt. Ohne Unterstützung für die Dekompression oder bei beschädigten Raumdaten berechnet die Engine die Verdeckung beim Laden selbst.
+
 ## Prüfen
 
 - `npm test` prüft Inventar, Handwechsel, Matrizen, Geometrie, Tierpfade, Wetterwechsel, Handgriffe, Spielregeln, Sichtlinien, Kollisionen, Zielauswahl, Baumkronen an den Gebäuden und Spielstände ohne Browser.
 - `npm run test:browser` führt mit Playwright einen Rundgang mit den elf ursprünglichen Tagebucherinnerungen, Inselüberfahrt und Wanderwegen aus. Für reproduzierbare Wege steuert der Test die normale Bewegung in festen Schritten und verwendet Tastendrücke für die Aktionen. Er öffnet den Rucksack, dreht die Laterne, prüft die Pause und verstaut Holz. Nach dem Neuladen prüft er auch das Fotoalbum und die Senderwahl. Die Prüfschnittstelle gibt es nur im Entwicklungsmodus mit `?inspect`.
 - `npm run test:stay` prüft Ausrüstung, Schnee, Möbel, Fischsuppe, Übernachten, Laden und beide Wege nach Kaarna. Der Test greift die Tasse mit der Maus, dreht sie, bricht ab, nimmt sie auf und hebt sie nach einem Schubs vom Boden auf. Mit der Umgebungsvariable `MOKKI_STILLS` als Zielordner entstehen dabei Bildschirmfotos.
+- `npm run bench` misst nach dem Build den ersten Aufruf, das Neuladen und die Bildabstände in Millisekunden bei 1920 × 1080 in Edge oder Chromium. `npm run bench -- pfad/zum/alten/dist` misst zuerst den angegebenen Vergleichsbuild. Die Zahlen hängen von Grafikkarte, Treiber und Bildschirmfrequenz ab.
 - `npm run test:dist` prüft nach dem Build den Unterpfad und die Einzeldatei bei abgeschaltetem Netzwerk. Die Browsertests verwenden unter Windows Edge. Auf anderen Systemen verwenden sie Playwright Chromium, installierbar mit `npx playwright install chromium`. `BROWSER_CHANNEL` kann den Browser wählen.
 
 [Audit und Architektur](docs/AUDIT.md) · [Materialien und Prompts](docs/art.md) · [Klangquellen und Mischung](docs/audio.md) · [Bedienoberfläche und Karte](docs/diary.jpg)

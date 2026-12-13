@@ -7,6 +7,7 @@ import {
   ShaderMaterial,
 } from '../engine/index.ts'
 import { homes } from '../grounds.ts'
+import { forestCabin } from '../region.ts'
 import { sequence } from './kit.ts'
 import { panes } from './lighting.ts'
 
@@ -16,10 +17,11 @@ import { panes } from './lighting.ts'
 export function motes(scene: Scene) {
   const rng = sequence(40285)
   const tick = { value: 0 }
-  const clouds = [homes.cabin, homes.sauna].map((home) => {
+  const refuge = { ...forestCabin, h: 2.57 }
+  const clouds = [homes.cabin, homes.sauna, refuge].map((home) => {
     const sauna = home === homes.sauna
     const xyz: number[] = []
-    for (let i = 0; i < (sauna ? 620 : 1260); i++) {
+    for (let i = 0; i < (sauna ? 620 : home === refuge ? 670 : 1260); i++) {
       xyz.push(
         (rng() - 0.5) * (home.w - 0.78),
         0.3 + rng() * (home.h - 0.62),
@@ -31,7 +33,7 @@ export function motes(scene: Scene) {
     const dust = new Points(
       g,
       new ShaderMaterial({
-        uniforms: { tick, bath: { value: sauna } },
+        uniforms: { tick, bath: { value: sauna }, refuge: { value: home === refuge } },
         blending: AdditiveBlending,
         transparent: true,
         depthWrite: false,
@@ -39,22 +41,32 @@ export function motes(scene: Scene) {
           panes +
           `
         uniform float tick,screenHeight;
-        uniform bool bath;
+        uniform bool bath,refuge,anyObjects;
         uniform vec3 sunAxis,sunTint;
+        uniform vec4 fireLight,objects[4];
         out vec4 tint;
         void main(){
           float seed=fract(float(gl_VertexID)*.618034);
           float phase=seed*64.+tick*(.13+seed*.37);
           vec3 p=position+vec3(.134*sin(phase),.185*cos(phase*1.28),.091*cos(phase*.79));
+          vec3 fire=refuge?vec3(1.834,.56,.726):(bath?vec3(-1.34,.54,-.411):vec3(-2.04,.54,-1.291));
+          vec3 ember=p-fire;
+          float heat=(refuge?.67:(bath?fireLight.y:fireLight.z))/(.41+dot(ember,ember));
+          p.y+=heat*.083*sin(.73*phase);
+          p.x+=heat*.042*cos(phase*1.67);
           vec4 eye=modelViewMatrix*vec4(p,1.);
           gl_Position=projectionMatrix*eye;
           float d=-eye.z;
-          float mask=moonMask(p,sunAxis,bath);
-          vec3 fall=(bath?vec3(.98,1.98,.27):vec3(-.22,2.28,.24))-p;
+          float mask=refuge?forestMoon(p,sunAxis):moonMask(p,sunAxis,bath);
+          vec3 fall=(refuge?vec3(-.377,1.26,1.15):(bath?vec3(.98,1.98,.27):vec3(-.22,2.28,.24)))-p;
           float lit=exp(-2.4*dot(fall.xz,fall.xz)-.64*abs(fall.y));
-          float beam=porchRay(p,bath).mask;
-          if(!bath)beam+=westWindow(p)*.31;
-          vec3 color=sunTint*mask*.246+vec3(1.,.613,.249)*(lit*.89+beam*.62);
+          float beam=refuge?0.:porchRay(p,bath).mask;
+          if(!bath&&!refuge)beam+=westWindow(p)*.31;
+          if(anyObjects&&objects[3].y>-.5){
+            vec3 nearby=(modelMatrix*vec4(p,1.)).xyz-objects[3].xyz;
+            lit+=.88/(1.+dot(nearby,nearby)*5.);
+          }
+          vec3 color=sunTint*mask*.258+vec3(1.,.613,.249)*(lit*.88+beam*.73)+vec3(.48,.203,.051)*heat;
           float intensity=(.11+.73*seed*seed)*(.76+.24*sin(phase*2.8));
           float size=.005*screenHeight*(.43+.47*seed)/max(.45,d);
           gl_PointSize=clamp(size+.94,1.,6.);

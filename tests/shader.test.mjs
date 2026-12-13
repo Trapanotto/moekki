@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { source } from '../game/engine/glsl.ts'
 import { Device } from '../game/engine/gpu.ts'
-import { DataTexture } from '../game/engine/scene.ts'
+import { ShaderMaterial, DataTexture } from '../game/engine/scene.ts'
 import { PlaneGeometry, Mesh, Scene, SurfaceMaterial, InstancedMesh, Texture } from '../game/engine/index.ts'
 
 const scene = new Scene()
@@ -20,6 +20,7 @@ test('snow updates coalesce rows into independent rectangles and restore unpack 
     TEXTURE_2D: 3553,
     TEXTURE_3D: 32879,
     getExtension: () => null,
+    getInternalformatParameter: () => new Int32Array([4, 2]),
     createTexture: () => ({}),
     bindTexture: noop,
     pixelStorei: (name, value) => {
@@ -46,6 +47,23 @@ test('snow updates coalesce rows into independent rectangles and restore unpack 
   assert.equal(texture.ranges.length, 0)
 })
 
+test('screen programs can queue before the world exists and outdoor models skip the room branch', () => {
+  const screen = new ShaderMaterial({
+    vertexShader: 'void main(){}',
+    fragmentShader: 'void main(){}',
+    uniforms: {},
+  })
+  assert.doesNotThrow(() => source(new Mesh(plane, screen), screen, undefined, false, true))
+  const forest = new Scene()
+  forest.lighting.shade = 'ROOM_PATH'
+  forest.lighting.exterior = 'SNOW_PATH'
+  const material = new SurfaceMaterial()
+  assert.match(source(plain, material, forest).fragmentShader, /ROOM_PATH/)
+  material.outdoor = true
+  const { fragmentShader } = source(plain, material, forest)
+  assert.match(fragmentShader, /SNOW_PATH/)
+  assert.doesNotMatch(fragmentShader, /ROOM_PATH/)
+})
 test('mapped, flat and instanced planks share one lighting fragment stage', () => {
   const a = source(plain, basic, scene)
   const b = source(new InstancedMesh(plane, mapped, 2), mapped, scene)

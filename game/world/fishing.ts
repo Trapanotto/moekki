@@ -1,3 +1,4 @@
+import { glints } from './glints.ts'
 import {
   DoubleSide,
   Float32BufferAttribute,
@@ -596,36 +597,8 @@ function lakeFish(parent: Group, p: Palette, kind: Species) {
     o.material = o.material.clone()
     o.material.customize = (shader: Shader) => {
       shader.uniforms.beat = beat
-      if (membrane)
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '/*pigment*/',
-          `
-        float ray = st.x + .021*sin(5.*st.y+st.x);
-        float filaments=.5+.5*cos(25.133*ray+sin(31.*st.y+ray)*.34);
-        float flecks=fract(83. * sin(dot(floor(st*vec2(19.,63.)),vec2(2.147,1.532))));
-        float ridges=.5+.5*cos(6.283*ray);
-        float thin=smoothstep(.0,.89,st.y);
-        float rim=smoothstep(.915,1.,st.y);
-        diffuseColor.rgb*=.27+.38*thin+.29*ridges+.17*flecks;
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.96,.69,.37),rim*.32);
-        totalEmissiveRadiance+=${dorsal ? 'vec3(.083,.127,.12)' : 'vec3(.18,.049,.012)'}*
-            (thin*(.39+.22*filaments+.19*flecks)+rim*.34)*(.72+.24*ridges);
-      `,
-        )
-      // A thin wet layer reflects a wide strip of the bright sky. Resolve the
-      // highlights with the perturbed scale normal so they shift as it moves.
-      if (o.material.bumpMap) {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          'float extinction=',
-          `
-          vec3 ray=reflect(-eye,surfaceNormal);
-          float band=ray.y-.4+.09*ray.x;
-          float coat=pow(max(.0,1.-dot(eye,surfaceNormal)),3.);
-          vec3 sheen=vec3(.34,.66,.74)*(.17+coat);
-          result+=sheen*(.42*exp(-22.*band*band)+.55*exp(-280.*band*band)+.12);
-          float extinction=`,
-        )
-      }
+      if (membrane) glints(dorsal ? 'dorsal' : 'fin')(shader)
+      else if (o.material.bumpMap) glints('scales')(shader)
       shader.vertexShader =
         'uniform float beat;\n' +
         shader.vertexShader.replace(

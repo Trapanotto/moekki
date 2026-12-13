@@ -36,6 +36,9 @@ export class Stay {
   anchor?: Anchor
   private props = new Props()
   readonly placed = this.props.placed
+  renderPose(slot: Slot, alpha: number) {
+    return this.props.sample(slot, alpha)
+  }
   get holding() {
     return this.props.hand?.slot ?? null
   }
@@ -191,7 +194,7 @@ export class Stay {
     if (this.placed[k]) return 'Diesen Gegenstand hast du bereits abgestellt.'
     const dest = this.destination(p, k)
     if (typeof dest === 'string') return dest
-    this.props.set(k, body(dest, p.view.yaw, this.portion(k, p.s)))
+    this.props.set(k, body(dest, p.view.yaw, this.portion(k, p.s)), false)
     this.remove(k, p.s)
     this.rebuild()
     return titles[k] + ' abgestellt'
@@ -211,8 +214,8 @@ export class Stay {
   drag(p: Player, pos: Point, yaw?: number) {
     this.props.aim(p, pos, yaw)
   }
-  release(_p: Player, impulse?: Point) {
-    this.props.release(impulse)
+  release(_p: Player, impulse?: Point, mode: 'free' | 'set' = 'free') {
+    this.props.release(impulse, mode)
     this.rebuild()
   }
   cancelHold(p: Player) {
@@ -228,9 +231,9 @@ export class Stay {
     this.rebuild()
     return true
   }
-  push(id: string, impulse: Point) {
+  push(id: string, impulse: Point, point?: Point) {
     const k = slotOf(id)
-    return !!k && this.props.push(k, impulse)
+    return !!k && this.props.push(k, impulse, point)
   }
   physics(p: Player, dt: number, onContact?: Contact) {
     if (this.props.step(p, dt, onContact)) this.rebuild()
