@@ -66,9 +66,21 @@ export function textures() {
     image.decoding = 'async'
     image.src = embedded[key] ?? import.meta.env.BASE_URL + key + '.webp'
     jobs.push(
-      image.decode().then(() => {
+      image.decode().then(async () => {
         map.width = image.naturalWidth
         map.height = image.naturalHeight
+        // ImageBitmap applies Y orientation at decode time. WebGL ignores
+        // UNPACK_FLIP_Y_WEBGL for a bitmap, so keep the fallback untouched.
+        if (typeof createImageBitmap === 'function') {
+          try {
+            map.image = await createImageBitmap(image, {
+              imageOrientation: 'flipY',
+              premultiplyAlpha: 'none',
+            })
+          } catch {
+            /* WebGL can also upload the decoded HTML image directly. */
+          }
+        }
       }),
     )
     map.colorSpace = SRGBColorSpace
@@ -83,9 +95,9 @@ export function textures() {
     tex.anisotropy = 12
   }
   const wear = wearMap()
-  woodFinish(timber, wear, 0.36, 0.19, 0.17)
-  woodFinish(smoke, wear, 0.1, 0.078, 0.34)
-  woodFinish(aspen, wear, 0.854, 0.131, 0.14)
+  woodFinish(timber, 0.36, 0.19, 0.17)
+  woodFinish(smoke, 0.1, 0.078, 0.34)
+  woodFinish(aspen, 0.854, 0.131, 0.14)
   return {
     timber,
     tree,
@@ -222,10 +234,19 @@ function wearMap() {
 const lumber = new WeakSet<Texture>()
 // The three local wood scans have very different linear red levels. Use
 // deviations about each scan's centre so dark stain does not imply grit.
-function woodFinish(map: Texture, wear: Texture, centre: number, span: number, polish: number) {
+function woodFinish(map: Texture, centre: number, span: number, polish: number) {
   lumber.add(map)
   finishes.set(map, (s) => {
-    s.uniforms.woodWear = { value: wear }
+    s.uniforms.woodCut = { value: new Vector3(centre, span, polish) }
+  })
+}
+// Use a shared surface program so the driver only has to compile the
+// expensive indoor, window and outdoor light transport once.
+function standardFinish(m: Maps) {
+  const plain = new Vector3()
+  return (s: import('../engine/index.ts').Shader) => {
+    s.uniforms.woodCut ??= { value: plain }
+    s.uniforms.woodWear = { value: m.wear }
     s.uniforms.seam ??= { value: new Vector2(0, 1) }
     s.uniforms.checks ??= s.uniforms.woodWear
     s.uniforms.cladding ??= { value: 0 }
@@ -236,7 +257,21 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
         .replace(
           '/*pigment*/',
           `
-      if(cladding>0){
+      float frost=0., fleck=0., grainIce=0.;
+      if(cladding==3){
+        vec2 board=vec2(worldSurface.x-seam.x,-worldSurface.z-5.23);
+        float joint=abs(fract(board.y/.198+.5)-.5);
+        float end=smoothstep(.48,.88,abs(board.x));
+        float gap=smoothstep(.32,.49,joint);
+        grainIce=texture(checks,board*vec2(.81,2.51)).r;
+        fleck=texture(checks,st*vec2(5.33,2.63)).r;
+        float nail=1.-smoothstep(.008,.057,length(vec2(abs(board.x)-.836,.198*joint)));
+        frost=smoothstep(.52,.835,.31*end+.18*gap+.24*nail+.116*max(0.,1.-board.y)
+             +.33*grainIce+.24*fleck+.055*sin(board.y*8.1+board.x*2.65));
+        frost*=max(0.,worldNormal.y);
+        diffuseColor.rgb*=.82+.097*cos(floor(board.y/.198+.5)*2.37)+.11*grainIce;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.56,.69,.86)*(.41+fleck*.81),.92*frost);
+      }else if(cladding>0){
         vec3 fibres=texture(checks,st*vec2(1.184,1.073)).rgb;
         diffuseColor.rgb*=mix(vec3(1.),fibres*1.43,.78);
         if(cladding==2){
@@ -247,10 +282,15 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
         }
       }`,
         )
+        .replace('float grain=roughness;', 'float grain=cladding==3?.616+.32*frost+.085*grainIce:roughness;')
         .replace(
           '/*response*/',
           `
-      if(cladding==1){
+      // Frost softens the grazing moon reflection across the wet planks.
+      if(cladding==3){
+        float peak=max(lightSum.directSpecular.r,lightSum.directSpecular.b);
+        lightSum.directSpecular/=1.+peak*(1.82+.89*frost+.54*fleck);
+      }else if(cladding==1){
         float joint=abs(fract((worldSurface.y-seam.x)/seam.y+.5)-.5)*seam.y;
         float recess=1.-smoothstep(.0012,.0068,joint);
         float lip=smoothstep(.04,.64,abs(worldNormal.y));
@@ -261,7 +301,6 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
         lightSum.directSpecular*=shadow*shadow;
       }`,
         )
-    s.uniforms.woodCut = { value: new Vector3(centre, span, polish) }
     s.vertexShader =
       'layout(location=12) in vec4 cutFace; layout(location=13) in float cutTag; out vec4 plank; flat out float sawn;\n' +
       s.vertexShader.replace('st=uv;', 'st=uv; plank=cutFace; sawn=cutTag;')
@@ -270,6 +309,7 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
       s.fragmentShader.replace(
         '/*finish*/',
         `
+      if(woodCut.x>0.){
       float nearCut=1.-smoothstep(6.,17.,length(vViewPosition));
       vec3 wear=texture(woodWear,st*vec2(1.441,1.239)).rgb;
       vec3 fine=texture(woodWear,st*vec2(3.27,3.92)+vec2(.47,.26)).rgb;
@@ -342,9 +382,12 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
       #endif
       float emboss=nearCut*(.00098*wear.g+.00053*fine.g-.00183*scuff-.0013*hairline-.00062*porous+.00041*rim)+.00084*waterBeads;
       surfaceNormal=raisedNormal(surfaceNormal,vec2(dFdx(emboss),dFdy(emboss)),.147);
+      }
+      /*metal*/
       `,
       )
-  })
+    metallicFinish(s)
+  }
 }
 
 // Local metric coordinates along and across each board. They are kept
@@ -392,21 +435,15 @@ function surface(map: Texture, color: string, bumpScale: number, roughness = 0.7
   })
   return mat
 }
-export function palette(m: Maps) {
-  const wood = (color: string) => surface(m.timber, color, 0.023, 0.785)
-  const relief = grainMap()
-  // Fingerprints and small tool marks primarily break the reflected
-  // image. Keep their contribution to the base metal colour very low.
-  const metal = (color: string, metalness: number, roughness: number) => {
-    const mat = new SurfaceMaterial({ color, metalness, roughness, bumpMap: relief, bumpScale: 0.00023 })
-    mat.customize = (s) => {
-      s.uniforms.metalWear = { value: m.wear }
-      s.fragmentShader =
-        'uniform sampler2D metalWear;\n' +
-        s.fragmentShader.replace(
-          '/*finish*/',
-          `
-        vec3 abrasions=texture(metalWear,st*vec2(1.39,1.78)).rgb;
+function metallicFinish(s: import('../engine/index.ts').Shader) {
+  s.uniforms.patinated ??= { value: false }
+  s.fragmentShader =
+    'uniform bool patinated;\n' +
+    s.fragmentShader.replace(
+      '/*metal*/',
+      `
+        if(patinated){
+        vec3 abrasions=texture(woodWear,st*vec2(1.39,1.78)).rgb;
         // Keep contact prints in local coordinates when a prop is lifted.
         // Suppress oversized marks on broad panels with metre-scale UVs.
         vec2 uvDx=dFdx(st),uvDy=dFdy(st);
@@ -423,8 +460,19 @@ export function palette(m: Maps) {
         // on blackened iron. Screen derivatives filter receding scratches.
         float score=.00046*abrasions.b-.00013*abrasions.g;
         surfaceNormal=raisedNormal(surfaceNormal,vec2(dFdx(score),dFdy(score)),.056);
+        }
         `,
-        )
+    )
+}
+export function palette(m: Maps) {
+  const wood = (color: string) => surface(m.timber, color, 0.023, 0.785)
+  const relief = grainMap()
+  // Fingerprints and small tool marks primarily break the reflected
+  // image. Keep their contribution to the base metal colour very low.
+  const metal = (color: string, metalness: number, roughness: number) => {
+    const mat = new SurfaceMaterial({ color, metalness, roughness, bumpMap: relief, bumpScale: 0.00023 })
+    mat.customize = (s) => {
+      s.uniforms.patinated = { value: true }
     }
     return mat
   }
@@ -437,6 +485,7 @@ export function palette(m: Maps) {
     roughness: 0.84,
   })
   return {
+    standardFinish: standardFinish(m),
     yarn: m.yarn,
     leather: m.leather,
     fingertip: m.fingertip,
@@ -487,7 +536,7 @@ export class Batch {
       const seed = Math.sin(x * 19.837 + y * 17.74 + z * 12.413) * 3547.378
       cutCoordinates(g, 0.01 + seed - Math.floor(seed))
     }
-    g.applyMatrix4(new Matrix4().makeRotationFromEuler(new Euler(rx, ry, rz, 'YXZ')))
+    if (rx || ry || rz) g.applyMatrix4(new Matrix4().makeRotationFromEuler(new Euler(rx, ry, rz, 'YXZ')))
     g.translate(x, y, z)
     if (!this.pieces.has(m)) this.pieces.set(m, [])
     this.pieces.get(m)!.push(g)

@@ -1,4 +1,5 @@
 import { propagation, resonance } from './acoustics.ts'
+import { motor } from './motor.ts'
 import { Radio } from './radio.ts'
 import { inHome, shore, targets, clamp, type Point } from './grounds.ts'
 import { forestCabin } from './region.ts'
@@ -113,6 +114,8 @@ export class Soundscape {
   private muted = true
   private breeze: Channel
   private canopy: Channel
+  private engine?: ReturnType<typeof motor>
+  private track?: Channel
   private runners: Channel
   private waves: Channel
   private fires: Record<'pit' | 'kiuas' | 'hearth', Channel>
@@ -186,7 +189,13 @@ export class Soundscape {
     this.muted = gain <= 0
     adjust(this.main.gain, gain, this.ctx.currentTime, 0.031)
   }
+  private stopEngine() {
+    this.engine?.stop()
+    this.engine = undefined
+    if (this.track) adjust(this.track.level.gain, 0, this.ctx.currentTime, 0.082)
+  }
   reset() {
+    this.stopEngine()
     for (const s of this.pending) s.stop()
     this.pending.clear()
     this.radio.reset()
@@ -753,6 +762,24 @@ export class Soundscape {
     if (c - this.lastMix < 1 / 45) return
     this.lastMix = c
     this.radio.update(s.radio, v, s.door.cabin)
+    if (v.mode === 'ride' && v.sled) {
+      if (!this.engine) {
+        this.engine = motor(this.ctx, this.effects)
+        this.play('latch', 0.29, 0.74)
+        this.play('grate', 0.14, 0.68, 0.04)
+      }
+      this.engine.tick(v.sled)
+      const track = (this.track ??= this.layer('air', 1.43, this.effects))
+      track.eq.type = 'bandpass'
+      const speed = clamp(Math.abs(v.sled.speed) / 12, 0, 1)
+      adjust(track.eq.frequency, 1300 + speed * 2270, c)
+      adjust(
+        track.level.gain,
+        Math.sqrt(speed) * (0.43 + 0.3 * Math.abs(v.sled.steer) + v.sled.brake * 0.39),
+        c,
+      )
+      adjust(track.pan.pan, -v.sled.steer * 0.41, c)
+    } else if (this.engine) this.stopEngine()
     const { x, z, yaw } = v
     const room = roomAt(x, z)
     const opening = room === 'refuge' ? this.refugeOpen : room && s.door[room]

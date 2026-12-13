@@ -9,10 +9,10 @@ import {
   Vector2,
   type Texture,
 } from '../engine/index.ts'
+import { fibreLight } from './fibreLight.ts'
 import { inHome, shore, snow, onPier, type Point } from '../grounds.ts'
 import { Batch, sequence, tau, type Palette } from './kit.ts'
-import { woodlandWind } from './wind.ts'
-import { snowProjection } from './snowprint.ts'
+import { sway } from './sway.ts'
 
 // Low twiggy willows punctuate the spruce margin. Keep a broad opening
 // between the dock and the first thickets on either side of the inlet.
@@ -354,37 +354,9 @@ export function understory(scene: Scene, p: Palette, surface: { texture: Texture
   g.setIndex(index)
   g.computeVertexNormals()
   const blades = new SurfaceMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.91 })
-  const gust = `
-    vec4 mark=textureLod(pressedSnow,printUV(position.xz),0.);
-    float scrape=smoothstep(.19,.71,mark.g-mark.b)*mark.a;
-    float drift=clamp(position.y-.28,.0,.77);
-    vec2 sway=breeze(sedgeWind.x,position,drift*.46).xz;
-    transformed.xz+=sway*drift*drift*sedgeWind.y*.047;
-    vec2 away=position.xz-cameraPosition.xz;
-    float distance2=dot(away,away);
-    float stepped=(1.-smoothstep(.01,.217,distance2))*smoothstep(.0,.28,drift);
-    transformed.xz+=stepped*away*inversesqrt(.012+distance2)*.167;
-    transformed.y-=stepped*drift*.52;
-    transformed.y-=scrape*drift*.85;
-    transformed.x+=scrape*.56*drift;
-  `
   blades.outdoor = true
-  blades.customize = (shader) => {
-    shader.uniforms.sedgeWind = wind
-    shader.uniforms.pressedSnow = { value: surface.texture }
-    shader.vertexShader =
-      'layout(location=9) in float bend;uniform vec2 sedgeWind;uniform highp sampler2D pressedSnow;\n' +
-      snowProjection +
-      woodlandWind +
-      shader.vertexShader.replace(
-        '/*deform*/',
-        gust +
-          `
-    float force=sedgeWind.y*bend*.061;
-    vec3 air=breeze(sedgeWind.x,position,drift*.46+.55*bend);
-    transformed.xz+=force*air.xz;transformed.y-=force*force*air.x;`,
-      )
-  }
+  blades.lightingModel = fibreLight
+  blades.customize = sway('patch', wind, surface.texture)
   const grass = new Mesh(g, blades)
   grass.receiveShadow = true
   grass.layers.set(1)
@@ -394,15 +366,8 @@ export function understory(scene: Scene, p: Palette, surface: { texture: Texture
     if (!(n instanceof Mesh) || !(n.material instanceof SurfaceMaterial)) return
     const bark = n.material.clone()
     bark.outdoor = true
-    bark.customize = (shader) => {
-      shader.uniforms.sedgeWind = wind
-      shader.uniforms.pressedSnow = { value: surface.texture }
-      shader.vertexShader =
-        'uniform vec2 sedgeWind;uniform highp sampler2D pressedSnow;\n' +
-        snowProjection +
-        woodlandWind +
-        shader.vertexShader.replace('/*deform*/', gust)
-    }
+    bark.lightingModel = fibreLight
+    bark.customize = blades.customize
     n.material = bark
   })
   return (t: number, speed: number) => wind.value.set(t, speed)

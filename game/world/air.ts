@@ -14,7 +14,7 @@ uniform vec4 weather,fireLight;
 uniform vec4 doorLight;
 uniform float mistFilm;
 uniform bool anyObjects;
-uniform vec4 objects[4];
+uniform vec4 objects[4],bodyAxes[4];
 uniform highp sampler3D cabinField,saunaField;
 
 float through(vec3 p,vec2 size,vec3 lamp,bool bars){
@@ -161,7 +161,7 @@ void main(){
      // Dust picks up light close to the moving lantern, bounded by the
      // eye ray's nearest opaque hit and the room shell.
      if(anyObjects&&objects[3].y>-.5){
-       vec3 lamp=p-objects[3].xyz-vec3(0.,.155,0.);
+       vec3 lamp=p-objects[3].xyz-.14*bodyAxes[3].xyz*bodyAxes[3].w;
        amber+=fraction*1.54/(1.+dot(lamp,lamp)*22.);
      }
    }else if(yard){

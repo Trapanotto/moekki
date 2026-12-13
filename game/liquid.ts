@@ -30,6 +30,7 @@ export class Liquid {
   private body?: Placement
   xAngle = 0
   zAngle = 0
+  level = 0
   constructor(vessel: 'water' | 'coffee') {
     this.frequency = vessel === 'water' ? 11.6 : 17.4
     // A full pail leaves about 2 cm between the water and the stave tips.
@@ -37,14 +38,12 @@ export class Liquid {
   }
   private frequency: number
   private freeboard: number
-  update(m: Placement, dt: number) {
-    if (!m.quantity) {
-      this.body = undefined
-      this.xAngle = this.zAngle = 0
-      return
-    }
-    if (m !== this.body) {
-      this.body = m
+  update(m: Placement, dt: number, identity: Placement = m) {
+    // Render interpolation may alternate between a sampled pose and the
+    // physical body. Both belong to the same vessel and share one wave.
+    if (identity !== this.body) {
+      this.body = identity
+      this.level = m.quantity
       this.vx = m.velocity[0]
       this.vy = m.velocity[1]
       this.vz = m.velocity[2]
@@ -52,6 +51,14 @@ export class Liquid {
       this.xAngle = this.zAngle = 0
     }
     if (!Number.isFinite(dt) || dt <= 0) return
+    // Inventory uses whole portions. Lower the meniscus through that last
+    // centimetre while the corresponding stream is crossing the lip.
+    this.level += (m.quantity - this.level) * -Math.expm1(-dt * 32)
+    if (!m.quantity) {
+      this.xAngle *= Math.exp(-dt * 18)
+      this.zAngle *= Math.exp(-dt * 18)
+      return
+    }
     // As the vessel empties its shallower free surface travels more slowly.
     // Excite the modes from the physical velocity delta rather than camera
     // movement. A landing disturbs the surface around the vessel's rim.
@@ -85,7 +92,7 @@ export class Liquid {
       s = Math.sin(m.yaw)
     const x = this.z * c + this.x * s - m.pitch,
       z = this.z * s - this.x * c - m.roll
-    const limit = this.freeboard + 0.05 * (3 - m.quantity)
+    const limit = this.freeboard + 0.05 * (3 - this.level)
     const f = limit / Math.max(limit, Math.hypot(x, z))
     this.xAngle = x * f
     this.zAngle = z * f

@@ -100,6 +100,24 @@ test('moving lanterns illuminate from their displayed pose and shadow anchors st
   for (const i of [1, 5, 9, 13]) assert.equal(objects.value[i], -100)
 })
 
+test('prop shadows rotate with the rendered body, including a scaled handoff and a fallen pail', () => {
+  const scene = new Scene()
+  const upload = propLights(scene)
+  const { bodyAxes } = scene.lighting.uniforms
+  const item = { pos: [1, 0.54, 0.1], yaw: 0 }
+  const stay = { placed: { wood: item, water: item, coffee: item, lamp: item } }
+  const shown = { wood: new Group(), water: new Group(), coffee: new Group(), lamp: new Group() }
+  shown.wood.rotation.set(0, Math.PI / 2, 0)
+  shown.water.rotation.set(Math.PI / 2, 0, 0)
+  shown.coffee.scale.setScalar(0.375)
+  shown.lamp.quaternion.set(0, 0, -Math.SQRT1_2, Math.SQRT1_2)
+  upload(stay, shown)
+  const want = [0, 0, -1, 1, 0, 0, 1, 1, 0, 1, 0, 0.375, 1, 0, 0, 1]
+  for (const [i, component] of want.entries()) assert.ok(Math.abs(bodyAxes.value[i] - component) < 1e-6)
+  upload({ placed: {} }, shown)
+  for (const scale of [3, 7, 11, 15]) assert.equal(bodyAxes.value[scale], 0)
+})
+
 test('volumetric and opaque lighting share the door and candle channels', () => {
   const scene = new Scene()
   const cabin = { base: new Group(), hinge: new Group() }

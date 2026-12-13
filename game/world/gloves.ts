@@ -1,5 +1,6 @@
 import {
   Group,
+  Mesh,
   PlaneGeometry,
   Quaternion,
   SurfaceMaterial,
@@ -10,7 +11,7 @@ import {
 import { smooth } from '../gesture.ts'
 import { homes, type Point } from '../grounds.ts'
 import { Batch, painted, sequence, half, tau, type Palette } from './kit.ts'
-import { dressHands, fingerShape, hands, palmShape, type HandMaps } from './hands.ts'
+import { dressHands, fingerShape, hands, palmShape, prepareBareHands, type HandMaps } from './hands.ts'
 import { approachGrip } from './grasp.ts'
 
 const top = homes.cabin.floor + 0.767
@@ -18,7 +19,8 @@ export const gloveTarget: Point = [5.738, top + 0.037, 2.334]
 
 // The two UV islands wrap around the finger and the palm respectively.
 // A nail lives on the distal phalanx itself, so follows every intermediate
-// finger pose. Draw only once, the first time the gloves come off.
+// finger pose. The rack prepares one layer at a time as the player
+// approaches the cottage, before the first interaction.
 function skin(digit: boolean) {
   const random = sequence(digit ? 123 : 3487)
   const w = 512,
@@ -26,11 +28,11 @@ function skin(digit: boolean) {
   return painted(w, h, (c) => {
     const base = c.createLinearGradient(0, 0, w, 0)
     for (const [u, colour] of [
-      [0, '#ba7c65'],
-      [0.25, '#d6977a'],
-      [0.54, '#c6846e'],
-      [0.75, '#e6a389'],
-      [1, '#ba7c65'],
+      [0, '#b47b6a'],
+      [0.25, '#d89a7e'],
+      [0.54, '#bb7a67'],
+      [0.75, '#e7ac90'],
+      [1, '#b47b6a'],
     ] as const)
       base.addColorStop(u, colour)
     c.fillStyle = base
@@ -59,10 +61,10 @@ function skin(digit: boolean) {
     }
     c.lineCap = 'round'
     if (digit) {
-      for (const y of [225, 404, 578]) {
-        blush(125, y, 132, '#ab413479')
+      for (const y of [273, 466, 578]) {
+        blush(125, y, 105, '#a6444075')
         blush(386, y, 138, '#e66b5948')
-        if (y > 440) continue
+        if (y > 488) continue
         for (const x of [128, 384])
           for (let i = -3; i <= 3; i++) {
             const left = x - 70 + random() * 47,
@@ -97,14 +99,40 @@ function skin(digit: boolean) {
       line(86, 589, 83, 0, 9, '#fae4c7', 9)
       line(95, 504, 65, 0, -12, '#f8ddc784', 12)
       line(96, 518, -3, 53, -4, '#fff9d882', 5)
+      for (let j = 0; j < 28; j++)
+        line(83 + j * 3, 509 + random() * 9, random() * 4 - 2, 62, random() * 6, '#fff4d62e', 1)
+      for (let i = 0; i < 32; i++)
+        line(
+          54 + random() * 138,
+          62 + random() * 139,
+          random() * 16 - 8,
+          19 + random() * 17,
+          6,
+          '#69372443',
+          1,
+        )
     } else {
       for (const [i, x] of [58, 102, 148, 186].entries()) {
-        blush(x, 527 - i * 5, 72, '#ab382a76')
+        blush(x, 527 - i * 5, 49, '#ab382a96')
+        for (let j = 0; j < 7; j++) {
+          const px = x - 19 + random() * 7,
+            py = 506 + j * 5 + random() * 3
+          line(px, py, 19 + random() * 17, random() * 4, 6, '#6b322e40', 1.1)
+          line(px, py + 2, 17 + random() * 16, random() * 4, 6, '#ffe4c83b', 1)
+        }
         line(x, 496, (124 - x) * 0.65, -269, 34, '#ffe9c344', 9)
         line(x + 6, 491, (126 - x) * 0.66, -252, 34, '#85392332', 7)
       }
       line(64, 133, 79, 261, 23, '#477e832c', 8)
       line(164, 178, -28, 207, 12, '#56817c2d', 7)
+      line(134, 350, 51, 112, 34, '#47695925', 4)
+      line(75, 141, 13, 87, 8, '#454c4922', 5)
+      for (let i = 0; i < 78; i++) {
+        const x = 71 + random() * 121,
+          y = 79 + random() * 331
+        line(x, y, 9 * random(), 24 * random(), -1, '#5d322e40', 0.9)
+        blush(x, y, 1 + random() * 3, '#83442c63')
+      }
       blush(340, 392, 89, '#ce58426e')
       blush(423, 259, 87, '#ee75674d')
       for (const [x, y, dx, dy, k] of [
@@ -117,12 +145,20 @@ function skin(digit: boolean) {
         line(x, y + 3, dx, dy, k, '#ffeacf52', 2)
       }
     }
-    const pixels = c.getImageData(0, 0, w, h)
+    // A small tile avoids reading a full canvas back from the GPU.
+    const pores = document.createElement('canvas')
+    pores.width = 109
+    pores.height = 127
+    const ctx = pores.getContext('2d')!
+    const pixels = ctx.createImageData(pores.width, pores.height)
     for (let i = 0; i < pixels.data.length; i += 4) {
-      const pore = (random() + random() - 1) * 11
-      for (let k = 0; k < 3; k++) pixels.data[i + k] += pore
+      const tone = random() < 0.54 ? 255 : 0
+      pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = tone
+      pixels.data[i + 3] = random() * random() * 24
     }
-    c.putImageData(pixels, 0, 0)
+    ctx.putImageData(pixels, 0, 0)
+    c.fillStyle = c.createPattern(pores, 'repeat')!
+    c.fillRect(0, 0, w, h)
   })
 }
 
@@ -143,6 +179,24 @@ function foldedPair(scene: Scene, p: Palette) {
     bumpScale: 0.00041,
     roughness: 0.58,
   })
+  const b = new Batch()
+  b.add(palmShape(), shell, 0, 0, 0)
+  for (let i = 0; i < 5; i++) {
+    const g = fingerShape(i, i === 4 ? 0.41 : 0.94 - 0.019 * i)
+    const v = g.attributes.position
+    for (let j = 0; j < v.count; j++) {
+      const t = 1 - g.attributes.uv.getY(j)
+      // Cloth lying on a surface, with an empty, slightly curved tip.
+      v.setXYZ(j, v.getX(j) + t * t * (i === 4 ? 0.045 : 0.024), v.getY(j), v.getZ(j))
+    }
+    b.add(g.computeVertexNormals(), fingers, 0, 0, 0)
+  }
+  const leather = b.finish(new Group(), false)
+  b.oval(p.dark, 0, 0.017, 0.098, 0.035, 0.009, 0.005, 16)
+  b.oval(p.linenDark, 0, 0.018, 0.101, 0.031, 0.007, 0.003, 16)
+  b.oval(p.dark, 0, 0.018, 0.103, 0.027, 0.004, 0.002, 16)
+  b.oval(p.brass, 0.024, 0.031, 0.073, 0.005, 0.002, 0.005, 12)
+  const trim = b.finish(new Group(), false)
   for (const side of [-1, 1]) {
     const glove = new Group()
     const pad = new Group()
@@ -152,24 +206,17 @@ function foldedPair(scene: Scene, p: Palette) {
     glove.position.set(side * 0.011, side < 0 ? 0.004 : 0.024, side * 0.023)
     pad.scale.set(0.355 * side, 0.95, 1)
     pad.rotation.z = side * half
-    const b = new Batch()
-    b.add(palmShape(), shell, 0, 0, 0)
-    for (let i = 0; i < 5; i++) {
-      const g = fingerShape(i, i === 4 ? 0.41 : 0.94 - 0.019 * i)
-      const v = g.attributes.position
-      for (let j = 0; j < v.count; j++) {
-        const t = 1 - g.attributes.uv.getY(j)
-        // Cloth lying on a surface, with an empty, slightly curved tip.
-        v.setXYZ(j, v.getX(j) + t * t * (i === 4 ? 0.045 : 0.024), v.getY(j), v.getZ(j))
-      }
-      b.add(g.computeVertexNormals(), fingers, 0, 0, 0)
+    for (const [source, parent] of [
+      [leather, pad],
+      [trim, glove],
+    ]) {
+      for (const o of source.children)
+        if (o instanceof Mesh) {
+          const part = new Mesh(o.geometry, o.material)
+          part.receiveShadow = o.receiveShadow
+          parent.add(part)
+        }
     }
-    b.finish(pad, false)
-    b.oval(p.dark, 0, 0.017, 0.098, 0.035, 0.009, 0.005, 16)
-    b.oval(p.linenDark, 0, 0.018, 0.101, 0.031, 0.007, 0.003, 16)
-    b.oval(p.dark, 0, 0.018, 0.103, 0.027, 0.004, 0.002, 16)
-    b.oval(p.brass, 0.024, 0.031, 0.073, 0.005, 0.002, 0.005, 12)
-    b.finish(glove, false)
   }
   return pair
 }
@@ -204,7 +251,7 @@ export function gloveRack(scene: Scene, p: Palette, camera: PerspectiveCamera) {
     b.oval(p.brass, x + 0.058 * sign, top + 0.013, z - 0.146, 0.003, 0.003, 0.001, 8)
   }
   b.finish(scene)
-  const pair = foldedPair(scene, p)
+  let pair: Group | undefined
   const rig = new Group()
   rig.scale.setScalar(0.43)
   camera.add(rig)
@@ -214,10 +261,30 @@ export function gloveRack(scene: Scene, p: Palette, camera: PerspectiveCamera) {
   const destination = new Vector3(x, top + 0.015, z)
   const flat = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI)
   let maps: HandMaps | undefined
+  let palm: HandMaps['palm'] | undefined
+  let ready = false
+  let prep: ReturnType<typeof prepareBareHands> | undefined
+  const stage = () => {
+    if (!palm) palm = skin(false)
+    else if (!maps) maps = { palm, fingers: skin(true) }
+    else if (!pair) {
+      pair = foldedPair(scene, p)
+      pair.visible = false
+    } else {
+      prep ??= prepareBareHands(p, maps)
+      ready = !!prep.next().done
+    }
+  }
   return (off: boolean, progress?: number, photo = false) => {
-    if (off && !maps) maps = { palm: skin(false), fingers: skin(true) }
+    // Stage on separate frames in the room. A restored save can already
+    // have the gloves on the tray and needs the full set immediately.
+    if (!ready) {
+      if (off) while (!ready) stage()
+      else if (progress !== undefined || camera.position.distanceTo(destination) < 3.6) stage()
+    }
     dressHands(p, off ? maps : undefined)
-    rig.visible = progress !== undefined && !photo
+    rig.visible = !!pair && progress !== undefined && !photo
+    if (!pair) return
     pair.visible = off
     pair.position.copy(destination)
     pair.rotation.set(0, Math.PI, 0)

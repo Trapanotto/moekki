@@ -31,7 +31,7 @@ test('precomputed occlusion volumes keep all three layers with one bit per voxel
   assert.equal(offset, bytes.length)
   assert.throws(() => unpackFields(bytes.subarray(1)), /atlas size/)
 })
-test('immutable shadow layers are validated only when the array is allocated', () => {
+test('immutable shadow layers are validated once before use, with no queries during construction', () => {
   let checks = 0,
     created = 0,
     bound
@@ -57,6 +57,10 @@ test('immutable shadow layers are validated only when the array is allocated', (
     clear: noop,
   }
   const map = new ShadowArray(gl, 512, 5)
+  assert.equal(checks, 0)
+  map.validate()
+  assert.equal(checks, 5)
+  map.validate()
   for (let i = 0; i < 120; i++) {
     map.begin(i % 5)
     assert.equal(bound, (i % 5) + 1)
@@ -69,7 +73,10 @@ test('immutable shadow layers are validated only when the array is allocated', (
     [4, 3],
     [5, 4],
   ])
-  assert.throws(() => new ShadowArray({ ...gl, checkFramebufferStatus: () => 0 }, 512, 1), /Shadow target/)
+  assert.throws(
+    () => new ShadowArray({ ...gl, checkFramebufferStatus: () => 0 }, 512, 1).validate(),
+    /Shadow target/,
+  )
 })
 test('glossy finishes share shader code and keep distinct clocks and material selectors', () => {
   const shaders = ['coffee', 'water', 'chimney', 'scales', 'fin', 'dorsal'].map((kind, i) => {
@@ -114,4 +121,57 @@ test('sampler cache survives program switches and invalidates on update and next
   d.uniform('tex', one)
   assert.equal(writes, 2)
   assert.equal(binds, 5)
+})
+
+test('outdoor draws can start before the interior program links, then all material references advance together', async () => {
+  const deleted = []
+  let done = false,
+    next = 0
+  const gl = {
+    getExtension: (name) => (name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 10 } : null),
+    getInternalformatParameter: () => [],
+    VERTEX_SHADER: 1,
+    FRAGMENT_SHADER: 2,
+    LINK_STATUS: 3,
+    ACTIVE_UNIFORMS: 4,
+    FLOAT: 5,
+    createProgram: () => ++next,
+    createShader: () => ({}),
+    attachShader() {},
+    linkProgram() {},
+    compileShader() {},
+    shaderSource() {},
+    useProgram() {},
+    getActiveUniform: (id) => ({ name: id === 1 ? 'door' : 'fire', type: 5 }),
+    getUniformLocation: () => ({}),
+    getProgramParameter(id, field) {
+      if (field === 10) return id === 1 || done
+      if (field === 3) return true
+      if (field === 4) return 1
+      throw Error('Unexpected program query')
+    },
+    deleteProgram: (id) => deleted.push(id),
+  }
+  const d = new Device(gl)
+  const first = d.stageProgram('vertex', 'interior', 'yard')
+  const same = d.program('vertex', 'interior')
+  assert.equal(first, same)
+  await d.prepare()
+  assert.equal(first.id, 1)
+  assert.ok(first.bindings.has('door'))
+  d.use(first)
+  first.pass = 16
+  d.resolveProgram()
+  assert.equal(same.id, 1)
+  done = true
+  d.resolveProgram()
+  assert.equal(same.id, 2)
+  assert.equal(same.pass, -1)
+  assert.ok(same.bindings.has('fire'))
+  assert.equal(d.use(same), true)
+  d.resolveProgram()
+  assert.deepEqual(deleted, [1])
+  const serial = new Device({ ...gl, getExtension: () => null })
+  serial.stageProgram('vertex', 'interior', 'yard')
+  assert.equal(next, 3)
 })

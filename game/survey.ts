@@ -14,7 +14,10 @@ import {
 import { snow } from './grounds.ts'
 import type { View } from './world/scene.ts'
 
-export function survey(canvas: HTMLCanvasElement, v: Pick<View, 'x' | 'z' | 'yaw'>) {
+export function survey(
+  canvas: HTMLCanvasElement,
+  v: Pick<View, 'x' | 'z' | 'yaw'> & Partial<Pick<View, 'sled' | 'mode'>>,
+) {
   const ctx = canvas.getContext('2d')!
   const scale = Math.min(canvas.width, canvas.height) / (2 * (radius + 8)),
     extent = (canvas.height * 0.5) / scale,
@@ -221,6 +224,17 @@ export function survey(canvas: HTMLCanvasElement, v: Pick<View, 'x' | 'z' | 'yaw
     0.46,
   )
   label('20 m', -71, 78, '#faeeda', 4.3)
+  if (v.sled && v.mode !== 'ride') {
+    const { x, z } = v.sled
+    ctx.fillStyle = '#e5452f'
+    ctx.strokeStyle = '#ffe5bc'
+    ctx.lineWidth = 0.5
+    ctx.beginPath()
+    ctx.arc(x, z, 2.18, 0, 2 * Math.PI)
+    ctx.fill()
+    ctx.stroke()
+    label('Schneemobil', Math.max(-68, Math.min(68, x)), z > 76 ? z - 5 : z + 6, '#ffd2ad', 3.97)
+  }
   ctx.save()
   ctx.translate(v.x, v.z)
   ctx.rotate(-v.yaw)

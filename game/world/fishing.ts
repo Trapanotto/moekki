@@ -1,3 +1,4 @@
+import { glassLight } from './contactLight.ts'
 import { glints } from './glints.ts'
 import {
   DoubleSide,
@@ -595,6 +596,7 @@ function lakeFish(parent: Group, p: Palette, kind: Species) {
     const dorsal = o.material === fan
     o.material = o.material.clone()
     const finish = membrane ? (dorsal ? 'dorsal' : 'fin') : o.material.bumpMap ? 'scales' : 'fish'
+    o.material.lightingModel = glassLight
     o.material.customize = glints(finish, beat)
   })
   return { fish, beat }

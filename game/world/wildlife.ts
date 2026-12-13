@@ -16,13 +16,14 @@ import {
   Vector3,
   Vector4,
 } from '../engine/index.ts'
+import { fibreLight } from './fibreLight.ts'
 import { clamp, snow } from '../grounds.ts'
 import { painted, sequence, tau } from './kit.ts'
 import { trail } from './grove.ts'
 import type { Weather } from '../weather.ts'
 import type { MarkAnimal } from './snowprint.ts'
 import { smoothstep } from '../engine/math.ts'
-import { Hunt } from './hunt.ts'
+import { FoxTrot, foxLeg } from './fox.ts'
 
 type Section = [number, number, number, number]
 const rand = sequence(89452)
@@ -73,6 +74,7 @@ function winterCoat() {
     m.bumpScale = 0.00079
     const density = m === coat ? 0.4 : 0.77
     m.outdoor = true
+    m.lightingModel = fibreLight
     m.customize = (s) => {
       s.uniforms.coatDensity = { value: density }
       s.fragmentShader =
@@ -294,7 +296,7 @@ function animalShadow(n: Node3D) {
   if (n instanceof Mesh) n.dynamicShadow = n.receiveShadow = true
 }
 
-function fox(scene: Scene, shadow: Vector4) {
+export function fox(scene: Scene, shadow: Vector4) {
   const root = joint(scene),
     body = joint(root, 0, 0.326)
   pelt(
@@ -433,130 +435,87 @@ function fox(scene: Scene, shadow: Vector4) {
     }
   // The fox stays on land behind the beach and is hidden from the water camera.
   root.traverse(animalShadow)
-  const route = new CatmullRomCurve3(
-    [
-      [-1.72, 4.03],
-      [-2.45, 3.46],
-      [-1.49, 2.51],
-      [-0.57, 2.34],
-      [-0.01, 3.89],
-      [1.46, 4.82],
-      [3.51, 5.28],
-      [5.87, 4.91],
-      [7.98, 5.4],
-      [7.04, 7.02],
-      [4.66, 8.63],
-      [2.7, 7.6],
-      [0.94, 6.42],
-      [-1.21, 6.05],
-      [-2.33, 5.6],
-      [-1.54, 4.89],
-    ].map(([x, z]) => new Vector3(x, 0, z)),
-    true,
-  )
-  const length = route.getLength()
-  const hunt = new Hunt()
-  const ground = (x: number, z: number) => snow(x, z) - clamp((1.13 - trail(x, z)) * 0.94, 0, 1) * 0.065
-  let walked = 0,
-    speed = 0,
-    rest = 6.5,
-    next = 0.98,
-    paw = 0,
-    gaze = 0,
-    alert = 0
-  root.position.copy(route.getPointAt(0))
+  const trot = new FoxTrot()
+  let gaze = 0,
+    scent = 0,
+    attention = 0,
+    balance = 0,
+    nod = 0,
+    bend = 0
   return (t: number, dt: number, viewer: Vector3, weather?: Weather, mark?: MarkAnimal, viewerSpeed = 0) => {
     const rush = smoothstep(viewerSpeed, 1.25, 3.75)
     const storm = smoothstep(weather?.cover ?? 0, 0.54, 0.91)
-    const day = weather?.light.blue ?? 0
-    const dx = viewer.x - root.position.x,
-      dz = viewer.z - root.position.z
-    const distance = Math.hypot(dx, dz)
-    const startled = distance < 2.5 + 2.33 * rush
-    alert = Math.max(startled ? 2.84 : 0, alert - dt)
-    rest = Math.max(0, rest - dt)
-    if (alert > 0) rest = 0
-    if (walked >= next) {
-      next = walked + 4 + rand() * 6
-      const lee = root.position.z > 6.7
-      if (!alert) rest = 3 + rand() * 6 + (lee ? storm * 17 + day * 6 : 0)
-    }
-    const ahead = Math.hypot(dx - 0.82 * Math.cos(root.rotation.y), dz + 0.82 * Math.sin(root.rotation.y))
-    const dive = hunt.advance(dt, rest, speed, distance, day, storm)
-    const goal = dive
-      ? 0
-      : (alert > 0 ? 2.32 + 0.44 * rush : rest > 0 ? 0 : 0.75 + 0.25 * storm) * smoothstep(ahead, 0.48, 1)
-    speed += (goal - speed) * (1 - Math.exp(-dt * (ahead < 1 ? 15 : 5)))
-    walked += dt * speed + (dive?.move ?? 0)
-    const u = (walked % length) / length
-    const pos = route.getPointAt(u),
-      dir = route.getTangentAt(u)
-    const y = ground(pos.x, pos.z)
-    root.position.set(pos.x, y, pos.z)
-    root.rotation.y = Math.atan2(-dir.z, dir.x)
-    if (dive) {
-      // Airborne paws leave a gap. At contact both forefeet break the crust.
-      paw = Math.round(walked / 0.377)
-      if (dive.landed) {
-        for (const side of [-0.064, 0.064])
-          mark?.(
-            pos.x + dir.x * 0.19 - dir.z * side,
-            pos.z + dir.z * 0.19 + dir.x * side,
-            Math.atan2(-dir.x, -dir.z),
-            'fox',
-          )
-      }
-    } else if (walked >= (paw + 0.5) * 0.377) {
-      const side = (paw++ % 2 ? 1 : -1) * 0.05
-      mark?.(pos.x - dir.z * side, pos.z + dir.x * side, Math.atan2(-dir.x, -dir.z), 'fox')
-    }
-    shadow.set(pos.x, pos.z, dir.x, dir.z)
-    const slope =
-      ground(pos.x + 0.24 * dir.x, pos.z + 0.24 * dir.z) - ground(pos.x - 0.24 * dir.x, pos.z - 0.24 * dir.z)
-    root.rotation.z = clamp(Math.atan2(slope, 0.48), -0.26, 0.26)
-    const stride = Math.min(1, speed * 1.31),
-      phase = (walked * tau) / 0.754
-    body.position.y = 0.326 + 0.005 * Math.sin(3.41 * t) + 0.017 * stride * Math.cos(phase * 2)
-    brush.rotation.y = 0.22 * Math.sin(1.83 * t) + 0.13 * stride * Math.sin(phase)
-    brush.rotation.z = -0.117 + 0.069 * Math.sin(0.94 * t) - 0.116 * stride
-    const sniff =
-      (1 - (dive?.weight ?? 0)) *
-      (rest > 0 ? Math.min(1, rest * 2) * Math.max(0, Math.sin(t * 1.33 - 2.28)) ** 2 : 0)
-    neck.rotation.z = -sniff * 1.146 + 0.069 * Math.sin(t * 2.1) + stride * 0.054 * Math.sin(phase * 2)
-    head.rotation.z = sniff * 0.36 - 0.09 + 0.067 * Math.sin(t * 3.2)
-    const bearing = Math.atan2(-(viewer.z - pos.z), viewer.x - pos.x) - root.rotation.y
-    const focus =
-      clamp(Math.atan2(Math.sin(bearing), Math.cos(bearing)), -1.05, 1.05) *
-        (0.73 - 0.71 * stride - 0.59 * sniff) +
-      0.168 * Math.sin(t * 1.72)
-    gaze += (focus - gaze) * -Math.expm1(-dt * 7.7)
-    head.rotation.y = gaze
-    body.rotation.z = dive?.pitch ?? 0
-    head.rotation.x = 0
-    if (dive) {
-      body.position.y += dive.lift
-      brush.rotation.z -= 0.53 * dive.probe + 0.32 * dive.tuck
-      head.rotation.y *= 1 - dive.weight
-      head.rotation.x = dive.listen * 0.37 * Math.sin(3.7 * t)
-      neck.rotation.z += 0.16 * dive.listen - 0.97 * dive.probe
-      head.rotation.z += 0.33 * dive.probe
-    }
-    for (let i = 0; i < 2; i++)
+    const oldYaw = trot.yaw
+    const dive = trot.advance(dt, viewer, rush, weather?.light.blue ?? 0, storm, mark)
+    const { pos, yaw, slope, speed, rest } = trot
+    const c = Math.cos(yaw),
+      s = Math.sin(yaw)
+    root.position.copy(pos)
+    root.rotation.y = yaw
+    shadow.set(pos.x, pos.z, c, -s)
+    const stride = smoothstep(speed, 0.04, 1.13),
+      phase = trot.phase * Math.PI
+    const filter = (a: number, target: number, rate: number) => a + (target - a) * -Math.expm1(-dt * rate)
+    const listen = rest > 0 ? smoothstep(rest, 0.08, 0.66) : 0
+    const weight = dive?.weight ?? 0
+    attention = filter(attention, listen * (1 - weight), 6)
+    scent = filter(scent, attention * Math.max(0, Math.sin(t * 1.23 - 2.52)) ** 3, 6.1)
+    bend = filter(bend, dt > 0 ? clamp((yaw - oldYaw) / dt, -1.6, 1.6) : 0, 5.25)
+    balance = filter(balance, slope, 10.5)
+    nod = filter(nod, (dive?.listen ?? 0) * 0.13 - (dive?.probe ?? 0) * 0.94, 17)
+    // Pitch through the chest. Tilting the whole root rotates the spine
+    // about the ground and swings the paws through the snow.
+    const pitch = (body.rotation.z =
+      balance + (dive?.pitch ?? 0) - 0.049 * scent + 0.009 * stride * Math.sin(phase * 2))
+    const bob = 0.008 * stride * Math.sin(phase) ** 2
+    body.position.y = 0.293 + 0.0025 * Math.sin(3.61 * t) + bob + (dive?.lift ?? 0) - 0.013 * scent
+    brush.rotation.y = 0.063 * Math.sin(0.91 * t) + 0.057 * stride * Math.sin(phase - 0.68) - 0.263 * bend
+    brush.rotation.z =
+      -0.047 +
+      0.029 * Math.sin(0.87 * t) -
+      0.076 * stride -
+      0.021 * stride * Math.cos(phase * 2 - 0.79) -
+      0.36 * (dive?.probe ?? 0) -
+      0.29 * (dive?.tuck ?? 0)
+    const bearing = Math.atan2(pos.z - viewer.z, viewer.x - pos.x) - yaw
+    const azimuth = Math.atan2(Math.sin(bearing), Math.cos(bearing))
+    const target = clamp(azimuth, -1, 1) * (1 - smoothstep(Math.abs(azimuth), 2.16, Math.PI))
+    const focus = target * attention * 0.83 * (1 - scent) + 0.083 * Math.sin(t * 1.19) + 0.134 * bend
+    gaze = filter(gaze, focus * (1 - weight), 5.8)
+    neck.rotation.y = gaze * 0.28
+    neck.rotation.z = -0.715 * scent + 0.063 * attention - 0.059 * stride + 0.018 * Math.sin(t * 2.29) + nod
+    head.rotation.y = gaze * 0.72
+    head.rotation.z =
+      0.172 * scent - 0.078 + 0.025 * Math.sin(t * 2.76) - 0.51 * balance + 0.203 * (dive?.probe ?? 0)
+    head.rotation.x = 0.11 * attention * Math.sin(t * 2.15) + 0.245 * (dive?.listen ?? 0) * Math.sin(3.7 * t)
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 1 : -1
       ears[i].rotation.y =
-        0.27 * Math.sin(t * 0.86 + i * 2) + 0.89 * Math.max(0, Math.sin(t * 2.62 + i)) ** 22
-    for (const { upper, lower, front, sign } of legs) {
-      const f = phase + (front ? 0 : Math.PI + 0.42) + (sign < 0 ? Math.PI : 0)
-      const flex = Math.max(0, Math.cos(f)) * stride * (front ? -0.58 : 0.55)
-      upper.rotation.z =
-        stride * Math.sin(f) * 0.421 - flex * 0.52 + (1 - stride) * 0.167 * (front ? sign : -sign)
-      lower.rotation.z = flex
-      upper.position.y = 0.012 + Math.abs(flex) * 0.051
-      if (dive) {
-        const bend = (front ? -1 : 1) * (dive.tuck * 1.13 + dive.crouch * 0.79)
-        upper.rotation.z -= 0.48 * bend + dive.pitch * (front ? 1.05 : 0.64)
-        lower.rotation.z += bend
-        upper.position.y += 0.046 * dive.crouch
-      }
+        gaze * 0.19 +
+        side *
+          (0.148 + 0.091 * Math.sin(t * 0.86 + i) + 0.395 * Math.max(0, Math.sin(t * 1.57 + i * 2.73)) ** 18)
+      ears[i].rotation.z = -0.138 * stride + 0.074 * attention
+    }
+    const cp = Math.cos(pitch),
+      sp = Math.sin(pitch)
+    for (let i = 0; i < legs.length; i++) {
+      const { upper, lower, front } = legs[i]
+      const paw = trot.paws[i]
+      const dx = paw.x - pos.x,
+        dz = paw.z - pos.z
+      const tuck = dive?.tuck ?? 0
+      const along = dx * c - dz * s + (front ? -0.083 : 0.089) * tuck
+      const dy = paw.y - pos.y - body.position.y + Math.max(0, dive?.lift ?? 0) + 0.086 * tuck
+      const x = cp * along + sp * dy - upper.position.x
+      const y = cp * dy - sp * along
+      const z = dx * s + dz * c - upper.position.z
+      // Let the shoulder blade travel when the planted foot trails
+      // the body, instead of over-extending the stifle.
+      const reach = Math.sqrt(Math.max(0.01, 0.32 * 0.32 - x * x - z * z))
+      upper.position.y = clamp(y + reach, -0.084, 0.009)
+      const pose = foxLeg(front, x, y - upper.position.y, z)
+      upper.rotation.set(pose.lean, 0, pose.upper)
+      lower.rotation.z = pose.lower
     }
   }
 }

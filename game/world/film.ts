@@ -104,6 +104,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
   const reflect = shader(indirect, {
     source: { value: sceneTarget.texture },
     radiance: { value: radiance.texture },
+    cameraPose,
     size,
     depthMap,
     unproject: projection,
@@ -156,7 +157,8 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       // The bounded log difference recovers structure across the curved
       // lens without drawing dark outlines around bare bulbs and icicles.
       float detail=log2((.025+small)/(.025+wide));
-      return c*exp2(clamp(detail,-.91,.88)*.177*optics.y);
+      float gain=.203-.09*smoothstep(.48,1.32,small);
+      return c*exp2(clamp(detail,-.87,.83)*gain*optics.y);
     }
     uniform mat4 unproject;
     uniform mat4 cameraPose, previousProjection;
@@ -237,9 +239,9 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       return c;
     }
     vec3 viewPosition(vec2 at){
-      float d=texture(depthMap,at).r;
-      vec4 p=unproject*vec4(at*2.-1.,d*2.-1.,1.);
-      return p.xyz/p.w;
+      float d=textureLod(depthMap,at,0.).r*2.-1.;
+      float z=(d*unproject[2][2]+unproject[3][2])/(d*unproject[2][3]+unproject[3][3]);
+      return vec3((1.-2.*at)*vec2(unproject[0][0],unproject[1][1])*z,z);
     }
     // The circle of confusion grows with the difference in reciprocal
     // depth. Reject taps on foreground silhouettes to avoid colour fringes.
@@ -294,18 +296,20 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
     }
     float occlusion(vec3 p,vec3 n,float angle){
       float ao=0.;
-      float radius=clamp(.275/-p.z,.0015,.091);
+      // Long directional occlusion is evaluated at half resolution.
+      // Reserve this pass for fine contacts at the native sensor scale.
+      float radius=clamp(.168/(-p.z*unproject[1][1]),.0015,.088);
       vec2 dir=vec2(cos(angle),sin(angle));
-      for(int j=0;j<16;j++){
+      for(int j=0;j<10;j++){
         dir=mat2(-.737,-.676,.676,-.737)*dir;
-        float f=(float(j)+.78)/16.;
-        vec2 diff=dir*vec2(size.y/size.x,1.)*radius*f*(.73+.27*f);
+        float f=(float(j)+.72)*.1;
+        vec2 diff=dir*vec2(size.y/size.x,1.)*radius*f*(.48+.52*f);
         vec3 delta=viewPosition(v+diff)-p;
         float len=length(delta);
         float term=max(0.,(dot(n,delta)-.0021)/max(.001,len)-.095);
-        ao+=term*(1.-smoothstep(.024,.54,len));
+        ao+=term*(1.-smoothstep(.028,.432,len));
       }
-      return max(.36,exp(-ao*.203));
+      return max(.38,exp(-ao*.291));
     }
     void main(){
       v=lensUV(st);
@@ -314,7 +318,9 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       float grain=fract(52.982*fract(.06711*gl_FragCoord.x+.005837*gl_FragCoord.y));
       vec3 c=integrateMotion(p,resolveDetail(st),st);
       if(weather.w>0.)c=focusLens(c,-1./p.z);
-      c+=returnLight(v,-p.z);
+      // Signed indirect light includes the occluded direct component.
+      // Cap that loss against this receiver at discontinuities in albedo.
+      c+=max(-.54*c,returnLight(v,-p.z));
       // Nearest depth under radial distortion duplicates or skips texels.
       // Estimate the tangent on the source grid, choosing the continuous
       // side of each silhouette. Derivatives in display space alias in rings.
@@ -333,7 +339,9 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       vec3 halo=texture(lightMap,v).rgb;
       c=atmosphere(p,c)+volume(v,length(p))+starbursts();
       vec3 broad=texture(softMap,v).rgb;
-      c+=halo*vec3(.213,.206,.209)+broad*vec3(.205,.14,.092);
+      // The short lobe is almost neutral. Halation through the rear
+      // layers of the negative returns a warmer, much wider fringe.
+      c+=halo*vec3(.238,.228,.221)+broad*vec3(.173,.107,.067);
       c*=exp2(texelFetch(measurements,ivec2(0),0).r);
       pixel=vec4(negative(c),1.);
       /*display*/
@@ -397,6 +405,13 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
     adapted = true
   }
   return {
+    reserve() {
+      if (!hdr) return
+      const frames = active
+        ? [sceneTarget, flare, radiance, returned, blur, broad, diffusion, fog, ...reports]
+        : [small, ...reports]
+      renderer.device.targets.reserve(frames)
+    },
     queue() {
       if (!hdr) return
       for (const pass of [downsample, reflect, volumes, readings, horizontal, vertical, hazeX, hazeY])

@@ -356,6 +356,7 @@ export function outposts(
       }
       b.pole(amber, xx, y + 0.807, zz, 0.06, 0.158, 0, 0, 0.059, 8)
       b.oval(p.snow, xx, y + 0.98, zz, 0.07, 0.044, 0.07)
+      grounds.scatter(xx, zz, 0.12)
       shade(xx, zz, 0.33, 0.6)
     }
   for (const [x, z, title] of [

@@ -1,4 +1,4 @@
-import { Group, Vector3, type PerspectiveCamera, type Scene } from '../engine/index.ts'
+import { Group, Quaternion, Vector3, type PerspectiveCamera, type Scene } from '../engine/index.ts'
 import type { Evening } from '../evening.ts'
 import type { View } from './scene.ts'
 import { type FocusTarget, type Grounds, floor, deckHeight, clamp } from '../grounds.ts'
@@ -7,7 +7,7 @@ import { Batch, type Palette, plain, light, sequence } from './kit.ts'
 import { coffee, bucket, firewood } from './carry.ts'
 import { stormlight } from './stormlight.ts'
 import { vapor } from './hearth.ts'
-import { modelLift, modelOrigin } from '../physics.ts'
+import { modelLift, modelOrigin, orientVessel } from '../physics.ts'
 import { gloveRack, gloveTarget } from './gloves.ts'
 import { trackedSnow } from './thaw.ts'
 import { spills } from './spills.ts'
@@ -24,6 +24,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   const boots = trackedSnow(scene)
   const wet = spills(scene)
   const reach = reachingHand(camera, p)
+  const releaseRotation = new Quaternion()
   const liquids = { coffee: new Liquid('coffee'), water: new Liquid('water') }
   const room = keepsakes(scene, p, world)
   const forest = wilderness(scene, p, world)
@@ -272,7 +273,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     alpha = 1,
   ) => {
     wet(stay, alpha)
-    boots(stay.boots)
+    boots(stay.boots, view)
     rack(stay.glovesOff, grasp?.fixture === 'gloves' ? grasp.progress : undefined, photo)
     const handles = room.update(dt, stay.drawer, stay.cupboard)
     const angle = forest.update(dt, stay.door)
@@ -347,7 +348,8 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         yaw += near * Math.atan2(Math.sin(delta), Math.cos(delta))
       }
       o.scale.setScalar(size)
-      o.rotation.set(m.pitch, m.yaw, m.roll, 'YXZ')
+      if (key === 'wood') o.rotation.set(m.pitch, m.yaw, m.roll, 'YXZ')
+      else orientVessel(o.quaternion, m)
       if (near > 0) o.quaternion.slerpQuaternions(o.quaternion, restRotation(key, camera), near)
       if (taking && grasp.released) {
         const release = grasp.released
@@ -365,7 +367,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
           1,
           release.pitch,
           release.roll,
-          undefined,
+          key === 'wood' ? undefined : orientVessel(releaseRotation, release),
           release.quantity,
         )
       } else if (taking)
@@ -382,25 +384,27 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         )
       if (key === 'water' || key === 'coffee') {
         const wave = liquids[key]
-        wave.update(m, dt)
+        wave.update(m, dt, stay.placed[key])
         const surface = key === 'water' ? pail.surface : cup.surface
-        surface.visible = m.quantity > 0
+        surface.visible = wave.level > 0.025
         surface.rotation.set(wave.xAngle, 0, wave.zAngle)
-        surface.scale.set(1 / Math.cos(wave.zAngle), 1, 1 / Math.cos(wave.xAngle))
+        const taper = key === 'water' ? 0.939 + 0.018 * wave.level : 0.978 + 0.006 * wave.level
+        surface.scale.set(taper / Math.cos(wave.zAngle), 1, taper / Math.cos(wave.xAngle))
+        surface.position.y = key === 'water' ? 0.095 + 0.025 * wave.level : -0.039 + 0.026 * wave.level
       }
       if (key === 'water') {
         pail.clock.value = t
-        pail.surface.position.y = 0.095 + 0.025 * m.quantity
       }
       if (key === 'coffee') {
-        cup.surface.position.y = -0.039 + 0.026 * m.quantity
-        cup.steam(t, 0.114 * m.quantity)
+        cup.steam(t, 0.114 * liquids.coffee.level)
       }
     }
     oil.intensity = stay.placed.lamp ? 1.81 : 0
     if (stay.placed.lamp) {
-      oil.position.copy(lamp.body.position)
-      oil.position.y += 0.14
+      oil.position
+        .set(0, 0.14 * lamp.body.scale.y, 0)
+        .applyQuaternion(lamp.body.quaternion)
+        .add(lamp.body.position)
       lamp.burn(t)
     }
     recipes.forEach((food, i) => {

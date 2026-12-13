@@ -1,50 +1,98 @@
 import { Vector2, Vector3 } from './math.ts'
-import { Geometry, Float32BufferAttribute } from './mesh.ts'
+import { Geometry, BufferAttribute } from './mesh.ts'
 const turn = 2 * Math.PI
 // Parametric patches, with separate UVs on either side of each seam.
 class Surface {
-  pos: number[] = []
-  uv: number[] = []
-  normal: number[] = []
-  ids: number[] = []
+  // Grid sizes and cap counts are known before tessellation. Write directly
+  // into GPU-ready arrays instead of growing four temporary JS number lists.
+  pos: Float32Array
+  normal: Float32Array
+  uv: Float32Array
+  ids: Uint16Array | Uint32Array
+  count = 0
+  used = 0
+  constructor(vertices: number, triangles: number) {
+    this.pos = new Float32Array(vertices * 3)
+    this.normal = new Float32Array(vertices * 3)
+    this.uv = new Float32Array(vertices * 2)
+    this.ids = vertices > 65535 ? new Uint32Array(triangles * 3) : new Uint16Array(triangles * 3)
+  }
+  static patch(cols: number, rows: number) {
+    return new Surface((cols + 1) * (rows + 1), cols * rows * 2)
+  }
   add(x: number, y: number, z: number, u: number, v: number, nx: number, ny: number, nz: number) {
-    const index = this.pos.length / 3
-    this.pos.push(x, y, z)
-    this.uv.push(u, v)
-    this.normal.push(nx, ny, nz)
-    return index
+    const i = this.count++,
+      p = i * 3
+    this.pos[p] = x
+    this.pos[p + 1] = y
+    this.pos[p + 2] = z
+    this.normal[p] = nx
+    this.normal[p + 1] = ny
+    this.normal[p + 2] = nz
+    this.uv[i * 2] = u
+    this.uv[i * 2 + 1] = v
+    return i
+  }
+  triangle(a: number, b: number, c: number) {
+    this.ids[this.used++] = a
+    this.ids[this.used++] = b
+    this.ids[this.used++] = c
   }
   grid(cols: number, rows: number, sample: (s: number, t: number) => void, flip = false) {
     for (let j = 0; j <= rows; j++)
       for (let i = 0; i <= cols; i++) {
-        const k = this.pos.length / 3
+        const k = this.count
         sample(i / cols, j / rows)
         if (i < cols && j < rows) {
           const l = k + cols + 1
-          if (flip) this.ids.push(k, l, k + 1, k + 1, l, l + 1)
-          else this.ids.push(k, k + 1, l, l, k + 1, l + 1)
+          const left = flip ? l : k + 1,
+            right = flip ? k + 1 : l
+          this.triangle(k, left, right)
+          this.triangle(right, left, l + 1)
         }
       }
   }
   finish(g: Geometry) {
-    g.setAttribute('position', new Float32BufferAttribute(this.pos, 3))
-      .setAttribute('uv', new Float32BufferAttribute(this.uv, 2))
-      .setAttribute('normal', new Float32BufferAttribute(this.normal, 3))
+    if (this.pos.length !== this.count * 3 || this.used !== this.ids.length)
+      throw Error('Inconsistent surface dimensions')
+    g.setAttribute('position', new BufferAttribute(this.pos, 3))
+      .setAttribute('uv', new BufferAttribute(this.uv, 2))
+      .setAttribute('normal', new BufferAttribute(this.normal, 3))
     if (this.ids.length) g.setIndex(this.ids)
   }
+}
+// Tessellate common unit surfaces once. Attributes must be copied because
+// art passes cut UV seams, deform the vertices and recompute normals.
+const spheres = new Map<number, Geometry>()
+const rounded = new Map<number, Geometry>()
+function copyShape(target: Geometry, source: Geometry) {
+  for (const k of ['position', 'normal', 'uv']) target.setAttribute(k, source.attributes[k].clone())
+  target.index = source.index?.clone()
+}
+function rememberShape(cache: Map<number, Geometry>, id: number, g: Geometry) {
+  const template = new Geometry()
+  copyShape(template, g)
+  cache.set(id, template)
 }
 export class PlaneGeometry extends Geometry {
   constructor(w: number, h: number, x = 1, y = 1) {
     super()
-    const a = new Surface()
+    const a = Surface.patch(x, y)
     a.grid(x, y, (s, t) => a.add((s - 0.5) * w, (0.5 - t) * h, 0, s, 1 - t, 0, 0, 1), true)
     a.finish(this)
   }
 }
 export class BoxGeometry extends Geometry {
-  constructor(w: number, h: number, d: number, ns = 1, nt = 1, nu = 1) {
+  constructor(w: number, h: number, d: number, ns = 1, nt = 1, nu = 1, template?: Geometry) {
     super()
-    const a = new Surface(),
+    if (template) {
+      copyShape(this, template)
+      return
+    }
+    const a = new Surface(
+        2 * ((nt + 1) * (nu + 1) + (ns + 1) * (nu + 1) + (ns + 1) * (nt + 1)),
+        4 * (nt * nu + ns * nu + ns * nt),
+      ),
       r = [w / 2, h / 2, d / 2],
       divs = [ns, nt, nu]
     for (const axis of [0, 1, 2])
@@ -72,10 +120,13 @@ export class BoxGeometry extends Geometry {
 export class RoundedBoxGeometry extends BoxGeometry {
   constructor(w: number, h: number, d: number, n: number, radius: number) {
     const m = n * 2 + 1
-    super(2, 2, 2, m, m, m)
+    const unit = rounded.get(n)
+    super(2, 2, 2, m, m, m, unit)
     const p = this.attributes.position,
       norm = this.attributes.normal
     const radiusMax = Math.min(radius, w / 2, h / 2, d / 2)
+    const cacheable = !unit && n <= 4 && n >= 1
+    if (cacheable) rememberShape(rounded, n, this)
     const bend = (x: number) => Math.sign(x) * Math.max(0, (Math.abs(x) * m - 1) / (m - 1))
     const axis = (x: number, r: number, normal: number) =>
       Math.sign(x) * (r / 2 - radiusMax) + normal * radiusMax
@@ -84,16 +135,25 @@ export class RoundedBoxGeometry extends BoxGeometry {
       const x = p.getX(i),
         y = p.getY(i),
         z = p.getZ(i)
-      v.set(bend(x), bend(y), bend(z)).normalize()
+      if (unit) v.fromBufferAttribute(norm, i)
+      else v.set(bend(x), bend(y), bend(z)).normalize()
       p.setXYZ(i, axis(x, w, v.x), axis(y, h, v.y), axis(z, d, v.z))
-      norm.setXYZ(i, v.x, v.y, v.z)
+      if (!unit) norm.setXYZ(i, v.x, v.y, v.z)
     }
+    if (cacheable) rounded.get(n)!.attributes.normal = norm.clone()
   }
 }
 export class SphereGeometry extends Geometry {
   constructor(radius: number, n = 24, m = 16) {
     super()
-    const a = new Surface()
+    const key = n * 256 + m
+    const shared = radius === 1 && n <= 32 && m <= 32
+    const cached = shared && spheres.get(key)
+    if (cached) {
+      copyShape(this, cached)
+      return
+    }
+    const a = Surface.patch(n, m)
     a.grid(
       n,
       m,
@@ -107,12 +167,14 @@ export class SphereGeometry extends Geometry {
       true,
     )
     a.finish(this)
+    if (shared) rememberShape(spheres, key, this)
   }
 }
 export class CylinderGeometry extends Geometry {
   constructor(top: number, base: number, height: number, sides = 16, rows = 1, open = false) {
     super()
-    const a = new Surface()
+    const caps = open ? 0 : Number(!!top) + Number(!!base)
+    const a = new Surface((sides + 1) * (rows + 1) + caps * (sides + 2), 2 * sides * rows + sides * caps)
     const angle = Math.atan2(base - top, height)
     a.grid(
       sides,
@@ -144,7 +206,7 @@ export class CylinderGeometry extends Geometry {
           const x = Math.sin((i * turn) / sides),
             z = Math.cos((i * turn) / sides)
           const k = a.add(x * r, y, z * r, 0.5 + x * 0.5, 0.5 - sign * z * 0.5, 0, sign, 0)
-          if (i) sign === 1 ? a.ids.push(axis, k - 1, k) : a.ids.push(axis, k, k - 1)
+          if (i) sign === 1 ? a.triangle(axis, k - 1, k) : a.triangle(axis, k, k - 1)
         }
       }
     a.finish(this)
@@ -158,13 +220,13 @@ export class ConeGeometry extends CylinderGeometry {
 export class CircleGeometry extends Geometry {
   constructor(radius: number, n = 24) {
     super()
-    const a = new Surface()
+    const a = new Surface(n + 2, n)
     a.add(0, 0, 0, 0.5, 0.5, 0, 0, 1)
     for (let i = 0; i <= n; i++) {
       const x = Math.cos((i * turn) / n),
         y = Math.sin((i * turn) / n)
       a.add(x * radius, y * radius, 0, 0.5 + 0.5 * x, 0.5 + 0.5 * y, 0, 0, 1)
-      if (i) a.ids.push(0, i, i + 1)
+      if (i) a.triangle(0, i, i + 1)
     }
     a.finish(this)
   }
@@ -172,7 +234,7 @@ export class CircleGeometry extends Geometry {
 export class LatheGeometry extends Geometry {
   constructor(profile: Vector2[], n: number) {
     super()
-    const a = new Surface(),
+    const a = Surface.patch(n, profile.length - 1),
       last = profile.length - 1
     a.grid(n, last, (s, t) => {
       const i = Math.round(t * last),
@@ -190,7 +252,7 @@ export class LatheGeometry extends Geometry {
 export class TorusGeometry extends Geometry {
   constructor(r: number, section: number, n: number, m: number, length = turn) {
     super()
-    const a = new Surface()
+    const a = Surface.patch(m, n)
     a.grid(m, n, (s, t) => {
       const x = Math.cos(length * s),
         y = Math.sin(length * s),
@@ -206,8 +268,8 @@ export class TorusGeometry extends Geometry {
 export class IcosahedronGeometry extends Geometry {
   constructor(radius: number, detail: number) {
     super()
-    const a = new Surface(),
-      n = detail + 1
+    const n = detail + 1
+    const a = new Surface(60 * n * n, 0)
     const ring = (i: number) =>
       new Vector3(
         2 * Math.cos((i * turn) / 10),
@@ -315,7 +377,7 @@ export class CatmullRomCurve3 {
 export class TubeGeometry extends Geometry {
   constructor(path: CatmullRomCurve3, steps: number, r: number, divs: number, closed = false) {
     super()
-    const a = new Surface()
+    const a = Surface.patch(divs, steps)
     let pos = new Vector3(),
       axis = new Vector3(0, 1),
       other = new Vector3()

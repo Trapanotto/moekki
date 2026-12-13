@@ -114,6 +114,17 @@ vec3 albedo,f0;
 float width2,surfaceRoughness;
 float indoorTransmission=.03;
 
+// Eight Vogel-disk taps, in texels. Shadow atlases have just one level.
+// Explicit gradients avoid implicit derivatives in divergent light loops.
+const vec2 disk[8]=vec2[8](
+  vec2(0.25000000,0.00000000),
+  vec2(-0.31928915,0.29249691),
+  vec2(0.04886887,-0.55687686),
+  vec2(0.40244956,0.52491366),
+  vec2(-0.73853680,-0.13062692),
+  vec2(0.69959775,-0.44504269),
+  vec2(-0.23398729,0.87048834),
+  vec2(-0.44629073,-0.85925816));
 float block(int layer,vec3 n){
  if(!receive)return 1.;
  vec4 p=shadowParams[layer];
@@ -123,9 +134,8 @@ float block(int layer,vec3 n){
  float z=at.z+p.y;
  float sum=0.;
  for(int i=0;i<8;i++){
-   float angle=2.39996*float(i);
-   vec2 uv=at.xy+vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)*.125)*p.z;
-   sum+=layer==0?texture(sunDepth,vec4(uv,0.,z)):texture(indoorDepth,vec4(uv,float(layer-1),z));
+   vec2 uv=at.xy+disk[i]*p.z;
+   sum+=layer==0?textureGrad(sunDepth,vec4(uv,0.,z),vec2(0.),vec2(0.)):textureGrad(indoorDepth,vec4(uv,float(layer-1),z),vec2(0.),vec2(0.));
  }
  float visible=.125*sum;
  if(layer==0 && p.w>0. && visible>.0 && worldSurface.y<4.){
@@ -134,7 +144,7 @@ float block(int layer,vec3 n){
    float body=0.;
    for(int i=0;i<4;i++){
      vec2 r=vec2(i<2?-.48:.48,(i&1)==0?-.48:.48);
-     body+=texture(indoorDepth,vec4(at.xy+r*p.w,4.,z-.00011));
+     body+=textureGrad(indoorDepth,vec4(at.xy+r*p.w,4.,z-.00011),vec2(0.),vec2(0.));
    }
    visible=min(visible,.25*body);
  }
@@ -163,8 +173,7 @@ void illuminate(vec3 n,vec3 view,bool indoor,vec3 center,vec3 boxSize){
  env+=vec3(.63,.392,.171)*pow(max(0.,dot(r,normalize(vec3(.66,.31,.67)))),mix(24.,2.,surfaceRoughness));
  lightSum.indirectSpecular=mix(f0,vec3(1.),edge*.74)*env;
  if(dot(n,sunAxis)>0.)direct(n,view,sunAxis,sunTint*(indoor?indoorTransmission:block(0,n)));
- for(int i=0;i<32;i++){
-   if(i>=lights)break;
+ for(int i=0;i<lights;i++){
    vec3 ray=lightPosition[i].xyz-worldSurface;
    float d2=dot(ray,ray),range=lightPosition[i].w;
    if(d2>range*range||dot(n,ray)<=0.)continue;
@@ -278,7 +287,7 @@ void main(){
  #endif
 }
 `
-export function source(o: Mesh, m: Material, scene: Scene, shadow = false, screen = false): Shader {
+export function source(o: Mesh | null, m: Material, scene: Scene, shadow = false, screen = false): Shader {
   const custom = m instanceof ShaderMaterial
   const features: string[] = []
   if (o instanceof InstancedMesh) {
@@ -294,6 +303,7 @@ export function source(o: Mesh, m: Material, scene: Scene, shadow = false, scree
   if (m.emissiveMap && !shadow) features.push('FIRE_MAP')
   if (m instanceof SurfaceMaterial && !shadow) features.push('LIT')
   const lit = features.includes('LIT')
+  const model = lit && m instanceof SurfaceMaterial ? m.lightingModel : undefined
   const illumination = lit
     ? (m instanceof SurfaceMaterial && m.outdoor && scene.lighting.exterior) || scene.lighting.shade
     : ''
@@ -308,8 +318,8 @@ export function source(o: Mesh, m: Material, scene: Scene, shadow = false, scree
           ? depth
           : fragment
               .replace('/*baseColor*/', lit ? surfaceColor : unlitColor)
-              .replace('/*lighting*/', lit ? brdf + scene.lighting.functions : '')
-              .replace('/*room*/', illumination),
+              .replace('/*lighting*/', lit ? brdf + (model?.functions ?? scene.lighting.functions) : '')
+              .replace('/*room*/', model?.shade ?? illumination),
         uniforms: {},
       }
   if (lit) {
@@ -320,11 +330,22 @@ export function source(o: Mesh, m: Material, scene: Scene, shadow = false, scree
     })
     shader.vertexShader = 'uniform bool tintVertices,drawInstances,tintInstances;\n' + shader.vertexShader
   }
+  const vs = shader.vertexShader,
+    fs = shader.fragmentShader
   m.customize(shader)
   // Surface-only pigment hooks may prepend samplers to the depth pass.
   // Keep the matching vertex deformation, but share the small cutout shader.
   if (shadow && !custom) shader.fragmentShader = depth
-  if (!shadow && m instanceof SurfaceMaterial && m.map) finishes.get(m.map)?.(shader)
+  if (!shadow && !model && m instanceof SurfaceMaterial && m.map) finishes.get(m.map)?.(shader)
+  if (
+    lit &&
+    m instanceof SurfaceMaterial &&
+    !model &&
+    !m.outdoor &&
+    vs === shader.vertexShader &&
+    fs === shader.fragmentShader
+  )
+    scene.standardFinish?.(shader)
   const convert = screen ? 'pixel.rgb=displayColor(pixel.rgb);' : ''
   // Exclude stage-irrelevant flags from the source cache key. An instanced
   // plank and a regular plank must share the same expensive fragment stage.

@@ -114,7 +114,8 @@ export class Targets {
       status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
     if (status !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete render target ' + status.toString(16))
   }
-  private allocate(target: RenderTarget): Frame {
+  private reserved: WebGLFramebuffer[] = []
+  private allocate(target: RenderTarget, reserve = false): Frame {
     const gl = this.gl,
       { width: w, height: h } = target
     const format = this.hdr ? gl.RGBA16F : gl.RGBA8
@@ -140,7 +141,10 @@ export class Targets {
     }
     attach(target.texture, gl.COLOR_ATTACHMENT0, format)
     if (target.depthTexture) attach(target.depthTexture, gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24)
-    if (samples) this.check()
+    if (samples) {
+      if (reserve) this.reserved.push(read)
+      else this.check()
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, draw)
     const buffer = (kind: number, fmt: number) => {
       const rb = gl.createRenderbuffer()
@@ -152,9 +156,26 @@ export class Targets {
     if (samples) buffer(gl.COLOR_ATTACHMENT0, format)
     if (target.depthBuffer && (samples || !target.depthTexture))
       buffer(gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24)
-    this.check()
+    if (reserve) this.reserved.push(draw)
+    else this.check()
     this.targets.set(target, out)
     return out
+  }
+  // Submit storage now. A synchronous status query here would serialize
+  // driver initialization, shader submission and construction of the scene.
+  reserve(frames: RenderTarget[]) {
+    for (const target of frames) if (!this.targets.has(target)) this.allocate(target, true)
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this.current?.draw ?? null)
+  }
+  validate() {
+    for (const f of this.reserved) {
+      if (this.gl.isFramebuffer(f)) {
+        this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f)
+        this.check()
+      }
+    }
+    this.reserved.length = 0
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this.current?.draw ?? null)
   }
   bind(target: RenderTarget | null) {
     const gl = this.gl
@@ -228,12 +249,23 @@ export class ShadowArray {
       gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.image, 0, layer)
       gl.drawBuffers([gl.NONE])
       gl.readBuffer(gl.NONE)
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+  private valid = false
+  validate() {
+    if (this.valid) return
+    const gl = this.gl
+    for (const frame of this.frames) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
         throw Error('Shadow target unavailable')
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    this.valid = true
   }
   begin(layer: number) {
+    if (!this.valid) this.validate()
     const gl = this.gl
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.frames[layer])
     gl.viewport(0, 0, this.width, this.width)

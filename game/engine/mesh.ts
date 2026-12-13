@@ -184,7 +184,7 @@ export function mergeGeometries(geos: Geometry[]) {
   for (const geo of geos) {
     total += geo.attributes.position.count
     indices += geo.index?.count ?? geo.attributes.position.count
-    for (const [key, v] of Object.entries(geo.attributes)) sizes.set(key, v.itemSize)
+    for (const key in geo.attributes) sizes.set(key, geo.attributes[key].itemSize)
   }
   for (const [key, n] of sizes) {
     const a = new Float32Array(total * n)
@@ -201,7 +201,9 @@ export function mergeGeometries(geos: Geometry[]) {
     offset = 0
   for (const geo of geos) {
     const len = geo.index?.count ?? geo.attributes.position.count
-    for (let i = 0; i < len; i++) ids[cursor++] = offset + (geo.index?.array[i] ?? i)
+    const src = geo.index?.array
+    if (src) for (let i = 0; i < len; i++) ids[cursor++] = offset + src[i]
+    else for (let i = 0; i < len; i++) ids[cursor++] = offset + i
     offset += geo.attributes.position.count
   }
   combined.index = new BufferAttribute(ids, 1)

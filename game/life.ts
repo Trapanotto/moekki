@@ -65,7 +65,7 @@ export class Stay {
   }
   serialize() {
     const { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes, glovesOff, lag } = this
-    return { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes, glovesOff, lag }
+    return { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes, glovesOff, lag, swing: true }
   }
   static restore(raw: unknown, s: Evening) {
     const a = new Stay()
@@ -97,7 +97,7 @@ export class Stay {
       )
         continue
       if (slot === 'lamp' ? s.lamp : slot !== 'wood' && s[slot]) continue
-      a.props.restore(slot, m)
+      a.props.restore(slot, m, x.swing !== true)
     }
     a.rebuild()
     return a

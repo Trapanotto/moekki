@@ -1,6 +1,6 @@
 import { InstancedMesh, Matrix4, SphereGeometry, SurfaceMaterial, type Scene } from '../engine/index.ts'
 import { clamp } from '../grounds.ts'
-import { wetFloor } from '../physics.ts'
+import { wetFloor, dropContact } from '../physics.ts'
 import type { Stay } from '../life.ts'
 import type { Spill } from '../liquid.ts'
 
@@ -12,23 +12,38 @@ function spray(spill: Spill) {
   const [vx, vy, vz] = spill.velocity
   return Array.from({ length: droplets }, (_, i) => {
     const angle = i * 2.39996 + x * 0.5 + z
-    const fan = 0.047 + 0.29 * (i / droplets) ** 2
+    // Keep the first part of the pour coherent, with smaller strays breaking
+    // away as the remaining sheet loses pressure against the rim.
+    const fan = 0.017 + 0.37 * (i / droplets) ** 2
     const ux = vx + fan * Math.cos(angle),
       uz = vz + fan * Math.sin(angle)
-    const uy = vy + 0.33 * Math.sin(angle * 5.41)
-    let ground = spill.floor,
-      flight = 0
-    for (let j = 0; j < 4; j++) {
-      flight = (uy + Math.sqrt(uy * uy + 19.62 * Math.max(0, y - ground))) / 9.81
-      ground = wetFloor(x + ux * flight, z + uz * flight, y)
-    }
+    const uy = vy + (0.042 + fan) * Math.sin(angle * 5.41)
+    const { ground, flight } = dropContact(spill.origin, ux, uy, uz)
     // Local surface plane prevents a wet patch floating above tilted snow.
     const a = x + ux * flight,
       b = z + uz * flight
-    const dx = clamp((wetFloor(a + 0.045, b, y) - wetFloor(a - 0.045, b, y)) / 0.09, -0.77, 0.77)
-    const dz = clamp((wetFloor(a, b + 0.045, y) - wetFloor(a, b - 0.045, y)) / 0.09, -0.77, 0.77)
-    const r = (spill.vessel === 'water' ? 0.014 : 0.009) * (0.51 + 0.59 * Math.cos(angle * 2.32) ** 2)
-    return { ux, uy, uz, r, flight, ground, dx, dz, delay: 0.006 * i }
+    // A neighbouring drop across a stair or a table edge belongs to a
+    // different plane. Never tilt this patch towards the floor below.
+    const grade = (rise: number) => (Math.abs(rise) > 0.095 ? 0 : clamp(rise / 0.09, -0.77, 0.77))
+    const dx = grade(wetFloor(a + 0.045, b, y) - wetFloor(a - 0.045, b, y))
+    const dz = grade(wetFloor(a, b + 0.045, y) - wetFloor(a, b - 0.045, y))
+    const r =
+      (spill.vessel === 'water' ? 0.016 : 0.01) * (1 - fan) * (0.76 + 0.34 * Math.cos(angle * 2.32) ** 2)
+    const speed = Math.hypot(ux, uz)
+    return {
+      ux,
+      uy,
+      uz,
+      r,
+      flight,
+      ground,
+      dx,
+      dz,
+      speed,
+      c: speed ? ux / speed : 1,
+      s: speed ? uz / speed : 0,
+      delay: 0.006 * i,
+    }
   })
 }
 
@@ -73,18 +88,37 @@ export function spills(scene: Scene) {
         if (t < 0) continue
         const { r, flight, ux, uy, uz } = d
         if (t < flight) {
-          const stretch = 1 + Math.min(1.7, 0.33 * Math.abs(uy - 9.81 * t))
-          matrix.makeScale(r, r * stretch, r).setPosition(x + t * ux, y + t * (uy - 4.905 * t), z + t * uz)
+          // Align the major axis with the ballistic tangent; the width
+          // contracts as a droplet stretches, preserving volume.
+          const vy = uy - 9.81 * t
+          const speed = Math.hypot(d.speed, vy)
+          const stretch = 1 + Math.min(1.85, 0.4 * speed)
+          const width = r / Math.sqrt(stretch)
+          const h = speed > 1e-6 ? d.speed / speed : 0,
+            v = speed > 1e-6 ? vy / speed : 1
+          matrix.makeScale(1, 1, 1).setPosition(x + t * ux, y + t * (uy - 4.905 * t), z + t * uz)
+          const e = matrix.elements
+          e[0] = width * d.c * v
+          e[1] = -width * h
+          e[2] = width * d.s * v
+          e[4] = r * stretch * h * d.c
+          e[5] = r * stretch * v
+          e[6] = r * stretch * h * d.s
+          e[8] = -width * d.s
+          e[10] = width * d.c
         } else {
           const landed = t - flight
           const spread = (1 + 2.15 * (1 - Math.exp(-16 * landed))) * clamp((27 - t) / 7, 0, 1)
           if (spread < 0.03) continue
           const size = r * spread
+          const long = size * (1 + 0.26 * Math.min(2, d.speed))
           matrix
-            .makeScale(size, 0.0016, size * 0.87)
+            .makeScale(long * d.c, 0.0016, size * d.c)
             .setPosition(x + flight * ux, d.ground + 0.002, z + flight * uz)
-          matrix.elements[1] = d.dx * size
-          matrix.elements[9] = d.dz * size * 0.87
+          matrix.elements[2] = d.s * long
+          matrix.elements[8] = -d.s * size
+          matrix.elements[1] = (d.dx * d.c + d.dz * d.s) * long
+          matrix.elements[9] = (d.dz * d.c - d.dx * d.s) * size
         }
         mesh.setMatrixAt(mesh.count++, matrix)
       }

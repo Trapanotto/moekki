@@ -1,3 +1,4 @@
+import { glassLight } from './contactLight.ts'
 import { glints } from './glints.ts'
 import {
   CatmullRomCurve3,
@@ -23,7 +24,8 @@ import type { Evening, Held, Mode, Slot } from '../evening.ts'
 import { clamp, type Point } from '../grounds.ts'
 import { smooth, type Gesture } from '../gesture.ts'
 import { hands } from './hands.ts'
-import { alignGrip, grips, mugGrip, brace, braceRotation, loaded } from './grasp.ts'
+import { alignGrip, grips, mugGrip, brace, braceRotation, loaded, handLoad } from './grasp.ts'
+import { CameraSpring } from '../camera.ts'
 import { cut, vapor } from './hearth.ts'
 import { Batch, half, painted, sequence, tau, type Palette } from './kit.ts'
 import type { View } from './scene.ts'
@@ -118,6 +120,7 @@ export function coffee(parent: Group, p: Palette) {
   const brown = new SurfaceMaterial({ color: '#36190a', roughness: 0.155 })
   // Thin ripples move the glint of the sky. The meniscus climbs up the rim.
   const ripple = { value: 0 }
+  brown.lightingModel = glassLight
   brown.customize = glints('coffee', ripple)
   b.pole(brown, 0, 0, 0, 0.055, 0.0015, 0, 0, 0.055, 64)
   b.add(new TorusGeometry(0.054, 0.0014, 6, 64), brown, 0, 0.001, 0, half)
@@ -215,6 +218,7 @@ export function bucket(parent: Group, p: Palette) {
   const body = b.finish(parent, false)
   const water = new SurfaceMaterial({ color: '#416e84', roughness: 0.18, metalness: 0.47 })
   const clock = { value: 0 }
+  water.lightingModel = glassLight
   water.customize = glints('water', clock)
   b.add(new CircleGeometry(0.106, 72), water, 0, 0, 0, -half)
   const surface = b.finish(body, false)
@@ -405,8 +409,8 @@ function carryLens(camera: PerspectiveCamera, reach: number) {
 // Empty hands are below the camera while on foot, even when looking down.
 // Only show the grip(s) that support a prop. Lamp and tool gestures use
 // their own rig, and resting hands are reserved for the seated poses.
-export function carryPose(mode: Mode, item: Held, quantity = 0) {
-  if (mode === 'float' || mode === 'dip') return 'hidden'
+export function carryPose(mode: Mode | 'ride', item: Held, quantity = 0) {
+  if (mode === 'float' || mode === 'dip' || mode === 'ride') return 'hidden'
   if (mode !== 'walk') return 'seated'
   return !item ? 'hidden' : item === 'wood' || (item === 'water' && loaded(quantity)) ? 'both' : 'right'
 }
@@ -424,6 +428,14 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
   rig.visible = false
   const grip = new Vector3(),
     offset = new Vector3()
+  const swaySpring = new CameraSpring(19)
+  const liftSpring = new CameraSpring(27)
+  const lungeSpring = new CameraSpring(22)
+  function releaseLoad() {
+    swaySpring.reset()
+    liftSpring.reset()
+    lungeSpring.reset()
+  }
   let velocity = 0,
     lateral = 0,
     forward = 0,
@@ -445,7 +457,8 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     hide: boolean,
     action?: Gesture,
   ) => {
-    if (!view || hide) {
+    if (!view || hide || view.mode === 'ride') {
+      releaseLoad()
       rig.visible = false
       resume = true
       velocity = lateral = forward = turn = wrist = fingertips = 0
@@ -493,12 +506,13 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       if (raised === 0) equipped = held
     } else if (!action) raised = Math.min(1, raised + dt / 0.29)
     const pose = carryPose(view.mode, equipped, s.water)
-    if (pose === 'hidden') {
+    if (pose === 'hidden' || (!equipped && !offHand)) {
       // Keep the next pickup below the frame so it eases up from the pack.
       // Do not treat this idle state like a return from photo mode.
       rig.visible = false
       raised = sit = 0
       velocity = lateral = forward = turn = wrist = fingertips = 0
+      releaseLoad()
       return
     }
     const reach = Math.max(1, 0.85 / camera.aspect)
@@ -516,6 +530,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       vz = walking ? (view.vz ?? 0) : 0
     const side = clamp((c * vx - sn * vz) / 2.42, -1, 1)
     const ahead = clamp(-(sn * vx + c * vz) / 2.42, -1, 1)
+    const mass = handLoad(equipped, equipped === 'water' ? s.water : s.coffee)
     lateral += (side - lateral) * settle
     forward += (ahead - forward) * settle
     turn += (clamp((view.turnRate ?? 0) / 2.2, -1, 1) - turn) * settle
@@ -529,30 +544,38 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     const cross = 1 - 0.43 * lateral * lateral + 0.21 * Math.min(0, forward)
     const swing = -gait * Math.cos(phase - 0.13) * cross,
       bounce = gait * Math.cos(phase * 2 - 0.34)
-    wrist += (swing - wrist) * (1 - Math.exp(-dt * 14))
-    fingertips += (wrist - fingertips) * (1 - Math.exp(-dt * 9))
+    wrist += (swing - wrist) * (1 - Math.exp(-dt * (15 - 5 * mass)))
+    fingertips += (wrist - fingertips) * (1 - Math.exp(-dt * (11 - 3 * mass)))
     const weight = 0.009 * gait * Math.sin(phase - 0.29) - 0.016 * lateral
-    const drag = 0.036 * turn - 0.024 * (side - lateral)
-    const press = 0.022 * (ahead - forward)
+    // During a turn the elbows lead. The object and finger pads follow
+    // them, with the extra inertia most apparent when braking with water.
+    const drag = swaySpring.track(
+      (0.028 + 0.019 * mass) * turn - (0.022 + 0.017 * mass) * (side - lateral),
+      dt,
+    )
+    const press = lungeSpring.track((0.018 + 0.026 * mass) * (ahead - forward), dt)
     // The first frame after the world rig releases the mug must be its
     // exact rest pose, even in the middle of a breath or footfall.
     const motion = smooth(0, 0.18, resumed)
     resumed = Math.min(1, resumed + dt)
     const breath = motion * Math.sin(t * 1.58 + 0.17 * Math.sin(t * 0.67))
-    const drift = 0.0036 * breath - 0.0051 * bounce
+    const drift = liftSpring.track(
+      0.0036 * breath - (0.006 + 0.003 * mass) * bounce - 0.012 * mass * Math.abs(ahead - forward),
+      dt,
+    )
     const frame = clamp(camera.aspect / 1.56, 0.44, 1.23)
     // Hands have a constant apparent reach across changes of lens.
     rig.position.z = rig.scale.z * carryLens(camera, reach)
     const elbows = (sign: number, loaded: boolean) => {
-      const drive = sign * shoulder * (loaded ? 0.32 : 1)
+      const drive = sign * shoulder * (loaded ? 0.44 - 0.21 * mass : 1)
       const hand = sign < 0 ? left : right
       hand.elbowOffset.set(
         weight + 0.33 * drag + sign * (0.032 - 0.027 * drive + 0.034 * run),
-        0.038 * drive - 0.01 * bounce + 0.036 * run - drop * 0.65,
+        0.038 * drive - 0.01 * bounce + 0.036 * run - drop * 0.65 - (loaded ? 0.018 * mass : 0),
         -0.092 * drive + press,
       )
     }
-    elbows(-1, equipped === 'wood')
+    elbows(-1, equipped === 'wood' || (equipped === 'water' && loaded(s.water)))
     elbows(1, !!equipped)
     // When seated, let the hands settle in the lap as the body lowers.
     const glance = clamp(-view.pitch - 0.035, -0.6, 0.88)
@@ -628,7 +651,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     } else if (equipped === 'water') {
       const { body, surface, clock } = pail
       const braced = loaded(s.water) && !leftBusy
-      const freedom = motion * (braced ? 0.46 : 1)
+      const freedom = motion * (braced ? 0.62 : 1)
       const tilt = 0.16 + freedom * 0.024 * gait * Math.cos(phase - 0.58)
       const yaw = -0.25 + freedom * 0.018 * swing
       grip.set(...pailWrist(frame, reach, braced))

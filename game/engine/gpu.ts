@@ -58,6 +58,7 @@ export class Device {
   private vertices = new Map<string, WebGLShader>()
   private fragments = new Map<string, WebGLShader>()
   private active?: Program
+  private staged?: { current: Program; full: Program }
   private bound: (Texture | ShadowArray)[] = []
   private revisions: number[] = []
   // Render target allocation and mip generation may touch the current unit.
@@ -96,6 +97,38 @@ export class Device {
       this.programs.set(key, p)
     }
     return p
+  }
+  // Only use the staged path when progress can be polled without blocking
+  // the render loop. Both stages share the vertex layout and material data.
+  stageProgram(vs: string, fs: string, first: string) {
+    const key = vs + '\n' + fs
+    if (!this.parallel || this.staged || fs === first || this.programs.has(key)) return this.program(vs, fs)
+    const vertex = this.compile(this.gl.VERTEX_SHADER, vs)
+    const current = new Program(this.gl, vertex, this.compile(this.gl.FRAGMENT_SHADER, first))
+    this.programs.set(key, current)
+    const full = new Program(this.gl, vertex, this.compile(this.gl.FRAGMENT_SHADER, fs))
+    this.staged = { current, full }
+    return current
+  }
+  resolveProgram() {
+    if (!this.staged) return
+    const { current, full } = this.staged
+    if (!this.gl.getProgramParameter(full.id, this.parallel!.COMPLETION_STATUS_KHR)) return
+    this.staged = undefined
+    try {
+      full.finish()
+    } catch (error) {
+      this.gl.deleteProgram(full.id)
+      console.warn('Erweiterte Raumbeleuchtung konnte nicht geladen werden', error)
+      return
+    }
+    // Switch at a frame boundary so the reflection and main pass agree.
+    if (this.active === current) this.active = undefined
+    this.gl.deleteProgram(current.id)
+    current.id = full.id
+    current.bindings = full.bindings
+    current.volumes = full.volumes
+    current.pass = -1
   }
   // Issue all link requests before asking for any results.
   async prepare() {

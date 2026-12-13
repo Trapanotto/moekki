@@ -1,5 +1,7 @@
 import { radius } from '../region.ts'
 import type { Weather } from '../weather.ts'
+import type { TravelMode } from '../player.ts'
+import type { Sled } from '../snowmobile.ts'
 
 // Normalised reservoirs, independent of render rate. Loose crystals can be
 // blown off even after snowfall stops. A frozen puddle remains a depression
@@ -89,7 +91,8 @@ export type SnowPrint = {
   gear?: Gear
 }
 const species = ['fox', 'hare', 'deer', 'calf'] as const
-const tools = ['shoe', 'ski', 'pole'] as const
+// Tags are persisted by index. Always append new brushes.
+const tools = ['shoe', 'ski', 'pole', 'runner', 'tread'] as const
 type Gear = (typeof tools)[number]
 export type TrackKind = (typeof species)[number]
 export type MarkAnimal = (x: number, z: number, yaw: number, kind: TrackKind) => void
@@ -97,6 +100,8 @@ const bootLimit = 256
 const shovelLimit = 96
 const animalLimit = 184
 const skiLimit = 128
+const sledLimit = 272
+const motor = (g?: Gear) => g === 'runner' || g === 'tread'
 const mm = (n: number) => Math.round(n * 1000) / 1000
 export function visibleFraction(mark: SnowPrint, depth: number) {
   const cover = mark.radius ? 2.1 : mark.animal ? 0.52 : 1
@@ -163,7 +168,10 @@ export class SnowMarks {
     }
     const strokes = this.strokes
     const same = (m: SnowPrint) =>
-      !!m.radius === !!width && !!m.animal === !!animal && (m.gear === 'ski') === (gear === 'ski')
+      !!m.radius === !!width &&
+      !!m.animal === !!animal &&
+      (m.gear === 'ski') === (gear === 'ski') &&
+      motor(m.gear) === motor(gear)
     // Re-shovelling the same spot should neither stack the banks
     // indefinitely nor erase an older path at the other end of the lake.
     let replace = width
@@ -173,12 +181,27 @@ export class SnowMarks {
       : animal
         ? strokes.findIndex((m) => m.animal === animal && Math.hypot(m.x - x, m.z - z) < 0.081)
         : -1
-    if (
-      replace < 0 &&
-      strokes.filter(same).length >=
-        (width ? shovelLimit : animal ? animalLimit : gear === 'ski' ? skiLimit : bootLimit)
-    )
-      replace = strokes.findIndex(same)
+    if (replace < 0) {
+      const limit = width
+        ? shovelLimit
+        : animal
+          ? animalLimit
+          : gear === 'ski'
+            ? skiLimit
+            : motor(gear)
+              ? sledLimit
+              : bootLimit
+      let count = 0,
+        first = -1
+      for (let i = 0; i < strokes.length; i++) {
+        if (!same(strokes[i])) continue
+        if (first < 0) first = i
+        if (++count >= limit) {
+          replace = first
+          break
+        }
+      }
+    }
     if (replace >= 0) {
       const [expired] = strokes.splice(replace, 1)
       this.render(expired)
@@ -220,12 +243,13 @@ export class SnowMarks {
       !Number.isFinite(depth) ||
       depth < 0 ||
       !Array.isArray(raw) ||
-      raw.length > bootLimit + shovelLimit + animalLimit + skiLimit
+      raw.length > bootLimit + shovelLimit + animalLimit + skiLimit + sledLimit
     )
       return false
     let steps = 0,
       cleared = 0,
       skis = 0,
+      motorTracks = 0,
       animals = 0
     const restored: SnowPrint[] = []
     for (const row of raw) {
@@ -250,7 +274,9 @@ export class SnowMarks {
             ? ++animals > animalLimit
             : gear === 'ski'
               ? ++skis > skiLimit
-              : ++steps > bootLimit
+              : motor(gear)
+                ? ++motorTracks > sledLimit
+                : ++steps > bootLimit
       )
         return false
       const m = { x, z, yaw, radius: r, depth: depth - age, animal, gear }
@@ -260,4 +286,125 @@ export class SnowMarks {
     this.strokes = restored
     return true
   }
+}
+
+type Contact = { x: number; z: number; yaw: number }
+type Plant = Contact & { mode: TravelMode }
+// Record a footfall at the instant the sole lands. Only reveal it when
+// the body has cleared that contact, including one interpolation frame.
+// Using actual displacement also covers sidesteps, backing up and free look.
+export function snowTrail(marks: SnowMarks, free: (x: number, z: number) => boolean) {
+  const pending: Plant[] = []
+  const glide: Contact[] = []
+  let last: Contact | undefined
+  let remaining = 0
+  function resetTrail() {
+    pending.length = glide.length = 0
+    last = undefined
+    marks.endSki()
+  }
+  function stamp(x: number, z: number, yaw: number, left: boolean, mode: TravelMode = 'foot') {
+    const side = (left ? -1 : 1) * (mode === 'shoe' ? 0.162 : mode === 'ski' ? 0.377 : 0.107)
+    x += Math.cos(yaw) * side
+    z -= Math.sin(yaw) * side
+    if (!free(x, z)) return
+    if (pending.length === 4) pending.shift()
+    pending.push({ x, z, yaw, mode })
+  }
+  function trailStep(x: number, z: number, yaw: number, mode?: TravelMode) {
+    for (let i = 0; i < pending.length;) {
+      const p = pending[i]
+      const clearance = p.mode === 'shoe' ? 0.53 : p.mode === 'ski' ? 0.63 : 0.36
+      if (Math.hypot(x - p.x, z - p.z) < clearance) {
+        i++
+        continue
+      }
+      marks.add(
+        p.x,
+        p.z,
+        p.yaw,
+        0,
+        undefined,
+        p.mode === 'ski' ? 'pole' : p.mode === 'shoe' ? 'shoe' : undefined,
+      )
+      pending.splice(i, 1)
+    }
+    if (mode !== 'ski' || !free(x, z)) {
+      glide.length = 0
+      marks.endSki()
+      return
+    }
+    const previous = glide.at(-1)
+    const dist = previous ? Math.hypot(x - previous.x, z - previous.z) : Infinity
+    if (dist < 0.065) return
+    if (dist > 1.2) {
+      marks.endSki()
+      glide.length = 0
+    }
+    glide.push({ x, z, yaw })
+    while (glide.length && Math.hypot(x - glide[0].x, z - glide[0].z) > 0.63) {
+      const p = glide.shift()!
+      marks.ski(p.x, p.z, p.yaw)
+    }
+    if (glide.length > 28) glide.shift()
+  }
+  // Five links per impression. Keep a distance remainder between frames
+  // so the tread ribs stay aligned through stops, reverse and low frame rates.
+  function ride(sled?: Pick<Sled, 'x' | 'z' | 'yaw'>) {
+    if (!sled) {
+      last = undefined
+      return
+    }
+    const { x, z, yaw } = sled
+    const dx = last ? x - last.x : 0,
+      dz = last ? z - last.z : 0
+    const length = Math.hypot(dx, dz)
+    const pitch = 0.079 * 5
+    if (!last || length > 4) {
+      remaining = pitch / 2
+      last = { x, z, yaw }
+      return
+    }
+    if (length === 0) return
+    const turn = Math.atan2(Math.sin(yaw - last.yaw), Math.cos(yaw - last.yaw))
+    while (remaining <= length) {
+      const f = remaining / length
+      const a = last.yaw + turn * f
+      const cx = last.x + dx * f,
+        cz = last.z + dz * f
+      for (const offset of [-0.73, 0.555]) {
+        const px = cx + Math.sin(a) * offset,
+          pz = cz + Math.cos(a) * offset
+        if (free(px, pz)) marks.add(px, pz, a, 0, undefined, offset < 0 ? 'runner' : 'tread')
+      }
+      remaining += pitch
+    }
+    remaining -= length
+    last.x = x
+    last.z = z
+    last.yaw = yaw
+  }
+  return { stamp, trailStep, ride, resetTrail }
+}
+
+// Earlier saves included three decorative approach trails. Match the
+// old mark position AND toe angle at the exact precision of the save.
+// Leave all overlapping player, animal and shovel marks untouched.
+export function retireLegacySteps(marks: SnowMarks, lakesidePath: (z: number) => number) {
+  const legacy = new Set<string>()
+  const key = (x: number, z: number, yaw: number) => [mm(x), mm(z), mm(yaw)].join(',')
+  function seed(x: number, z: number, yaw: number, left: boolean) {
+    const side = left ? -1 : 1
+    legacy.add(key(x + Math.cos(yaw) * side * 0.107, z - Math.sin(yaw) * side * 0.107, yaw - side * 0.088))
+  }
+  for (let j = 0; j < 12; j++) seed(3.5 - 0.677 * j, 4.4 + 0.754 * j, -0.72, j % 2 === 0)
+  for (let j = 0; j < 19; j++) {
+    const z = 7.41 - j * 0.648 + 0.034 * Math.sin(j * 4.17)
+    const x = lakesidePath(z)
+    seed(x + 0.05 * Math.sin(j * 0.87), z, Math.atan2(x - lakesidePath(z - 0.34), 0.34), j % 2 === 0)
+  }
+  for (let j = 0; j < 5; j++) seed(-2.58 - 0.49 * j, 3.31 + 0.768 * j, -0.57, j % 2 !== 0)
+  marks.strokes = marks.strokes.filter(
+    (p) => p.radius || p.gear || p.animal || !legacy.has(key(p.x, p.z, p.yaw)),
+  )
 }

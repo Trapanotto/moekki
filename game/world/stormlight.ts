@@ -1,3 +1,4 @@
+import { glassLight } from './contactLight.ts'
 import { glints } from './glints.ts'
 import { DoubleSide, Group, SurfaceMaterial, TorusGeometry } from '../engine/index.ts'
 import { Batch, glow, half, tau, type Palette } from './kit.ts'
@@ -18,6 +19,7 @@ export function stormlight(parent: Group, p: Palette) {
     depthWrite: false,
   })
   // The thin chimney catches elongated reflections of the sky and flame.
+  glass.lightingModel = glassLight
   glass.customize = glints('chimney')
   const ring = (m: typeof shell, r: number, h: number, w: number) =>
     b.add(new TorusGeometry(r, w, 8, 64), m, 0, h, 0, half)

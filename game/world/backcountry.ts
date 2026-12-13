@@ -11,6 +11,7 @@ import {
   mergeGeometries,
   type Scene,
 } from '../engine/index.ts'
+import { fibreLight } from './fibreLight.ts'
 import { shore, snow, type Grounds } from '../grounds.ts'
 import {
   island,
@@ -25,6 +26,7 @@ import {
 } from '../region.ts'
 import { Batch, sequence, tau, type Maps, type Palette } from './kit.ts'
 import { mineral } from './mineral.ts'
+import { sway } from './sway.ts'
 import { woodlandWind } from './wind.ts'
 import { outposts } from './outposts.ts'
 
@@ -218,16 +220,8 @@ export function backcountry(
   const stems = p.rail.clone()
   stems.side = DoubleSide
   stems.outdoor = true
-  stems.customize = (s) => {
-    s.uniforms.weatherClock = clock
-    s.vertexShader =
-      'uniform vec2 weatherClock;\n' +
-      woodlandWind +
-      s.vertexShader.replace(
-        '/*deform*/',
-        'transformed.xz+=breeze(weatherClock.x,instanceMatrix[3].xyz,.6*position.y).xz*.094*weatherClock.y*position.y*position.y;',
-      )
-  }
+  stems.lightingModel = fibreLight
+  stems.customize = sway('reed', clock, p.rail.map!)
   const reeds = new InstancedMesh(mergeGeometries(shoots), stems, 1350)
   let n = 0
   for (let k = 0; k < 5100 && n < 1350; k++) {

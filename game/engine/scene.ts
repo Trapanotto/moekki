@@ -10,7 +10,7 @@ export const RepeatWrapping = 10497,
   LinearFilter = 9729,
   SRGBColorSpace = 'srgb'
 export class Texture {
-  image?: HTMLImageElement | HTMLCanvasElement
+  image?: HTMLImageElement | HTMLCanvasElement | ImageBitmap
   data?: Uint8Array
   width = 1
   height = 1
@@ -127,6 +127,7 @@ export class Material {
 export class SurfaceMaterial extends Material {
   // Only for assets that stay outside for their entire lifetime.
   outdoor = false
+  lightingModel?: { functions: string; shade: string }
 }
 export class UnlitMaterial extends Material {}
 export class SpriteMaterial extends UnlitMaterial {}
@@ -224,6 +225,7 @@ export class FogExp2 {
   }
 }
 export class Scene extends Group {
+  standardFinish?: (s: Shader) => void
   fog = new FogExp2(0, 0)
   lighting = { functions: '', shade: '', exterior: '', uniforms: {} as Shader['uniforms'] }
 }

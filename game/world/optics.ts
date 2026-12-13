@@ -73,6 +73,13 @@ void main(){
   }
   float level=moon?min(1.,sunTint.b*.34):min(1.,6./length(delta));
   float power=visible/13.*level*smoothstep(0.,.028,min(edge.x,edge.y));
+  // Smooth partial visibility at twigs and window frames, following the
+  // source itself. Discard this history across a cut or a rapid pan.
+  if(elapsed>0.){
+    vec4 old=texelFetch(previous,ivec2(index+1,0),0);
+    float history=exp(-21.*elapsed)*(1.-smoothstep(.001,.026,length(centre-old.xy)));
+    power=mix(power,old.z,history*smoothstep(.01,.19,visible));
+  }
   pixel=vec4(centre,power,radius/size.y);
 }
 `
@@ -116,13 +123,16 @@ vec3 resolveDetail(vec2 st){
 vec3 negative(vec3 c){
   float y=dot(c,vec3(.2126,.7152,.0722));
   float dark=1.-smoothstep(.015,.185,y);
-  vec3 toe=vec3(.0011,.002,.0036)/(1.+28.*y);
-  float sat=.92-.118*dark-.085*smoothstep(.46,2.55,y);
+  vec3 toe=vec3(.00131,.0024,.0043)/(1.+32.*y);
+  float sat=.932-.139*dark-.103*smoothstep(.45,3.48,y);
   c=mix(vec3(y),c,sat);
-  c*=mix(vec3(1.045,1.014,.97),vec3(.91,.97,1.055),dark);
-  c*=.72+.43*smoothstep(.015,.24,y);
+  c*=mix(vec3(1.038,1.016,.982),vec3(.898,.971,1.067),dark);
+  c*=.756+.352*smoothstep(.012,.235,y);
   float peak=max(max(c.r,c.g),c.b);
-  return (c+toe)/(1.+.19*max(0.,peak-1.32));
+  // Roll each highlight off with one shared scale. A gradual knee keeps
+  // the flame's orange surround and the warm white centre of the bulb.
+  float over=max(0.,peak-.73);
+  return (c+toe)/(1.+.158*over*over/(.71+over));
 }
 float gate(vec2 uv){
   vec2 p=abs(2.*uv-1.);

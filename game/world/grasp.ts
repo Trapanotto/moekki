@@ -10,6 +10,22 @@ export const brace: Point = [-0.126, 0.228, 0.003]
 export function loaded(quantity: number) {
   return quantity >= 3
 }
+// Relative load on the gripping arm, after sharing a heavy pail across
+// both wrists. This affects anticipation and muscle tone, never the anchor.
+export function handLoad(kind: ReachKind | null, quantity = 0) {
+  switch (kind) {
+    case 'water':
+      return 0.38 + 0.2 * clamp(quantity, 0, 3)
+    case 'wood':
+      return 0.58
+    case 'coffee':
+      return 0.17 + 0.052 * clamp(quantity, 0, 3)
+    case 'lamp':
+      return 0.46
+    default:
+      return 0
+  }
+}
 export function braceRotation(attitude: Quaternion) {
   const along = new Vector3(0.209, 0.978, 0).applyQuaternion(attitude)
   return alignGrip(along, -0.22)
@@ -104,7 +120,7 @@ export function elbowJoint(wrist: Vector3, side: number, offset: Vector3) {
 
 // The view rig is near the lens. Restore the grip's real depth for depth
 // testing against the tool, preserving a comfortable apparent arm length.
-export function approachGrip(grip: Vector3, side: number, amount: number, retreat = false) {
+export function approachGrip(grip: Vector3, side: number, amount: number, retreat = false, load = 0) {
   const contact = clamp(amount, 0, 1)
   const distance = Math.max(1, grip.length() / 0.738)
   const depth = 1 + (distance - 1) * contact
@@ -113,8 +129,8 @@ export function approachGrip(grip: Vector3, side: number, amount: number, retrea
     grip.clone().multiplyScalar(1 / distance),
     contact,
   )
-  point.x += (retreat ? 0.093 : 0.052) * side * arc
-  point.y += (retreat ? 0.031 : 0.084) * arc
-  point.z += (retreat ? 0.018 : -0.051) * arc
+  point.x += ((retreat ? 0.093 : 0.052) + load * 0.036) * side * arc
+  point.y += (retreat ? 0.031 - 0.046 * load : 0.084 + 0.041 * load) * arc
+  point.z += (retreat ? 0.018 + 0.011 * load : -0.051 + 0.023 * load) * arc
   return { point, depth }
 }

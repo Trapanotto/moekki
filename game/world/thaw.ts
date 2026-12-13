@@ -33,9 +33,16 @@ export function trackedSnow(scene: Scene) {
     z: Math.floor(i / 3) * 0.037 - 0.122 + (i > 11 ? 0.037 : 0) + 0.006 * Math.cos(i * 2.11),
     radius: 0.009 + 0.013 * Math.sin(i * 1.37) ** 2,
   }))
-  return (boots: BootSnow) => {
+  // The wet sole starts melting on contact. Reveal it once the player's
+  // foot is clear, then keep it visible when they retrace their steps.
+  const exposed = new WeakSet<object>()
+  return (boots: BootSnow, view?: { x: number; z: number }) => {
     frost.count = water.count = 0
     for (const mark of boots.prints) {
+      if (!exposed.has(mark)) {
+        if (!view || Math.hypot(view.x - mark.x, view.z - mark.z) < 0.32) continue
+        exposed.add(mark)
+      }
       const c = Math.cos(mark.yaw),
         s = Math.sin(mark.yaw)
       for (const crumb of tread) {

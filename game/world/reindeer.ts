@@ -18,6 +18,7 @@ import {
   mergeGeometries,
   smoothstep,
 } from '../engine/index.ts'
+import { fibreLight } from './fibreLight.ts'
 import { clamp, snow, type Grounds } from '../grounds.ts'
 import { herd, reindeerPosition } from '../reindeer.ts'
 import type { Weather } from '../weather.ts'
@@ -236,6 +237,7 @@ class Skeleton {
       roughness: 1,
     })
     mat.outdoor = true
+    mat.lightingModel = fibreLight
     mat.customize = (s) => {
       s.uniforms.pose = { value: transforms }
       s.uniforms.fleece = { value: coat }

@@ -175,8 +175,12 @@ test('grip interpolation is continuous and release keeps the wrist independent f
   tick(35)
   grasp.nudge(stay, p)
   const at = [...grasp.active.released.pos]
+  const velocity = [...stay.placed.coffee.velocity]
+  assert.deepEqual(grasp.active.released.velocity, velocity)
+  assert.notEqual(grasp.active.released.velocity, stay.placed.coffee.velocity)
   tick(7)
   assert.deepEqual(grasp.active.released.pos, at)
+  assert.deepEqual(grasp.active.released.velocity, velocity)
   assert.ok(stay.placed.coffee.pos[2] < at[2] - 0.05)
 })
 

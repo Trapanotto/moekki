@@ -94,6 +94,7 @@ export class Renderer {
   device: Device
   private lights: LightRig
   private items = new WeakMap<Mesh, Item[]>()
+  private staged = new WeakSet<Mesh>()
   private active: Item[] = []
   private actors: Item[] = []
   private scene!: Scene
@@ -172,6 +173,29 @@ export class Renderer {
     const { vertexShader, fragmentShader, uniforms } = source(i.mesh, i.style, this.scene, shadow, display)
     return (i[key] = { program: this.device.program(vertexShader, fragmentShader), uniforms })
   }
+  // Submit a batch as soon as its geometry is final. The next batch
+  // can be built while the driver copies the previous vertex buffers.
+  stageGeometry(scene: Scene) {
+    scene.traverse((o) => {
+      if (o instanceof Mesh && !this.staged.has(o)) {
+        this.device.layout(o)
+        this.staged.add(o)
+      }
+    })
+    this.gl.flush()
+  }
+  // A non-instanced surface can link before a worker has finished its mesh.
+  queueMaterial(scene: Scene, style: Material, display: boolean, arrival?: string) {
+    const { vertexShader, fragmentShader } = source(null, style, scene, false, display)
+    if (arrival)
+      this.device.stageProgram(
+        vertexShader,
+        fragmentShader,
+        fragmentShader.replace(scene.lighting.shade, arrival),
+      )
+    else this.device.program(vertexShader, fragmentShader)
+    this.gl.flush()
+  }
   // Start linking batches while the CPU builds the rest of the world.
   // Repeating the traversal only visits newly attached variants.
   queue(scene: Scene, display = !this.target, root: Node3D = scene) {
@@ -197,6 +221,10 @@ export class Renderer {
   async compileAsync(scene: Scene) {
     this.queue(scene)
     await this.device.prepare()
+    // Validate all queued framebuffers together before the first draw.
+    this.lights.indoorDepth.validate()
+    this.lights.sunDepth.validate()
+    this.device.targets.validate()
   }
   // Overlap uploads with parallel shader links. Small batches yield to
   // the loading view and keep a long texture upload off the first gesture.
@@ -204,12 +232,12 @@ export class Renderer {
     const images = new Set<Texture>()
     const meshes: Mesh[] = []
     const collect = (t: unknown) => {
-      if (t instanceof Texture && (t.image || t.depth > 1)) images.add(t)
+      if (t instanceof Texture && (t.image || t.data)) images.add(t)
     }
     for (const field of Object.values(scene.lighting.uniforms)) collect(field.value)
     scene.traverse((o) => {
       if (!(o instanceof Mesh)) return
-      meshes.push(o)
+      if (!this.staged.has(o)) meshes.push(o)
       for (const item of this.list(o)) {
         const { style } = item
         collect(style.map)
@@ -270,7 +298,8 @@ export class Renderer {
       d.uniform('screenHeight', this.target?.height ?? gl.drawingBufferHeight)
       if (program.bindings.has('sunTint')) {
         this.lights.bind(d)
-        for (const [name, v] of Object.entries(this.scene.lighting.uniforms)) d.uniform(name, v.value)
+        const lights = this.scene.lighting.uniforms
+        for (const name in lights) d.uniform(name, lights[name].value)
       }
     } else if (switched) {
       for (const key of program.volumes) d.uniform(key, this.scene.lighting.uniforms[key]?.value)
@@ -405,6 +434,7 @@ export class Renderer {
     this.draw(this.list(quad)[0], false, !this.target)
   }
   render(scene: Scene, camera: Camera) {
+    this.device.resolveProgram()
     this.scene = scene
     scene.updateWorldMatrix(false, true)
     this.active.length = this.actors.length = 0

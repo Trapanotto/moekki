@@ -3,10 +3,13 @@ import { clamp, deckHeight, floor, homes, inHome, type Point } from './grounds.t
 import { forestCabin } from './region.ts'
 import type { Player } from './player.ts'
 import { escaped, type Spill } from './liquid.ts'
+import type { Quaternion } from './engine/math.ts'
 
 // The public origin is the bottom of the model, in metres above lake level.
-// YXZ rotations match the render transforms. Transient spring state is never
-// serialized, so a save made mid-drag resumes as an ordinary falling object.
+// Vessels use a swing vector (pitch, roll) followed by world yaw. Logs
+// retain YXZ so their long axis stays fixed through complete turns.
+// Transient spring state is never serialized, so a save made mid-drag
+// resumes as an ordinary falling object.
 export type Placement = {
   pos: Point
   yaw: number
@@ -63,12 +66,39 @@ export function inertia(slot: Slot, quantity: number): Point {
   }
   return [across, axis, across]
 }
+// Applying two Euler angles in succession made a diagonal knock less
+// effective than a straight one, leaving a fallen mug perched on its rim.
+// Use the same exponential map for the rendered mesh and its contacts.
+export function orientVessel(out: Quaternion, m: Placement) {
+  const a = Math.hypot(m.pitch, m.roll)
+  const scale = a > 1e-8 ? Math.sin(0.5 * a) / a : 0.5
+  const c = Math.cos(m.yaw * 0.5),
+    s = Math.sin(m.yaw * 0.5),
+    w = Math.cos(0.5 * a)
+  return out.set((c * m.pitch + s * m.roll) * scale, s * w, (c * m.roll - s * m.pitch) * scale, c * w)
+}
+function migrateEuler(m: Placement) {
+  const p = m.pitch * 0.5,
+    r = m.roll * 0.5
+  const x = Math.sin(p) * Math.cos(r),
+    z = Math.sin(r) * Math.cos(p)
+  const y = -Math.sin(p) * Math.sin(r),
+    w = Math.cos(p) * Math.cos(r)
+  const turn = Math.atan2(y, w)
+  const length = Math.hypot(x, z)
+  const scale = length < 1e-12 ? 2 : (2 * Math.atan2(length, Math.hypot(w, y))) / length
+  m.yaw += turn * 2
+  m.pitch = scale * (Math.cos(turn) * x - Math.sin(turn) * z)
+  m.roll = scale * (Math.cos(turn) * z + Math.sin(turn) * x)
+}
 function upAxis(m: Placement): Point {
-  const x = -Math.sin(m.roll),
-    z = Math.sin(m.pitch) * Math.cos(m.roll)
+  const a = Math.hypot(m.pitch, m.roll)
+  const scale = a > 1e-8 ? Math.sin(a) / a : 1
+  const x = -m.roll * scale,
+    z = m.pitch * scale
   const c = Math.cos(m.yaw),
     s = Math.sin(m.yaw)
-  return [c * x + s * z, Math.cos(m.pitch) * Math.cos(m.roll), -s * x + c * z]
+  return [c * x + s * z, Math.cos(a), -s * x + c * z]
 }
 // The world position tracks the footprint centre, while these two meshes
 // pivot about their base. Keep their centres aligned as they tip over.
@@ -80,15 +110,20 @@ export function modelOrigin(slot: Slot, m: Placement): Point {
 }
 function span(slot: Slot, m: Placement) {
   if (slot === 'wood') return items.wood.height
-  const c = Math.abs(Math.cos(m.pitch) * Math.cos(m.roll))
+  const c = Math.abs(Math.cos(Math.hypot(m.pitch, m.roll)))
   const tilted = 2 * shells[slot].radius
   return items[slot].height * c + tilted * Math.sqrt(Math.max(0, 1 - c * c))
+}
+export function centerHeight(slot: Slot, m: Placement) {
+  if (slot === 'wood') return modelLift(slot, m) + 0.055
+  const c = Math.abs(Math.cos(Math.hypot(m.pitch, m.roll)))
+  return shells[slot].height * 0.5 * c + shells[slot].radius * Math.sqrt(Math.max(0, 1 - c * c))
 }
 // The log is a circular segment, with its cut face 13 mm above the centre
 // of the bark. Its centre drops as the sawn face comes to rest underneath.
 export function modelLift(slot: Slot, m: Placement) {
   if (slot !== 'wood') {
-    const tilt = Math.cos(m.pitch) * Math.cos(m.roll)
+    const tilt = Math.cos(Math.hypot(m.pitch, m.roll))
     const projection = shells[slot].radius * Math.sqrt(Math.max(0, 1 - tilt * tilt))
     if (slot === 'coffee') return projection + 0.055 * (Math.abs(tilt) - 1)
     return projection + shells[slot].height * Math.max(0, -tilt)
@@ -121,6 +156,24 @@ const overlapsTop = (x: number, z: number, r: number) =>
   Math.abs(x - desk.x) < desk.w + r && Math.abs(z - desk.z) < desk.d + r
 export const wetFloor = (x: number, z: number, y: number) =>
   overlapsTop(x, z, 0) && y >= desk.top ? desk.top : floor(x, z)
+export function dropContact(origin: Point, vx: number, vy: number, vz: number) {
+  const [x, y, z] = origin
+  const flight = (h: number) => (vy + Math.sqrt(vy * vy + 2 * gravity * Math.max(0, y - h))) / gravity
+  // Intersect the tabletop plane first. Iterating a discontinuous height
+  // field can jump back and forth between the table edge and floor.
+  if (y >= desk.top) {
+    const t = flight(desk.top)
+    if (overlapsTop(x + vx * t, z + vz * t, 0)) return { ground: desk.top, flight: t }
+  }
+  let ground = floor(x, z)
+  for (let i = 0; i < 5; i++) {
+    const t = flight(ground)
+    const h = floor(x + vx * t, z + vz * t)
+    if (Math.abs(h - ground) < 0.0002) return { ground: h, flight: t }
+    ground = h
+  }
+  return { ground, flight: flight(ground) }
+}
 // Rectangular and circular footprints of the bound journal, pencil, books,
 // tea service, candle and bottle already present in the cabin.
 const clutter = [
@@ -255,8 +308,20 @@ export class Props {
     }
     q.yaw = a.yaw + (m.yaw - a.yaw) * t
     const angle = m.pitch - a.pitch
-    q.pitch = a.pitch + (Math.abs(angle) > Math.PI ? Math.atan2(Math.sin(angle), Math.cos(angle)) : angle) * t
-    q.roll = a.roll + (m.roll - a.roll) * t
+    if (k === 'wood') {
+      q.pitch =
+        a.pitch + (Math.abs(angle) > Math.PI ? Math.atan2(Math.sin(angle), Math.cos(angle)) : angle) * t
+      q.roll = a.roll + (m.roll - a.roll) * t
+    } else {
+      // The principal swing wraps at half a turn. Interpolate across the
+      // seam on the short arc, including simultaneous pitch and roll.
+      const scale =
+        Math.hypot(angle, m.roll - a.roll) > Math.PI
+          ? 1 - (2 * Math.PI) / Math.max(0.001, Math.hypot(m.pitch, m.roll))
+          : 1
+      q.pitch = a.pitch + (m.pitch * scale - a.pitch) * t
+      q.roll = a.roll + (m.roll * scale - a.roll) * t
+    }
     q.quantity = m.quantity
     return q
   }
@@ -265,12 +330,14 @@ export class Props {
   private probe = 0
   private lastSolids = -1
   private doors = -1
-  restore(k: Slot, m: Placement) {
+  restore(k: Slot, m: Placement, legacy = false) {
     const b = body(m.pos, m.yaw, m.quantity)
     if (Array.isArray(m.velocity) && finite(m.velocity) && Math.hypot(...m.velocity) <= 9)
       b.velocity = [...m.velocity]
-    if (Number.isFinite(m.pitch)) b.pitch = k === 'wood' ? clamp(m.pitch, -64, 64) : clamp(m.pitch, -2.4, 2.4)
-    if (Number.isFinite(m.roll)) b.roll = clamp(m.roll, -2.4, 2.4)
+    if (Number.isFinite(m.pitch))
+      b.pitch = k === 'wood' ? clamp(m.pitch, -64, 64) : clamp(m.pitch, -Math.PI, Math.PI)
+    if (Number.isFinite(m.roll)) b.roll = clamp(m.roll, -Math.PI, Math.PI)
+    if (legacy && k !== 'wood' && b.pitch && b.roll) migrateEuler(b)
     this.placed[k] = b
     this.motions[k] = idle()
     if (Array.isArray(m.angular) && finite(m.angular) && Math.hypot(...m.angular) <= 50) {
@@ -429,6 +496,11 @@ export class Props {
             : v * 0.6
     }
     maxSpeed(m.velocity, 3.85 / Math.pow(weight(k, m.quantity), 0.14))
+    if (mode === 'set') {
+      // A careful set arrests the rotational motion as the fingers open.
+      const state = this.motions[k]
+      state.spin = state.tilt = state.bank = 0
+    }
     if (impulse) {
       const { height } = shells[k]
       const rim: Point = [m.pos[0], m.pos[1] + height * 0.94, m.pos[2]]
@@ -497,10 +569,17 @@ export class Props {
     const speed = Math.hypot(m.velocity[0], m.velocity[2])
     const a = len > 0.01 ? x / len : speed > 0.01 ? m.velocity[0] / speed : 1
     const b = len > 0.01 ? z / len : speed > 0.01 ? m.velocity[2] / speed : 0
-    const reach = len * h * 0.5 + r * Math.max(0, y)
+    // The liquid departs from the lowest rim point, with that point's
+    // velocity (translation + angular cross radius). Preserve a little
+    // of the upward splash only on impact, not while draining on its side.
+    const reach = len * h * 0.5 + r * y
+    const arm = 0.5 * h * y - r * len
+    const spin = state.spin
+    const turn = (m.pitch * state.tilt + m.roll * state.bank) / Math.max(0.001, Math.hypot(m.pitch, m.roll))
+    const jet = clamp(0.45 + arm * turn, 0.16, 1.45)
     const ox = m.pos[0] + reach * a,
       oz = m.pos[2] + reach * b
-    const oy = m.pos[1] + Math.max(0.012, h * Math.max(0, y))
+    const oy = m.pos[1] + Math.max(0.012, centerHeight(k, m) + arm)
     const landing = wetFloor(ox, oz, oy)
     this.spills.push({
       vessel: k,
@@ -508,9 +587,9 @@ export class Props {
       floor: landing,
       origin: [ox, oy, oz],
       velocity: [
-        m.velocity[0] * 0.58 + 0.52 * a,
-        Math.max(-2.5, m.velocity[1] * 0.28) + 0.49,
-        m.velocity[2] * 0.58 + 0.52 * b,
+        m.velocity[0] * 0.79 + jet * a + spin * reach * b,
+        clamp(0.17 + 0.37 * Math.max(0, y) + m.velocity[1] * 0.65 - turn * reach, -4, 1.72),
+        m.velocity[2] * 0.79 + jet * b - spin * reach * a,
       ],
     })
     if (this.spills.length > 8) this.spills.shift()
@@ -591,11 +670,17 @@ export class Props {
         v[i] = clamp((v[i] - frequency * j * dt) * decay, -5.5, 5.5)
       }
       const angle = hand.yaw - m.yaw
-      m.yaw += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - decay)
+      const turn = Math.atan2(Math.sin(angle), Math.cos(angle))
+      // Critically damped grip in angle space. The lamp handle lags a
+      // quick wrist turn and the object carries angular momentum on release.
+      const rate = frequency * 0.92
+      const delta = (state.spin + rate * (rate * turn - state.spin) * dt) * Math.exp(-rate * dt)
+      state.spin = clamp(delta, -9, 9)
+      m.yaw += state.spin * dt
     } else {
       v[1] -= gravity * dt
       m.yaw += state.spin * dt
-      state.spin *= Math.exp(-4.2 * dt)
+      state.spin *= Math.exp(-(state.grounded ? 5.3 : 0.18) * dt)
     }
     for (const i of [0, 2] as const) {
       if (!v[i]) continue
@@ -649,7 +734,21 @@ export class Props {
         surface = 'item'
         state.base = l
       }
-      if (y + height <= b.pos[1] + 1e-6) top = Math.min(top, b.pos[1] - height)
+      if (y + height <= b.pos[1] + 1e-6) {
+        // A load resting on this object is not a ceiling. Let the base
+        // lift it through the same contact, retaining clearance overhead.
+        const riding = this.motions[l].base === k && this.hand?.slot !== l
+        if (riding) {
+          const roof = ceiling(b.pos[0], b.pos[2])
+          const under = b.pos[1] < desk.bottom && overlapsTop(b.pos[0], b.pos[2], items[l].radius)
+          top = Math.min(
+            top,
+            (under ? Math.min(roof, underTable(b.pos[0], b.pos[2], items[l].radius)) : roof) -
+              span(l, b) -
+              height,
+          )
+        } else top = Math.min(top, b.pos[1] - height)
+      }
     }
     q[1] = Math.max(ground, Math.min(top, y + v[1] * dt))
     // Follow a continuous downhill contact patch. Losing and regaining
@@ -705,10 +804,12 @@ export class Props {
     const c = Math.cos(m.yaw),
       s = Math.sin(m.yaw)
     if (resting) {
-      const speed = -v[1]
+      const rising = state.base ? Math.max(0, this.placed[state.base]!.velocity[1]) : 0
+      const speed = rising - v[1]
       if (!hand && speed >= 0) q[1] = ground
       this.contact(k, surface, speed, notify)
-      if (speed > 0) v[1] = !hand && speed > 0.84 ? speed * def.bounce * (surface === 'snow' ? 0.31 : 1) : 0
+      const bounce = !hand && speed > 0.84 && (!state.base || priorBase !== state.base)
+      if (speed > 0) v[1] = rising + (bounce ? speed * def.bounce * (surface === 'snow' ? 0.31 : 1) : 0)
       if (!hand) {
         const incline = Math.hypot(sx, sz)
         const load = (gravity * dt) / (1 + incline ** 2)
@@ -735,10 +836,27 @@ export class Props {
           const drag = (roughness * load) / Math.max(0.00001, Math.hypot(ax, az))
           const along = ax * Math.max(0, 1 - drag * (k === 'wood' ? 1.31 : 1))
           const across = az * Math.max(0, 1 - drag * (k === 'wood' ? 0.75 : 1))
-          v[0] = bx + along * c + across * s
-          v[2] = bz + across * c - along * s
+          const dx = bx + along * c + across * s - v[0]
+          const dz = bz + across * c - along * s - v[2]
+          if (base && state.base && this.hand?.slot !== state.base) {
+            // Friction acts on both bodies. The two velocities cannot
+            // cross while the surface below the load is free to move.
+            const lower = weight(state.base, this.placed[state.base]!.quantity)
+            const share = lower / (lower + weight(k, m.quantity))
+            v[0] += dx * share
+            v[2] += dz * share
+            base[0] -= dx * (1 - share)
+            base[2] -= dz * (1 - share)
+            if (Math.abs(dx) + Math.abs(dz) > 0.0001) this.motions[state.base].rest = false
+          } else {
+            v[0] += dx
+            v[2] += dz
+          }
         }
-        if (speed > 0.5 && k === 'wood') state.tilt += Math.min(3.6, speed * 0.82)
+        if (speed > 0.5 && k === 'wood') {
+          const slip = v[0] * s + v[2] * c - state.tilt * 0.064
+          state.tilt += clamp(slip * 6, -speed * 0.82, speed * 0.82)
+        }
         if (k !== 'wood' && speed > 2.5 && Math.hypot(v[0], v[2]) > 1.56) state.splash = 1
       }
     }
@@ -746,6 +864,8 @@ export class Props {
       lateral = v[0] * c - v[2] * s
     const slopePitch = -Math.atan(sx * s + sz * c)
     const slopeRoll = Math.atan(sx * c - sz * s)
+    const airborne = !resting && !hand
+    const priorLift = airborne ? centerHeight(k, m) : 0
     const rolling = k === 'wood' && resting && !hand && Math.abs(forward) > 0.14
     const restAngle = k === 'wood' ? Math.round((m.pitch - slopePitch) / Math.PI) * Math.PI : 0
     const pitch = restAngle + slopePitch + clamp(0.091 * forward, -0.096, 0.096)
@@ -756,7 +876,7 @@ export class Props {
       // No-slip angular speed on the round bark. Damp the transition back
       // onto the cut face rather than snapping the orientation on release.
       state.tilt += (clamp(forward / 0.064, -25, 25) - state.tilt) * (1 - Math.exp(-31 * dt))
-    } else if (k === 'wood' || hand) {
+    } else if ((k === 'wood' && resting) || hand) {
       state.tilt += dt * (155 * (pitch - m.pitch) - 14 * state.tilt)
       state.bank += dt * (165 * (roll - m.roll) - 16 * state.bank)
     } else if (resting) {
@@ -780,7 +900,13 @@ export class Props {
       const lever = d * Math.sin(angle) - r * Math.cos(angle)
       const force = (mass * gravity * lever) / pivot
       const damp = Math.exp(-(angle < 0.17 || angle > 1.31 ? 15 : 3.9) * dt)
-      const swing = force * clamp(Math.min(angle, Math.PI / 2 - angle) / 0.14, 0, 1)
+      // Over-rotated throws have to rock back onto the nearest side.
+      // A unilateral impact arrests outward motion but never hard-clamps
+      // the attitude at the first frame of contact.
+      const swing =
+        angle > Math.PI / 2
+          ? -Math.min(128, (angle - Math.PI / 2) * 274)
+          : force * clamp(Math.min(angle, Math.PI / 2 - angle) / 0.14, 0, 1)
       state.tilt = (state.tilt + nx * swing * dt) * damp
       state.bank = (state.bank + nz * swing * dt) * damp
       if (edge > 0.001) {
@@ -795,21 +921,30 @@ export class Props {
     m.pitch += state.tilt * dt
     m.roll += state.bank * dt
     if (k !== 'wood' && !hand) {
+      const turn = Math.hypot(m.pitch, m.roll)
+      if (airborne && turn > Math.PI) {
+        const scale = 1 - (2 * Math.PI) / turn
+        m.pitch *= scale
+        m.roll *= scale
+      }
       const ax = m.pitch - slopePitch,
         az = m.roll - slopeRoll
       const angle = Math.hypot(ax, az)
       if (resting && angle > Math.PI * 0.5) {
         const nx = ax / angle,
           nz = az / angle
-        m.pitch = slopePitch + Math.PI * 0.5 * nx
-        m.roll = slopeRoll + Math.PI * 0.5 * nz
         const outward = Math.max(0, state.tilt * nx + state.bank * nz)
         this.contact(k, surface, outward * shells[k].height, notify)
         state.tilt -= 1.1 * outward * nx
         state.bank -= 1.1 * outward * nz
       }
-      if (k === 'water' || k === 'coffee') this.pour(k, m, state, dt)
     }
+    if (airborne) {
+      // The render anchor is the lowest point. In free flight gravity
+      // acts on the centre of mass, not that point as the body rotates.
+      q[1] = clamp(q[1] + priorLift - centerHeight(k, m), ground, Math.max(ground, top))
+    }
+    if (!hand && (k === 'water' || k === 'coffee')) this.pour(k, m, state, dt)
     if (hand) {
       const gain = 1 - Math.exp(-31 * dt)
       for (let i = 0; i < 3; i++) hand.velocity[i] += (v[i] - hand.velocity[i]) * gain
@@ -831,7 +966,9 @@ export class Props {
       m.pitch = settledPitch % (2 * Math.PI) || 0
       m.roll = settledRoll || 0
       state.spin = state.tilt = state.bank = 0
-      state.rest = true
+      // Never sleep atop an active support. A sub-millimetre rise during
+      // the second substep could otherwise resolve as a full side impact.
+      state.rest = !state.base || this.motions[state.base].rest
     }
     this.syncAngular(k, m)
   }
@@ -843,6 +980,24 @@ export class Props {
     const nx = d ? dx / d : 1,
       nz = d ? dz / d : 0
     const push = items[a].radius + items[b].radius - d + 0.00001
+    // A rotating base can gain height after its sweep, especially on a
+    // two- or three-piece stack. Correct the shortest contact normal.
+    const lower = u.pos[1] <= v.pos[1] ? a : b
+    const upper = lower === a ? b : a
+    const foot = this.placed[lower]!,
+      load = this.placed[upper]!
+    const overlap = foot.pos[1] + span(lower, foot) - load.pos[1]
+    if (
+      overlap <= Math.min(push, 0.042) &&
+      this.hand?.slot !== upper &&
+      (this.motions[upper].base === lower || load.pos[1] - foot.pos[1] > 0.06)
+    ) {
+      load.pos[1] += overlap
+      load.velocity[1] = Math.max(foot.velocity[1], load.velocity[1])
+      this.motions[upper].base = lower
+      this.motions[upper].rest = false
+      return true
+    }
     const inverse = (slot: Slot, m: Placement) =>
       (this.hand?.slot === slot ? 0.12 : 1) / weight(slot, m.quantity)
     const ia = inverse(a, u),
@@ -860,11 +1015,29 @@ export class Props {
     else if (!slide(b, v, push - da)) slide(a, u, da - push)
     const dv = (u.velocity[0] - v.velocity[0]) * nx + (u.velocity[2] - v.velocity[2]) * nz
     if (dv > 0) {
-      const impulse = (1.12 * dv) / (ia + ib)
-      u.velocity[0] -= nx * impulse * ia
-      u.velocity[2] -= nz * impulse * ia
-      v.velocity[0] += nx * impulse * ib
-      v.velocity[2] += nz * impulse * ib
+      // Resolve slip at the two contact points, including their velocity
+      // due to spin. Coulomb friction transfers yaw in a glancing blow.
+      const sa = this.motions[a],
+        sb = this.motions[b]
+      const ra = items[a].radius,
+        rb = items[b].radius
+      const restitution = Math.sqrt(items[a].bounce * items[b].bounce)
+      const impulse = ((1 + restitution) * dv) / (ia + ib)
+      const slip =
+        (u.velocity[0] - v.velocity[0]) * nz -
+        (u.velocity[2] - v.velocity[2]) * nx +
+        sa.spin * ra +
+        sb.spin * rb
+      const resistance =
+        ia + ib + (ra * ra) / inertia(a, u.quantity)[1] + (rb * rb) / inertia(b, v.quantity)[1]
+      const drag = impulse * Math.sqrt(items[a].friction * items[b].friction)
+      const tangent = clamp(slip / resistance, -drag, drag)
+      const jx = nx * impulse + nz * tangent,
+        jz = nz * impulse - nx * tangent
+      u.velocity[0] -= jx * ia
+      u.velocity[2] -= jz * ia
+      v.velocity[0] += jx * ib
+      v.velocity[2] += jz * ib
       maxSpeed(u.velocity, 7)
       maxSpeed(v.velocity, 7)
       const h = Math.min(u.pos[1] + span(a, u), v.pos[1] + span(b, v))
@@ -873,8 +1046,8 @@ export class Props {
         0.5 * (Math.max(u.pos[1], v.pos[1]) + h),
         u.pos[2] + nz * items[a].radius,
       ]
-      if (this.hand?.slot !== a) this.torque(a, u, [-nx * impulse, 0, -nz * impulse], point, 0.57)
-      if (this.hand?.slot !== b) this.torque(b, v, [nx * impulse, 0, nz * impulse], point, 0.57)
+      if (this.hand?.slot !== a) this.torque(a, u, [-jx, 0, -jz], point, 0.57)
+      if (this.hand?.slot !== b) this.torque(b, v, [jx, 0, jz], point, 0.57)
       this.contact(a, 'item', dv, notify)
     }
     this.motions[a].rest = this.motions[b].rest = false
@@ -918,6 +1091,8 @@ export class Props {
     }
     this.verify = false
     if (keys.every((k) => this.motions[k].rest)) return dirty
+    // Integrate supporting objects first, regardless of inventory order.
+    if (keys.length > 1) keys.sort((a, b) => this.placed[a]!.pos[1] - this.placed[b]!.pos[1])
     // A 120 Hz internal step keeps even a hard toss below a handle width.
     const count = Math.ceil(Math.min(dt, 0.25) * 120)
     const h = Math.min(dt, 0.25) / count

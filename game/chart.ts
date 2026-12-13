@@ -114,6 +114,18 @@ export function chart(canvas: HTMLCanvasElement, player: View) {
   line(12.5, 13, 12.5, 15.7)
   line(12.5, 13, 13, 14.35)
   line(12.5, 13, 12, 14.35)
+  if (player.sled && player.mode !== 'ride') {
+    const { x, z } = player.sled
+    if (Math.abs(x) < 15.71 && Math.abs(z) < 16.72) {
+      ctx.fillStyle = '#e5452f'
+      ctx.strokeStyle = '#ffedbf'
+      ctx.beginPath()
+      ctx.arc(x, z, 0.49, 0, 2 * Math.PI)
+      ctx.fill()
+      ctx.stroke()
+      text('Schneemobil', clamp(x, -12, 12), z > 14 ? z - 1.12 : z + 1.46, '#ffd2ad', 0.93)
+    }
+  }
   ctx.save()
   ctx.translate(clamp(player.x, -15.5, 14.5), clamp(player.z, -16.65, 16.1))
   ctx.rotate(-player.yaw)

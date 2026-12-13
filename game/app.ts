@@ -154,9 +154,13 @@ async function run() {
   canvas.height = Math.max(1, Math.floor(innerHeight * ratio))
   let audio: Soundscape | undefined
   const [world, bank] = await Promise.all([
-    landscape(canvas, (phase) => {
-      title.textContent = phase
-    }),
+    landscape(
+      canvas,
+      (phase) => {
+        title.textContent = phase
+      },
+      quality.value !== 'eco',
+    ),
     loadRecordings()
       .then((bank) => {
         // Build the mixer and the room impulses during loading. Playback still
@@ -216,6 +220,7 @@ async function run() {
       },
     )
   let player: Player = makePlayer()
+  if (previous.sled) player.sled.restore(previous.sled)
   const grasp = new Grasp(toast, save, (id, item) => audio?.detail(id, item))
   const contact: import('./physics.ts').Contact = (slot, surface, speed, pos) =>
     audio?.contact(slot, surface, speed, pos, player.view, stay.placed[slot]?.quantity ?? 0, player.s.door)
@@ -297,13 +302,14 @@ async function run() {
   }
   function save() {
     if (!entered) return
-    if (player.view.mode === 'walk') stay.anchor = player.anchor()
+    if (player.view.mode === 'walk' || player.view.mode === 'ride') stay.anchor = player.anchor()
     store(
       gameKey,
       JSON.stringify({
         ...JSON.parse(encode(player.s)),
         stay: stay.serialize(),
         tracks: world.exportTracks(),
+        sled: player.sled.serialize(),
         weather: weather.snapshot(),
         snowCover: world.snowCover,
         time: visualTime,
@@ -571,7 +577,11 @@ async function run() {
     if (player.photo || stay.black || stay.digging || grasp.active) return
     const id = !key && player.extraFocus()
     if (id) {
-      if (id.endsWith('-placed')) {
+      if (id === 'snowmobile') {
+        const message = player.mount()
+        if (player.view.mode === 'ride') stay.shovel = false
+        toast(message)
+      } else if (id.endsWith('-placed')) {
         stay.shovel = false
         grasp.take(id, player)
         return
@@ -956,7 +966,9 @@ async function run() {
         ? 'Sanft anstoßen'
         : ''
       : extra
-        ? stay.label(extra) + (extra.endsWith('-placed') ? ' · Rechte Maustaste halten zum Bewegen' : '')
+        ? extra === 'snowmobile'
+          ? 'Auf das Schneemobil steigen'
+          : stay.label(extra) + (extra.endsWith('-placed') ? ' · Rechte Maustaste halten zum Bewegen' : '')
         : player.label() || (stay.shovel && !player.timer && v.mode === 'walk' ? 'Schnee räumen' : '')
     const rodHint =
       angling && (!player.timer || player.fishing.active) ? bindings.text(player.fishing.label()) : ''
@@ -974,13 +986,17 @@ async function run() {
           )
         : !hints.checked || angling || s.seconds < toastEnd
           ? ''
-          : s.seconds < tipEnd && s.seconds >= tipEnd - 6
+          : v.mode === 'ride'
             ? bindings.text(
-                'W A S D gehen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause',
+                'W Gas   ·   S zurück   ·   A D lenken   ·   Umschalt schneller   ·   Leertaste bremsen',
               )
-            : v.mode === 'walk' && !action && inside
-              ? 'Aufguss am Eimer   ·   ' + Math.round(s.heat) + ' °C'
-              : ''
+            : s.seconds < tipEnd && s.seconds >= tipEnd - 6
+              ? bindings.text(
+                  'W A S D gehen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause',
+                )
+              : v.mode === 'walk' && !action && inside
+                ? 'Aufguss am Eimer   ·   ' + Math.round(s.heat) + ' °C'
+                : ''
     if (get('tip').textContent !== hint) get('tip').textContent = hint
     const heldItem = carried(player)
     const item =
@@ -1018,10 +1034,15 @@ async function run() {
           }
           tick(player.s, step, weather.wind)
           player.update(step, optics.movement * 0.01, !!grasp.active)
+          world.trailStep(
+            player.view.x,
+            player.view.z,
+            player.view.yaw,
+            player.view.mode === 'walk' ? player.travel : undefined,
+          )
           accumulator -= step
         }
         if (player.s.seconds - lastSave >= 6) save()
-        if (player.travel === 'ski') world.ski(player.view.x, player.view.z, player.view.yaw)
         display()
         audio?.update(player.view, player.s, visualTime, weather.wind)
         audio?.ambience(
@@ -1056,6 +1077,7 @@ async function run() {
         stay,
         grasp.sample(accumulator / step),
         accumulator / step,
+        player.sled.pose,
       )
       timing.end(elapsed)
       if (playing && player.observeSky(Math.max(weather.light.blue, weather.cover), dt)) {

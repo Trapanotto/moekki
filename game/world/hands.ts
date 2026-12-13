@@ -1,5 +1,4 @@
 import {
-  CatmullRomCurve3,
   CylinderGeometry,
   Euler,
   Group,
@@ -22,6 +21,7 @@ import {
   approachGrip,
   braceRotation,
   loaded,
+  handLoad,
   lampRotation,
   contactPhase,
   contactPoint,
@@ -30,6 +30,7 @@ import {
   type ReachKind,
 } from './grasp.ts'
 import { smooth } from '../gesture.ts'
+import { handLight } from './contactLight.ts'
 
 // Baked with scripts/fibres.ts so the first grab needs no canvas painting.
 function wool(map: Texture) {
@@ -75,6 +76,28 @@ function hide(map: Texture) {
   })
 }
 
+// Cylinder UVs have two copies of the seam. Match their lighting and give
+// the collapsed tip one common normal so the nail has no radial dark streaks.
+function finishSkin(g: CylinderGeometry, segments: number) {
+  const result = g.computeVertexNormals()
+  const n = g.attributes.normal
+  const sum = new Vector3(),
+    part = new Vector3()
+  for (let i = 0; i < n.count; i += segments + 1) {
+    sum.fromBufferAttribute(n, i)
+    if (i + segments === n.count - 1) {
+      for (let j = 1; j <= segments; j++) sum.add(part.fromBufferAttribute(n, i + j))
+      sum.normalize()
+      for (let j = 0; j <= segments; j++) n.setXYZ(i + j, sum.x, sum.y, sum.z)
+    } else {
+      sum.add(part.fromBufferAttribute(n, i + segments)).normalize()
+      n.setXYZ(i, sum.x, sum.y, sum.z)
+      n.setXYZ(i + segments, sum.x, sum.y, sum.z)
+    }
+  }
+  return result
+}
+
 // All dimensions below are millimetres around the shared grip origin.
 // The axis of a mug handle, oar or fishing rod passes through (0, y, 0).
 export function palmShape(bare = false) {
@@ -109,10 +132,10 @@ export function palmShape(bare = false) {
   for (let i = 0; i < position.count; i++) {
     const [z, cx, cy, thickness, span] = sections[Math.floor(i / 65)]
     const a = uv.getX(i) * tau
-    const side = round(Math.sin(a)),
-      h = -round(Math.cos(a))
+    const side = bare ? Math.sin(a) : round(Math.sin(a)),
+      h = bare ? -Math.cos(a) : -round(Math.cos(a))
     const wrist = bare ? smoothstep(z, 31, 81) : 0
-    const y = cy + span * h * (bare ? 0.914 - 0.107 * wrist : 1)
+    const y = cy + span * h * (bare ? 0.933 - 0.165 * wrist : 1)
     const back = Math.max(side, 0)
     const knuckles =
       Math.cos(((y - 12) * tau) / 23) * 2.3 * smoothstep(-z, -13, 18) * smoothstep(thickness, 0, 10)
@@ -120,128 +143,140 @@ export function palmShape(bare = false) {
     const fold = thickness
       ? Math.sin(z * 0.41 + 3.2 * h) * (1.28 + 1.65 * tuck) + Math.cos(9 * a + 0.19 * z)
       : 0
-    const pad = Math.exp(-((y - 19) ** 2 + (z - 38) ** 2) / 630) * 15
+    const pad = Math.exp(-((y - 19) ** 2 + (z - 38) ** 2) / 630) * (bare ? 18 : 15)
     // The tendons fan out from the wrist into four separate knuckles.
     const fan = (y - 9 + 7 * wrist) / (1 - 0.5 * wrist)
     const ridge = fan - Math.round(fan / 23) * 23
     const tendon = bare ? 1.61 * Math.exp(-(ridge ** 2) / 14 - ((z - 24) / 33) ** 2) : 0
+    const arch = bare ? (0.0041 * y * y + 0.17 * Math.min(y, 0)) * (1 - wrist) : 0
+    const heel = bare ? 7 * Math.exp(-((y + 21) ** 2 + (z - 54) ** 2) / 513) : 0
     const x =
-      cx +
-      side * (thickness * (bare ? 0.77 - 0.08 * wrist : 1) + fold * (bare ? 0.16 : 1)) +
+      cx -
+      arch +
+      side * (thickness * (bare ? 0.68 - 0.076 * wrist : 1) + fold * (bare ? 0.09 : 1)) +
       back * (knuckles + tendon) +
-      Math.min(side, 0) * pad
-    position.setXYZ(i, x / 1000, y / 1000, (z + Math.min(0, y) * Math.min(0, z) * 0.011) / 1000)
+      Math.min(side, 0) * (pad + heel)
+    const webbing = bare ? smoothstep(-z, 0, 25) * (6.4 + 4.7 * (1 - Math.cos(((y - 11) * tau) / 21))) : 0
+    position.setXYZ(i, x / 1000, y / 1000, (z + webbing + Math.min(0, y) * Math.min(0, z) * 0.011) / 1000)
     uv.setY(i, (z + 28) / 138)
   }
-  return g.computeVertexNormals()
+  return bare ? finishSkin(g, 64) : g.computeVertexNormals()
 }
 
-// A sleeve of leather follows each phalanx, with a wider knuckle, a pair of
-// compression folds at each joint, and a rounded, slightly flattened pad.
-export function fingerShape(index: number, open: number, bare = false) {
+// Integrate a three-link chain from the knuckle to the pad. Each finger
+// has its own bone lengths, fan angle, and joint stops. The short blends
+// either side of a pivot round the skin without stretching a joint.
+const ringCount = 40,
+  sides = 22
+const bones = [
+  [44, 27, 26],
+  [47, 30, 27],
+  [45, 28, 26],
+  [38, 23, 22],
+  [36, 30, 26],
+]
+function fingerPath(index: number, open: number, bare: boolean) {
   const thumb = index === 4
-  const y = [35, 12, -11, -32, 0][index]
-  const r = (bare ? [10.3, 10.55, 9.72, 8.59, 12.82] : [12.25, 12.15, 11.6, 10.5, 15.3])[index]
-  const length = [0.96, 1.06, 1, 0.89, 1][index]
-  const closed: Point[] = thumb
-    ? [
-        [30, 13, 59],
-        [14, 22, 47],
-        [-2, 34, 38],
-        [-20, 42, 33],
-        [-34, 43, 23],
-        [-42, 41, 12],
-      ]
-    : [
-        [45, 0, 1],
-        [36, 0, -19],
-        [16, 0, -31],
-        [-4, 0, -31],
-        [-22, 0, -23],
-        [-29, 0, -5],
-        [-26, 0, 13],
-      ]
-  const extended: Point[] = thumb
-    ? [
-        [30, 13, 59],
-        [16, 27, 46],
-        [9, 43, 34],
-        [4, 56, 17],
-        [-1, 62, 0],
-        [-7, 64, -16],
-      ]
-    : [
-        [45, 0, 1],
-        [42, 0, -19],
-        [38, 0, -41],
-        [31, 0, -61],
-        [21, 0, -79],
-        [9, 0, -94],
-        [-5, 0, -105],
-      ]
-  const curve = new CatmullRomCurve3(
-    closed.map((p, j) => {
-      const point = new Vector3(...p).lerp(new Vector3(...extended[j]), open)
-      if (thumb && bare && j === 0) {
-        point.x += 5
-        point.y -= 4
-      }
-      if (!thumb) {
-        const t = j / (closed.length - 1)
-        point.x = 40 + (point.x - 40) * length - 42 * open * (1 - open) * t
-        point.y = y + (1.3 - index) * (open * 6 - 1.4) * t
-        point.z = point.z * length + 2 * index - 68 * open * (1 - open) * t * t
-        if (bare) {
-          point.y *= 0.914
-          point.x += 1.9 * t * (1 - open)
-        }
-      }
-      return point
-    }),
+  const links = bones[index]
+  const length = (links[0] + links[1] + links[2]) * (bare ? 1 : 1.035)
+  const proximal = links[0] / length
+  const distal = 1 - links[2] / length
+  const flexion = 1 - open
+  const curl = flexion * (0.895 + 0.105 * flexion)
+  const fan = (1.34 - index) * (0.083 * open - 0.008)
+  const base = [0.8, 0.802, 0.838, 0.849, 0][index] * flexion + 0.042 * open
+  const middle = 0.227 * open + (2.018 + 0.033 * index) * curl
+  const end = 0.425 * open + (3.096 + 0.047 * index) * curl
+  const tip = new Vector3(
+    [38, 39, 38, 32, 34][index],
+    [35, 12, -11, -32, 9][index] * (bare ? 0.914 : 1),
+    [-0.7, -1, 1.4, 3, 57][index],
   )
-  const rings = 40,
-    sides = 22
-  const g = new CylinderGeometry(1, 1, 1, sides, rings, true)
+  const points = [tip.clone()]
+  const dir = new Vector3()
+  for (let j = 0; j < ringCount; j++) {
+    const t = (j + 0.5) / ringCount
+    const first = smoothstep(t, proximal - 0.109, proximal + 0.109)
+    const last = smoothstep(t, distal - 0.092, distal + 0.092)
+    if (thumb) {
+      // Thumb opposition rolls the first metacarpal across the thenar pad.
+      dir.set(
+        -0.857 + 0.242 * last + 0.385 * open,
+        0.427 - 0.04 * first - 0.184 * last + 0.186 * open,
+        -0.287 - 0.104 * first - 0.372 * last - 0.331 * open,
+      )
+    } else {
+      const angle = base + (middle - base) * first + (end - middle) * last
+      dir.set(-Math.sin(angle), fan, -Math.cos(angle))
+    }
+    tip.add(dir.normalize().multiplyScalar(length / ringCount))
+    points.push(tip.clone())
+  }
+  return { points, proximal, distal }
+}
+
+export function fingerShape(index: number, open: number, bare = false) {
+  const { points, proximal, distal } = fingerPath(index, open, bare)
+  const thumb = index === 4
+  const r = (bare ? [10.15, 10.5, 9.73, 8.5, 12.9] : [12.25, 12.15, 11.6, 10.5, 15.3])[index]
+  const g = new CylinderGeometry(1, 1, 1, sides, ringCount, true)
   const { position, uv } = g.attributes
-  for (let j = 0; j <= rings; j++) {
-    const f = j / rings
-    const point = curve.getPointAt(f)
-    const dir = curve.getTangentAt(f)
-    const out = dir
-      .clone()
-      .cross(new Vector3(0, 1, 0))
+  const up = new Vector3(0, 1, 0),
+    dir = new Vector3(),
+    out = new Vector3(),
+    across = new Vector3()
+  for (let j = 0; j <= ringCount; j++) {
+    const f = j / ringCount,
+      point = points[j]
+    dir
+      .copy(points[Math.min(j + 1, ringCount)])
+      .sub(points[Math.max(0, j - 1)])
       .normalize()
-    const across = out.clone().cross(dir).normalize()
-    const tip = Math.max(0, (f - 0.883) / 0.117)
-    const belly = Math.sqrt(Math.max(0, 1 - tip * tip))
-    const knuckle = (x: number) => Math.exp(-(((f - x) / 0.058) ** 2))
-    const ridge = knuckle(0.37) + knuckle(0.64)
-    const web = bare && !thumb ? 0.131 * (1 - smoothstep(f, 0.04, 0.292)) : 0
-    const breadth = r * (1.099 + web - 0.23 * f + 0.086 * ridge + 0.058 * knuckle(0.84)) * belly
+    out.copy(dir).cross(up).normalize()
+    across.copy(out).cross(dir).normalize()
+    const cap = Math.max(0, (f - 0.893) / 0.107)
+    const belly = Math.sqrt(Math.max(0, 1 - cap * cap))
+    const knuckle = (step: number, width: number) => Math.exp(-(((f - step) / width) ** 2))
+    const hinge = knuckle(proximal, 0.061) + 0.78 * knuckle(distal, 0.049)
+    const web = (bare ? (thumb ? 0.32 : 0.177) : 0.068) * (1 - smoothstep(f, 0.026, 0.276))
+    // Sink the open root into the palm, most noticeably at the thumb.
+    const socket = bare ? 0.58 + 0.42 * smoothstep(f, 0, 0.105) : 1
+    const breadth =
+      r * (1.036 + web - 0.198 * f + 0.105 * hinge + 0.047 * knuckle(0.86, 0.058)) * belly * socket
+    const nail = bare ? smoothstep(f, 0.741, 0.823) * (1 - smoothstep(f, 0.919, 0.985)) : 0
+    const crease = bare ? knuckle(proximal - 0.025, 0.011) + knuckle(distal - 0.012, 0.013) : 0
     for (let i = 0; i <= sides; i++) {
       const a = (tau * i) / sides
-      const nail = bare ? smoothstep(f, 0.742, 0.814) : 0
-      const crease = 1 + (bare ? 0.016 : 0.04) * ridge * Math.cos(96 * f + Math.sin(a) * 2)
-      const pad = Math.sin(a)
       const dorsal = thumb ? -1 : 1
-      const flat = pad - dorsal * nail * Math.max(0, dorsal * pad - 0.74) * 0.91
-      const v = point
-        .clone()
-        .add(out.clone().multiplyScalar(flat * breadth * crease))
-        .add(across.clone().multiplyScalar(-Math.cos(a) * breadth * 0.94))
+      const pad = Math.sin(a) * dorsal
+      const ridge =
+        1 +
+        (bare ? 0.012 : 0.04) * hinge * Math.cos(96 * f + Math.sin(a) * 2) -
+        0.065 * crease * Math.max(0, -pad)
+      const flat = pad - nail * Math.max(0, pad - 0.69) * 0.86
+      const u = flat * dorsal * breadth * ridge
+      const v = -Math.cos(a) * breadth * (bare ? 0.918 : 0.94)
       const k = j * (sides + 1) + i
-      position.setXYZ(k, v.x / 1000, v.y / 1000, v.z / 1000)
+      position.setXYZ(
+        k,
+        (point.x + out.x * u + across.x * v) * 0.001,
+        (point.y + out.y * u + across.y * v) * 0.001,
+        (point.z + out.z * u + across.z * v) * 0.001,
+      )
       uv.setXY(k, i / sides + (thumb && bare ? 0.46 : 0), 1 - f)
     }
   }
-  return g.computeVertexNormals()
+  return bare ? finishSkin(g, sides) : g.computeVertexNormals()
 }
 
-function digits(bare = false) {
-  const shape = (open: number) => mergeGeometries([0, 1, 2, 3, 4].map((i) => fingerShape(i, open, bare)))
-  const fingers = shape(0),
-    relaxed = shape(0.5),
-    extended = shape(1)
+const handPose = (open: number, bare: boolean) =>
+  mergeGeometries([0, 1, 2, 3, 4].map((i) => fingerShape(i, open, bare)))
+function digits(
+  bare = false,
+  fingers = handPose(0, bare),
+  relaxed = handPose(0.5, bare),
+  extended = handPose(1, bare),
+) {
   fingers.setAttribute('shape', extended.attributes.position)
   fingers.setAttribute('bend', relaxed.attributes.position)
   fingers.setAttribute('track', extended.attributes.normal)
@@ -281,6 +316,22 @@ function patternFor(p: Palette) {
   return pattern
 }
 export const knit = (p: Palette) => patternFor(p).yarn
+export function* prepareBareHands(p: Palette, maps: HandMaps) {
+  const pattern = patternFor(p)
+  if (pattern.bare) return
+  const closed = handPose(0, true)
+  yield
+  const relaxed = handPose(0.5, true)
+  yield
+  const extended = handPose(1, true)
+  yield
+  pattern.bare ??= {
+    palm: palmShape(true),
+    fingers: digits(true, closed, relaxed, extended),
+    shell: hide(maps.palm),
+    leather: hide(maps.fingers),
+  }
+}
 export function dressHands(p: Palette, maps?: HandMaps) {
   const pattern = patternFor(p)
   if (pattern.wearing === !maps) return
@@ -302,12 +353,15 @@ export function hands(parent: Group, p: Palette) {
     const sweep = { value: new Vector3() }
     const wire = { value: 0 }
     const reachDepth = { value: 0 }
+    const exposedSkin = { value: false }
     const yarn = pattern.yarn.clone()
     yarn.roughnessMap = yarn.map
+    for (const m of [leather, cuff, yarn]) m.lightingModel = handLight
     // Keep one linked program for both gloves, the forearms and all rigs.
     for (const [part, material] of [leather, cuff, yarn].entries())
       material.customize = (shader) => {
         Object.assign(shader.uniforms, {
+          exposedSkin,
           part: { value: part },
           curl,
           loopGrip,
@@ -344,9 +398,12 @@ export function hands(parent: Group, p: Palette) {
         // The middle two fingers enter the loop. The thumb rests across
         // the top weld while the little finger supports the lower curve.
         float pad=loopGrip*smoothstep(.32,.97,1.-uv.y);
-        vec3 contact = finger==4?vec3(.009,.007,.006):
-          finger==0?vec3(.004,.007,.003):
-          finger==3?vec3(.003,-.006,.002):vec3(.001,0.,.014);
+        // Offsets fitted against the 35 mm loop with 7.4 mm section.
+        // Pad compression at rest is 0.6 to 2.7 mm for both outfits.
+        vec3 contact = finger==4?vec3(.003,0.,-.0015):
+          finger==0?vec3(.002,.002,.011):
+          finger==3?vec3(.0015,-.0025,.003):
+          finger==1?vec3(-.007,-.003,.012):vec3(-.0075,.003,.010);
         transformed+=pad*contact;
         // A wire bail needs a deeper curl than a carved wooden grip.
         float hook=wire*smoothstep(.29,.77,1.-uv.y);
@@ -383,6 +440,7 @@ export function hands(parent: Group, p: Palette) {
     // Keep the same VAO layout, index count and linked shader for either
     // outfit. Only the skin shape, albedo and relief change at the wrist.
     const dress = () => {
+      exposedSkin.value = !pattern.wearing
       const outfit = pattern.wearing ? pattern : pattern.bare!
       fingers.geometry = outfit.fingers
       shell.geometry = outfit.palm
@@ -404,7 +462,11 @@ export function hands(parent: Group, p: Palette) {
     const armature = new Group()
     armature.add(palm, sleeve)
     parent.add(armature)
-    const up = new Vector3(0, 1, 0)
+    // Use the ordinary downward elbow vector as the pole. Starting at +Y
+    // makes a raised wrist spin the entire sleeve near the opposite pole.
+    const acrossChest = new Vector3(0, -0.8, 0.6)
+    const sleeveBase = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), acrossChest)
+    const turn = new Vector3()
     const wrist = new Vector3(),
       arm = new Vector3(),
       elbow = new Vector3()
@@ -441,6 +503,10 @@ export function hands(parent: Group, p: Palette) {
         // with a slight delay. All five close together around a handle.
         const f = Math.abs(open)
         const close = 1 - smooth(0.13, 0.84, f)
+        // Delayed MCP flexion on the index finger and early flexion at
+        // the little finger leave each fingertip a distinct contact time.
+        const sequence = f * (1 - Math.min(1, f)) * relax
+        const pinchGrip = digit === 'spoon' || digit === 'knob'
         const pointIndex = digit === 'press' ? close : 0
         const loop = digit === 'coffee' ? close : 0
         loopGrip.value = loop
@@ -449,12 +515,27 @@ export function hands(parent: Group, p: Palette) {
           (digit === 'lamp' ? 1 : digit === 'spoon' ? 0.68 : digit === 'water' ? (sign < 0 ? 0.93 : 0.29) : 0)
         const pinch = digit === 'knob' ? close : 0
         curl.value.set(
-          f + 0.119 * relax + 0.65 * trail + 0.94 * pointIndex + 0.063 * loop + 0.046 * pinch,
+          f +
+            0.119 * relax +
+            0.235 * sequence +
+            0.65 * trail +
+            0.94 * pointIndex +
+            0.063 * loop +
+            0.046 * pinch,
           f + 0.042 * relax + 0.14 * trail + 0.012 * pinch,
-          f - 0.058 * relax - 0.33 * trail + 0.037 * loop + 0.076 * pinch,
-          f - 0.144 * relax - 0.84 * trail + 0.091 * loop + 0.169 * pinch,
+          f - 0.058 * relax - 0.148 * sequence - 0.33 * trail + 0.037 * loop + 0.076 * pinch,
+          f -
+            0.144 * relax -
+            0.32 * sequence -
+            0.84 * trail +
+            0.091 * loop +
+            0.169 * pinch +
+            (pinchGrip ? 0.081 * close : 0),
         )
-        thumb.value = f - 0.19 * relax + 0.96 * trail + 0.07 * loop + 0.047 * pinch
+        thumb.value = f - 0.19 * relax + 0.251 * sequence + 0.96 * trail + 0.07 * loop + 0.047 * pinch
+        // Around a lever, the thumb presses against the underside of the
+        // bar instead of wrapping past the pads of the other fingers.
+        if (digit === 'lever') thumb.value += 0.194 * close
         const q = palm.quaternion
         wrist
           .set(sign * 0.042, -0.015, 0.09)
@@ -484,8 +565,12 @@ export function hands(parent: Group, p: Palette) {
         sleeve.position.copy(wrist)
         arm.copy(elbow).sub(wrist)
         sleeve.scale.y = Math.max(0.24, arm.length() + 0.04)
-        sleeve.quaternion.setFromUnitVectors(up, arm.normalize())
-        sleeve.rotateY(sign * half)
+        const basis = local.setFromUnitVectors(acrossChest, arm.normalize())
+        sleeve.quaternion.product(basis, sleeveBase)
+        // Distribute pronation down the forearm while keeping the cuff
+        // stable when a tool spins about its own shaft.
+        turn.set(0, 1, 0).applyQuaternion(q)
+        sleeve.rotateY(sign * half + 0.29 * turn.x - 0.15 * turn.z)
         const orientation = sleeve.quaternion
         local.set(-orientation.x, -orientation.y, -orientation.z, orientation.w)
         sweep.value.set(sign * (0.027 + 0.029 * raised), -0.015, 0.018).applyQuaternion(local)
@@ -555,7 +640,8 @@ export function reachingHand(camera: PerspectiveCamera, p: Palette) {
       const grip = rig.worldToLocal(world)
       if (grip.z > -0.09 || Math.abs(grip.x / grip.z) > 1.55 || Math.abs(grip.y / grip.z) > 1.12) continue
       const retreat = progress > 0.72
-      const path = approachGrip(grip, side, amount, retreat)
+      const mass = handLoad(kind, quantity)
+      const path = approachGrip(grip, side, amount, retreat, mass)
       if (support) {
         rotation.slerpQuaternions(idle, braceRotation(local), 1)
       } else if (kind === 'lamp') {
@@ -577,13 +663,18 @@ export function reachingHand(camera: PerspectiveCamera, p: Palette) {
           angle.set(-0.045, -0.226 + (0.26 * grip.x) / -grip.z, kind === 'knob' ? 0.45 : 0.82),
         )
       }
-      pose.slerpQuaternions(idle, rotation, smooth(0, 0.86, amount))
+      // Lead the grasp with a slight opening of the thumb side. Rotate
+      // back on a different path once the fingers have released.
+      idle.fromEuler(
+        angle.set(-0.28 + 0.225 * arc, side * (retreat ? 0.24 : -0.11), side * (0.45 + 0.32 * mass)),
+      )
+      pose.slerpQuaternions(idle, rotation, smooth(0, 0.914, amount))
       const extended = smooth(1, 2.9, path.depth)
       const openShoulder = kind === 'lamp' ? 0.187 : 0.089
       hand.elbowOffset.set(
         side * (0.086 * arc + (0.032 + openShoulder * extended) * amount),
-        -0.027 * arc,
-        -0.062 * arc,
+        -0.027 * arc - 0.041 * mass * close,
+        -0.062 * arc + 0.028 * mass * close,
       )
       const point = path.point
       if (small) {

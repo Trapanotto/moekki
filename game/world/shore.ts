@@ -376,40 +376,10 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
   // Frost follows the grain, the nail heads and the narrow gaps between
   // the boards. Foot traffic leaves the center wet and comparatively bare.
   const decking = p.dark.clone()
-  decking.outdoor = true
   decking.customize = (s) => {
-    s.uniforms.rime = { value: p.snow.map }
-    s.uniforms.pierX = { value: dockX }
-    s.fragmentShader =
-      'uniform sampler2D rime;uniform float pierX;\n' +
-      s.fragmentShader
-        .replace(
-          '/*pigment*/',
-          `
-        vec2 board=vec2(worldSurface.x-pierX,-worldSurface.z-5.23);
-        float joint=abs(fract(board.y/.198+.5)-.5);
-        float end=smoothstep(.48,.88,abs(board.x));
-        float seam=smoothstep(.32,.49,joint);
-        float grainIce=texture(rime,board*vec2(.81,2.51)).r;
-        float fleck=texture(rime,st*vec2(5.33,2.63)).r;
-        float nail=1.-smoothstep(.008,.057,length(vec2(abs(board.x)-.836,.198*joint)));
-        float frost=smoothstep(.52,.835,.31*end+.18*seam+.24*nail+.116*max(0.,1.-board.y)
-             +.33*grainIce+.24*fleck+.055*sin(board.y*8.1+board.x*2.65));
-        frost*=max(0.,worldNormal.y);
-        diffuseColor.rgb*=.82+.097*cos(floor(board.y/.198+.5)*2.37)+.11*grainIce;
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.56,.69,.86)*(.41+fleck*.81),.92*frost);`,
-        )
-        .replace('float grain=roughness;', 'float grain=.616+.32*frost+.085*grainIce;')
-        .replace(
-          '/*response*/',
-          `
-          // Damp fibres reflect a broad strip of sky. Limit the specular
-          // peak where the low moon grazes the boards, leaving the grain
-          // and the steel nail heads visible along the length of the pier.
-          float peak=max(lightSum.directSpecular.r,lightSum.directSpecular.b);
-          lightSum.directSpecular/=1.+peak*(1.82+.89*frost+.54*fleck);
-        `,
-        )
+    s.uniforms.checks = { value: p.snow.map }
+    s.uniforms.seam = { value: new Vector2(dockX, 0) }
+    s.uniforms.cladding = { value: 3 }
   }
   for (let j = 0; j < 45; j++) {
     const zz = -5.23 - j * 0.198

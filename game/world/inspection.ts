@@ -21,6 +21,7 @@ export function inspection(canvas: HTMLCanvasElement, materials: Palette) {
   renderer.device.targets.clearAlpha = 0
   renderer.toneMappingExposure = 1.06
   const scene = new Scene()
+  scene.standardFinish = materials.standardFinish
   scene.lighting.shade = 'illuminate(surfaceNormal,eye,false,vec3(0.),vec3(0.));'
   const camera = new PerspectiveCamera(27, 1, 0.04, 6)
   const key = new DirectionalLight(0xffebca, 2.13)

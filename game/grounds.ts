@@ -120,6 +120,15 @@ export function deckHeight(x: number, z: number) {
 }
 type Box = { x: number; z: number; w: number; d: number; door?: Door }
 export type FocusTarget = { id: string; pos: Point; half: Point; range?: number }
+const deckBoxes: Box[] = [
+  ...doors.map((id) => {
+    const h = homes[id]
+    return { x: h.x, z: h.z + 0.87, w: h.w, d: h.d + 1.74 }
+  }),
+  { x: forestCabin.x, z: forestCabin.z - 0.74, w: forestCabin.w, d: forestCabin.d + 1.48 },
+  { x: dockX, z: -9.65, w: 2.16, d: 8.8 },
+  { x: cove.x, z: -3.4, w: 2.08, d: 13 },
+]
 // These dimensions describe the part that can actually be touched, not
 // the floor collision footprint. A small allowance helps at arm's length.
 const grip: Partial<Record<Target, Point>> = {
@@ -182,6 +191,7 @@ function firstHit(
 export class Grounds {
   solids: Box[] = []
   focusExtra?: (s: Evening) => readonly FocusTarget[]
+  vehicle?: { target: FocusTarget; yaw: number; contains: (x: number, z: number) => boolean }
   private trees = new Map<number, Box[]>()
   // Partition distant trunks and boulders. The cottage tests stay local.
   scatter(x: number, z: number, w: number, d = w) {
@@ -232,7 +242,8 @@ export class Grounds {
     this.add(dockX, -13.28, 1.36, 0.38)
     this.add(7.9, 1.18, 1.15, 3.6)
   }
-  blocked(x: number, z: number, s: Evening) {
+  blocked(x: number, z: number, s: Evening, ignoreVehicle = false) {
+    if (!ignoreVehicle && this.vehicle?.contains(x, z)) return true
     if (Math.hypot(x, z) > radius) return true
     if (z < shore(x) + 0.58 && !onPier(x, z) && !isBoardwalk(x, z) && (z > -40 || isleRadius(x, z) > 0.88))
       return true
@@ -250,6 +261,53 @@ export class Grounds {
         Math.abs(x - b.x) < b.w / 2 + 0.22 &&
         Math.abs(z - b.z) < b.d / 2 + 0.22,
     )
+  }
+  // The sled occupies an oriented rectangle, not a point or a large
+  // circle. Test all four separating axes against the same obstacle bins
+  // used by walking. This catches narrow posts between the ski tips.
+  sledBlocked(x: number, z: number, yaw: number, s: Evening) {
+    const c = Math.cos(yaw),
+      sn = Math.sin(yaw)
+    const width = 0.59,
+      length = 1.42
+    x -= sn * 0.06
+    z -= c * 0.06
+    const a = Math.abs(c),
+      b = Math.abs(sn)
+    const ex = a * width + b * length,
+      ez = b * width + a * length
+    if (Math.hypot(x, z) + 1.56 > radius) return true
+    const hits = (o: Box) => {
+      const dx = o.x - x,
+        dz = o.z - z
+      const w = o.w * 0.5,
+        d = o.d * 0.5
+      if (Math.abs(dx) >= ex + w || Math.abs(dz) >= ez + d) return false
+      return (
+        Math.abs(dx * c - dz * sn) < width + w * a + d * b &&
+        Math.abs(dx * sn + dz * c) < length + w * b + d * a
+      )
+    }
+    for (const o of deckBoxes) if (hits(o)) return true
+    for (const o of this.solids) if ((!o.door || !s.door[o.door]) && hits(o)) return true
+    for (let i = Math.floor((x - ex) / 5); i <= Math.floor((x + ex) / 5); i++)
+      for (let j = Math.floor((z - ez) / 5); j <= Math.floor((z + ez) / 5); j++) {
+        const bin = this.trees.get(i + j * 64)
+        if (bin) for (const o of bin) if (hits(o)) return true
+      }
+    // Follow the actual shoreline, including the middle of a curving
+    // bank. A continuous margin keeps both skis on the snow.
+    if (z - ez < 4) {
+      for (let j = -4; j <= 4; j++)
+        for (const side of [-width, width]) {
+          const v = j * length * 0.25
+          if (z + v * c - side * sn < shore(x + v * sn + side * c) + 0.72) return true
+        }
+      for (const end of [-length, length]) {
+        if (z + end * c < shore(x + end * sn) + 0.72) return true
+      }
+    }
+    return false
   }
   // Test the line of sight against the same walls and doors that block walking.
   visible(x: number, z: number, tx: number, tz: number, s: Evening, id: string) {
@@ -279,9 +337,9 @@ export class Grounds {
       vy = Math.sin(pitch) || 1e-9,
       vz = -Math.cos(yaw) * Math.cos(pitch) || 1e-9
     const extra = this.focusExtra?.(s)
-    const count = stations.length + (extra?.length ?? 0)
+    const count = stations.length + (extra?.length ?? 0) + (this.vehicle ? 1 : 0)
     for (let i = 0; i < count; i++) {
-      const target = stations[i] ?? extra![i - stations.length]
+      const target = stations[i] ?? extra?.[i - stations.length] ?? this.vehicle!.target
       const { id, pos, half, range = 2.68 } = target
       const open = (id === 'cabin' || id === 'sauna') && s.door[id] ? id : null
       const [a, b, c] = open ? openDoors[open] : id === 'boat' && z < -40 ? dockedPoint : pos
@@ -290,10 +348,22 @@ export class Grounds {
         dz = c - z
       if (dx * dx + dy * dy + dz * dz > range * range) continue
       const extent = open ? openHalf : half
-      let score = firstHit(dx, dy, dz, vx, vy, vz, extent, 0)
+      let u = dx,
+        w = dz,
+        du = vx,
+        dw = vz
+      if (target === this.vehicle?.target) {
+        const ca = Math.cos(this.vehicle.yaw),
+          sa = Math.sin(this.vehicle.yaw)
+        u = dx * ca - dz * sa
+        w = dx * sa + dz * ca
+        du = vx * ca - vz * sa || 1e-9
+        dw = vx * sa + vz * ca || 1e-9
+      }
+      let score = firstHit(u, dy, w, du, vy, dw, extent, 0)
       if (!Number.isFinite(score)) {
         // Forgiveness only applies if the ray did not hit another object.
-        score = 5 + firstHit(dx, dy, dz, vx, vy, vz, extent, 0.08)
+        score = 5 + firstHit(u, dy, w, du, vy, dw, extent, 0.08)
       }
       if (score >= best) continue
       if (!this.visible(x, z, a, c, s, id)) continue

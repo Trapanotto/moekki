@@ -21,9 +21,11 @@ void main(){
 // so that both use the same tangent frame and stop at the same depth edges.
 export const indirect = `
 uniform sampler2D source,depthMap,radiance;
-uniform mat4 unproject;
+uniform mat4 unproject,cameraPose;
 uniform vec2 size;
-uniform bool reflections,bounce;
+uniform bool reflections,bounce,anyObjects;
+uniform vec3 sunTint,sunAxis,cabinOrigin,saunaOrigin;
+uniform vec4 objects[4],bodyAxes[4],fireLight,doorLight;
 in vec2 v;
 
 float depthAt(vec2 uv){
@@ -40,6 +42,73 @@ vec2 projectPoint(vec3 p){
 float border(vec2 uv){
   vec2 d=min(uv,1.-uv);
   return smoothstep(.001,.082,min(d.x,d.y));
+}
+// Trace the first part of the light path against the live depth buffer.
+// This catches moving geometry missing from the static voxel grids. Only
+// the nearest part of the contact is trusted. Outside this range the
+// wide penumbra already comes from the shadow map or the room volume.
+vec3 contactShade(vec3 p,vec3 n){
+  vec3 world=(cameraPose*vec4(p,1.)).xyz;
+  vec3 cottage=world-cabinOrigin,bath=world-saunaOrigin;
+  bool indoors=abs(cottage.x)<3.16 && abs(cottage.z)<2.76 && cottage.y<2.88;
+  bool sauna=abs(bath.x)<2.16 && abs(bath.z)<1.76 && bath.y<2.42;
+  bool hut=abs(world.x+26.)<2.46 && abs(world.z-91.)<1.96 && world.y<8.4;
+  vec3 delta=sunAxis*8.;
+  float strength=.235*smoothstep(.18,1.38,sunTint.b);
+  float local=.0;
+  if(indoors||sauna||hut){
+    // The pendant dominates the rug, the near stove catches the tongs,
+    // and a candle throws a long soft shadow across the table.
+    delta=(sauna?vec3(-1.002,2.706,-5.745):vec3(3.78,2.817,.24))-world;
+    vec3 wick=(sauna?vec3(-.565,1.447,-4.946):vec3(5.84,1.662,.15))-world;
+    float table=(sauna?1.:min(1.,doorLight.w))*(1.-smoothstep(.19,.781,dot(wick,wick)));
+    delta=mix(delta,wick,table);
+    vec3 flame=(sauna?vec3(-3.54,.95,-6.49):vec3(1.96,1.05,-1.28))-world;
+    float fire=(sauna?fireLight.y*3.3:fireLight.z*1.77);
+    float lit=smoothstep(.0,.7,fire)*(1.-smoothstep(.44,2.34,dot(flame,flame)));
+    delta=mix(delta,flame,lit*(1.-smoothstep(.11,.46,flame.z)));
+    if(hut)delta=vec3(-26.377,5.75,92.12)-world;
+    strength=.55;
+    local=1.;
+  }else if(fireLight.x>.01){
+    vec3 fire=vec3(-2.7,.832,1.2)-world;
+    local=(1.-smoothstep(2.8,8.6,dot(fire,fire)))*smoothstep(.03,.39,fireLight.x);
+    delta=mix(sunAxis*2.,fire,local);
+    strength=mix(strength,.37,local);
+  }
+  if(anyObjects){
+    vec3 lantern=objects[3].xyz+.14*bodyAxes[3].xyz*bodyAxes[3].w-world;
+    float weight=1.-smoothstep(.19,1.36,dot(lantern,lantern));
+    delta=mix(delta,lantern,weight);
+    strength=mix(strength,.57,weight);
+    local=max(local,weight);
+  }
+  float distanceToLight=length(delta);
+  vec3 l=transpose(mat3(cameraPose))*delta/max(.012,distanceToLight);
+  float facing=dot(n,l);
+  if(strength<.01||facing<.04||distanceToLight<.038)return vec3(0.);
+  float texel=-2.*p.z*unproject[1][1]/size.y;
+  float start=.0023+.82*texel;
+  float range=min(distanceToLight*.84,.27+.022*(-p.z));
+  vec3 origin=p+n*start;
+  float contact=0.;
+  for(int j=0;j<10;j++){
+    float u=(float(j)+.55)*.1;
+    vec3 q=origin+l*(range*u*(.32+.68*u));
+    if(q.z>-.089)break;
+    vec2 at=projectPoint(q);
+    float inFrame=border(at);
+    if(inFrame<=0.)break;
+    float gap=depthAt(at)-q.z;
+    float bias=start*(1.+u);
+    // A finite thickness rejects unrelated silhouettes crossing the ray.
+    float thickness=.033+3.*texel+.071*u;
+    float hit=smoothstep(bias,bias*2.5,gap)*(1.-smoothstep(thickness*.46,thickness,gap));
+    contact=max(contact,hit*inFrame*(1.-u*u));
+  }
+  // Leave some blue skylight in shadows cast by a warm source.
+  return mix(vec3(.78,.93,1.),vec3(1.,.84,.61),local)*
+      (contact*strength*smoothstep(.04,.44,facing));
 }
 vec3 gatherDiffuse(vec3 p,vec3 n,vec2 uv,vec3 receiver){
   vec2 footprint=.5/vec2(unproject[0][0],unproject[1][1]);
@@ -78,7 +147,7 @@ vec3 gatherDiffuse(vec3 p,vec3 n,vec2 uv,vec3 receiver){
   // colour cast introduced by using shaded RGB as an albedo estimate.
   float grey=dot(receiver,vec3(.2126,.7152,.0722));
   vec3 tint=clamp(sqrt(max(mix(receiver,vec3(grey),.22),vec3(0.)))*1.94,.082,.85);
-  return incoming*tint*(.119/(1.+.23*contact));
+  return incoming*tint*(.128/(1.+.26*contact));
 }
 
 vec3 traceHighlight(vec3 p,vec3 n,float rough){
@@ -147,7 +216,10 @@ void main(){
   if(edge>17.)return;
   vec3 n=normalize(cross(x,y));
   vec3 sum=vec3(0.);
-  if(bounce) sum+=gatherDiffuse(p,n,uv,material.rgb);
+  if(bounce){
+    vec3 blocked=contactShade(p,n);
+    sum=gatherDiffuse(p,n,uv,material.rgb)*(1.-blocked*.53)-blocked*min(material.rgb,vec3(.87));
+  }
   if(reflections&&material.a<.805)sum+=traceHighlight(p,n,material.a);
   pixel.rgb=sum*(1.-smoothstep(7.,13.,stop))*(1.-smoothstep(8.,17.,edge));
 }

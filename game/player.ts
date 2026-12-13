@@ -1,5 +1,6 @@
 import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
+import { Snowmobile } from './snowmobile.ts'
 import { inReach, isBoardwalk, landing, navigable, docked } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
 import {
@@ -50,6 +51,8 @@ const mooring = (): Point => [targets.boat![0], targets.boat![2], 0]
 const approach = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-dt * k))
 
 export class Player {
+  readonly sled: Snowmobile
+  private mountSide = 1
   view: View = {
     ...start,
     y: floor(start.x, start.z) + eye,
@@ -93,6 +96,7 @@ export class Player {
     if (this.fishing.active) return 'Die Hände sind an der Angel.'
     if (this.view.mode === 'dip') return 'Steige zuerst aus dem See.'
     if (this.view.mode === 'float') return 'Lege zuerst am Steg an.'
+    if (this.view.mode === 'ride') return 'Steige zuerst vom Schneemobil ab.'
     if (this.timer > 0) return 'Beende zuerst die Bewegung.'
     if (item === 'wood' && !this.s.wood) return 'Spalte Holz am Hackklotz vor der Hütte.'
     if (item === 'water' && !this.s.water) return 'Fülle den Eimer am Steg.'
@@ -167,11 +171,18 @@ export class Player {
     })
     this.world = world
     this.s = s
+    this.sled = new Snowmobile(world, s, (exit) => {
+      if (this.view.mode !== 'walk' || !this.sled?.contains(this.view.x, this.view.z)) return
+      Object.assign(this.view, exit, { y: floor(exit.x, exit.z) + eye })
+      this.stop()
+    })
+    this.view.sled = this.sled.pose
     this.step = step
     this.effect = effect
     this.onCommit = onCommit
   }
   anchor(): Anchor {
+    if (this.view.mode === 'ride') return this.sled.exit(this.mountSide) ?? this.saved
     const { x, z, yaw, pitch } = this.view.mode === 'walk' ? this.view : this.saved
     return { x, z, yaw, pitch }
   }
@@ -193,6 +204,7 @@ export class Player {
     const { x, y, z } = this.view
     this.lastPhase = this.phase + Number(this.left)
     this.oldBoat = this.view.boat
+    if (this.view.mode === 'ride') this.sled.snapshot()
     this.previous = {
       x,
       y,
@@ -275,6 +287,14 @@ export class Player {
       view.z = view.boat[1] + 0.863 * Math.cos(view.boat[2])
       view.yaw += view.boat[2] - v.boat[2]
     }
+    if (v.mode === 'ride') {
+      const sled = this.sled.sample(alpha)
+      view.sled = sled
+      Object.assign(view, this.sled.eye(sled))
+      view.yaw += sled.yaw - this.sled.pose.yaw
+      view.pitch += (sled.pitch - this.sled.pose.pitch) * 0.61
+      view.speed = Math.abs(sled.speed)
+    }
     if ((v.mode === 'pier' || v.mode === 'jetty') && this.aim > 0) {
       const line = smooth(0, 1, this.aim)
       const delta = Math.atan2(Math.sin(view.yaw), Math.cos(view.yaw))
@@ -356,8 +376,14 @@ export class Player {
       this.transfer.from.pitch = clamp(this.transfer.from.pitch - dy, -1.48, 1.48)
     }
     this.yawInput -= dx
-    this.view.yaw -= dx
-    this.view.pitch = clamp(this.view.pitch - dy, -1.48, 1.48)
+    if (this.view.mode === 'ride') {
+      const yaw = this.sled.yaw
+      this.view.yaw = yaw + clamp(this.view.yaw - yaw - dx, -2.16, 2.16)
+      this.view.pitch = clamp(this.view.pitch - dy, -1.13, 1.04)
+    } else {
+      this.view.yaw -= dx
+      this.view.pitch = clamp(this.view.pitch - dy, -1.48, 1.48)
+    }
   }
   focus() {
     const { x, y, z, yaw, pitch } = this.view
@@ -365,7 +391,7 @@ export class Player {
   }
   extraFocus() {
     const { x, y, z, yaw, pitch, mode } = this.view
-    if (mode !== 'walk' || this.timer > 0 || this.photo || !this.world.focusExtra) return
+    if (mode !== 'walk' || this.timer > 0 || this.photo) return
     const id = this.world.aim(this.s, x, y, z, yaw, pitch)
     if (id && !Object.hasOwn(targets, id)) return id
   }
@@ -374,6 +400,8 @@ export class Player {
     const mode = this.view.mode
     if (mode === 'float') return this.canLand() ? 'An der Insel anlegen' : 'Zurück zum Hüttensteg'
     if (mode === 'dip') return 'Aus dem See steigen'
+    if (mode === 'ride')
+      return Math.abs(this.sled.pose.speed) > 0.25 ? 'Zum Absteigen anhalten' : 'Vom Schneemobil absteigen'
     if (mode !== 'walk') return 'Aufstehen'
     const id = this.focus()
     return id ? prompt(this.s, id) : ''
@@ -381,9 +409,42 @@ export class Player {
   private canLand() {
     return !this.departing && inReach(this.view.boat[0], this.view.boat[1])
   }
+  mount() {
+    const v = this.view
+    if (this.extraFocus() !== 'snowmobile' || this.fishing.active || this.transfer) return
+    const m = this.sled.pose
+    for (let i = 1; i < 12; i++) {
+      const t = i / 12
+      if (this.world.blocked(v.x + (m.x - v.x) * t, v.z + (m.z - v.z) * t, this.s, true))
+        return 'Tritt näher an den Sitz heran.'
+    }
+    this.mountSide = (v.x - m.x) * Math.cos(m.yaw) - (v.z - m.z) * Math.sin(m.yaw)
+    if (!this.sled.exit(this.mountSide)) return 'Neben dem Sitz ist zu wenig Platz.'
+    this.saved = this.anchor()
+    this.transfer = { from: this.renderView(1), time: 0 }
+    this.action = undefined
+    this.stop()
+    this.s.lamp = false
+    this.s.held = null
+    this.sled.stop()
+    v.mode = 'ride'
+    Object.assign(v, this.sled.eye())
+    v.yaw = m.yaw
+    v.pitch = -0.18 + 0.61 * m.pitch
+    v.speed = 0
+    this.timer = 0.6
+    return 'W Gas · S bremsen und zurück · A D lenken · Leertaste anhalten'
+  }
   leave() {
     const v = this.view
     const from = this.renderView(1)
+    if (v.mode === 'ride') {
+      if (Math.abs(this.sled.pose.speed) > 0.25) return 'Halte vor dem Absteigen an.'
+      const where = this.sled.exit(this.mountSide)
+      if (!where) return 'Kein Platz zum Absteigen. Fahre ein Stück weiter.'
+      this.saved = where
+      this.sled.stop()
+    }
     this.fishing.reset()
     this.aim = this.lower = 0
     if (v.mode === 'float') {
@@ -409,11 +470,15 @@ export class Player {
   interact(shortcut?: 'sip' | 'lamp') {
     const v = this.view
     if (this.photo || this.timer > 0) return
+    if (v.mode === 'ride' && shortcut) return 'Steige zuerst vom Schneemobil ab.'
+    if (!shortcut && v.mode === 'walk' && this.extraFocus() === 'snowmobile') return this.mount()
     if (!shortcut && v.mode !== 'walk') {
       if (v.mode === 'dip') this.effect('ladder')
       this.action = undefined
-      this.leave()
-      this.timer = this.transfer?.far ? 0.6 : 0.22
+      const vehicle = v.mode === 'ride'
+      const reason = this.leave()
+      if (reason) return reason
+      this.timer = vehicle || this.transfer?.far ? 0.6 : 0.22
       return
     }
     if (shortcut && this.fishing.active) return 'Die Hände sind an der Angel.'
@@ -523,15 +588,40 @@ export class Player {
     this.lower = clamp(this.lower + (this.fishing.phase === 'release' ? dt / 0.75 : -dt / 0.71), 0, 1)
     if (this.fishing.active) this.turn = this.tilt = 0
     const oldPitch = v.pitch
+    const oldYaw = v.yaw
     this.look(this.turn, this.tilt)
     // Interpolate only the rotation that survived the pitch limit.
     // A held arrow key must not replay a clipped delta every frame.
     this.tilt = oldPitch - v.pitch
+    if (v.mode === 'ride') this.turn = oldYaw - v.yaw
     // The shoulders and wrists respond to this signal. Mouse aim is immediate.
     this.turnRate = approach(this.turnRate, clamp(this.yawInput / Math.max(dt, 1e-5), -9, 9), 18, dt)
     this.yawInput = 0
     const h = k('KeyD') - k('KeyA'),
       f = k('KeyW') - k('KeyS')
+    if (v.mode === 'ride') {
+      const m = this.sled.pose
+      const yaw = m.yaw,
+        pitch = m.pitch,
+        x = v.x,
+        z = v.z
+      if (!this.transfer && !this.photo) {
+        this.sled.advance(
+          dt,
+          f,
+          -h,
+          !!k('Space') || !!(k('KeyW') && k('KeyS')),
+          !!(k('ShiftLeft') || k('ShiftRight')),
+        )
+      }
+      v.yaw += m.yaw - yaw
+      v.pitch = clamp(v.pitch + 0.61 * (m.pitch - pitch), -1.13, 1.04)
+      Object.assign(v, this.sled.eye())
+      this.vx = dt > 0 ? (v.x - x) / dt : 0
+      this.vz = dt > 0 ? (v.z - z) / dt : 0
+      v.speed = Math.abs(m.speed)
+      return
+    }
     if (v.mode === 'float') {
       let [x, z, yaw] = v.boat
       yaw -= h * dt * 1.23

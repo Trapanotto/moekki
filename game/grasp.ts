@@ -172,11 +172,11 @@ export class Grasp {
     const m = stay.placed[a.slot!]!
     // Capture the wrist before the object's free flight. The fingers must
     // not follow gravity or the bounce of an object they no longer hold.
-    a.released = { ...m, pos: [...m.pos], velocity: [...m.velocity] }
+    const before = { ...m, pos: [...m.pos] as Point }
     stay.release(p, impulse, a.kind === 'set' ? 'set' : 'free')
-    if (impulse) {
-      for (let i = 0; i < 3; i++) a.released.velocity[i] += impulse[i]
-    }
+    // The prop solver applies mass, limits and the actual release impulse.
+    // Follow its velocity, rather than adding newton-seconds to metres/s.
+    a.released = { ...before, velocity: [...m.velocity] }
     a.kind = 'withdraw'
     a.elapsed = 0
     a.progress = 0.745

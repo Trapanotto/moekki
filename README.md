@@ -6,7 +6,7 @@ Am See bei Inari steht ein Feuer unter der Kaffeekanne. Wer am Steg einen Fisch 
 
 ![Verschneiter Hof mit Sauna, Feuerstelle und Nordlicht](docs/winterhof.jpg)
 
-[Am Holzofen](docs/kalakeitto.jpg) · [Auf dem Weg nach Kaarna](docs/kaarna.jpg) · [Nordlicht am See](docs/kaamos.jpg) · [Früherer Rundgang mit Spielton](docs/lichtgang.mp4) · [Entwicklung des Lichts](docs/vergleich/index.html)
+[Schneemobil am Waldweg](docs/kelkka.jpg) · [Am Holzofen](docs/kalakeitto.jpg) · [Auf dem Weg nach Kaarna](docs/kaarna.jpg) · [Nordlicht am See](docs/kaamos.jpg) · [Früherer Rundgang mit Spielton](docs/lichtgang.mp4) · [Entwicklung des Lichts](docs/vergleich/index.html)
 
 ## Spielen
 
@@ -48,6 +48,14 @@ Auf der Kommode am Fenster liegt eine kleine Ablage zwischen Kerzen und Zeitung.
 
 [Handschuhe ablegen](docs/handschuhe.jpg) · [Haferbrei umrühren](docs/haferbrei.jpg) · [Wassereimer tragen](docs/wassereimer.jpg) · [Die Schublade öffnen](docs/hands-drawer.jpg) · [Die Tasse über dem Tisch drehen](docs/hands-table.jpg)
 
+## Mit dem Schneemobil auf die Anhöhe
+
+Dreh dich am Start nach rechts. Beim Wegweiser steht ein rotes Schneemobil. Geh nah an den Sitz und drücke **E**. Die Instrumente leuchten auf. Der Hang vor dir führt in Richtung Anhöhe. Mit **K** öffnest du die Wanderkarte. Ein roter Punkt zeigt den aktuellen Parkplatz. Der Browser speichert den Standort auch dann, wenn du den Abend während der Fahrt beendest.
+
+![Blick über den beleuchteten Lenker zum Höhenweg](docs/lenker.jpg)
+
+Beim Anfahren zeichnen die Kufen zwei Rillen und die Raupe eine breitere Spur in den Schnee. Beobachte beim Lenken, wie sich die innere Kufe stärker dreht. Wenn du wieder zu Fuß unterwegs bist, erscheinen deine Abdrücke erst, sobald du den Fuß vom Schnee gehoben hast. Eine frische Schneedecke lässt die Spuren allmählich verschwinden.
+
 ## Steuerung
 
 Die Buchstabentasten lassen sich unter **Steuerung → Tasten belegen** tauschen. Die Tabelle zeigt die Standardbelegung.
@@ -55,6 +63,9 @@ Die Buchstabentasten lassen sich unter **Steuerung → Tasten belegen** tauschen
 | Eingabe | Aktion |
 | --- | --- |
 | WASD, Umschalt | Gehen, schneller gehen |
+| E am Schneemobil | Aufsteigen oder im Stand absteigen |
+| W, A, D, Umschalt auf dem Schneemobil | Gas geben, lenken, schneller fahren |
+| Leertaste, S auf dem Schneemobil | Bremsen, mit S nach kurzem Halt rückwärtsfahren |
 | Maus, Pfeiltasten | Blick bewegen. Ohne Mausfang mit gedrückter Maustaste ziehen |
 | E, Linksklick bei Mausfang | Gegenstand benutzen, aufstehen, aus dem Wasser steigen oder zum Steg zurückkehren |
 | Q | Handgriff vor dem entscheidenden Moment abbrechen |
@@ -94,7 +105,9 @@ Das Wetter wechselt im Lauf des Abends. Unter **Einstellungen → Wetter** kanns
 
 Die [eigene 3D-Engine](game/engine) verwendet WebGL 2 direkt. [Renderer](game/engine/renderer.ts), [Geometrie](game/engine/shapes.ts), [GPU-Puffer](game/engine/gpu.ts), [Beleuchtung](game/engine/glsl.ts) und [Renderziele](game/engine/targets.ts) sind Teil dieses Projekts. Für den Ton verwendet das Spiel Web Audio. Die externen Laufzeitpakete liefern die zwei Schriftfamilien. Vite und TypeScript dienen dem Build.
 
-Das Gelände entsteht in einem Web Worker, parallel zu Bilddekodierung und Shader-Kompilierung. Bei gesperrten Workern berechnet dasselbe Verfahren das Gelände im Hauptthread. Die Engine verwendet einen gemeinsamen Vertex-Shader für einzeln und mehrfach gezeichnete Oberflächen. Vor der ersten Interaktion lädt sie Geometrie und Texturen in kleinen Gruppen auf die GPU.
+Das Gelände entsteht in einem Web Worker, parallel zu Bilddekodierung und Shader-Kompilierung. Bei gesperrten Workern berechnet dasselbe Verfahren das Gelände im Hauptthread. Die Engine verwendet einen gemeinsamen Vertex-Shader für einzeln und mehrfach gezeichnete Oberflächen. Vor der ersten Interaktion lädt sie Geometrie und Texturen in kleinen Gruppen auf die GPU. Auf Geräten mit HDR und paralleler Shader-Kompilierung ist der Hof bereits mit seiner vollständigen Außenbeleuchtung spielbar, während die GPU die zusätzlichen Reflexionen und Lichtstreuung der Innenräume vorbereitet. Der Wechsel erfolgt zwischen zwei Bildern. Ohne parallele Kompilierung wartet der Start auf das vollständige Lichtprogramm.
+
+Die Finger folgen den Griffpunkten an Henkel, Griff und Gefäßrand. Das Gewicht beeinflusst das Nachfedern des Handgelenks. Beim Loslassen übernimmt das Objekt die Drehbewegung der Hand. Streifende Stöße können Becher und Eimer kippen. Für das Verschütten zählt die Bewegung am Gefäßrand. Das Licht auf den Händen berücksichtigt Fenster, Feuer und die Fasern der Ärmel.
 
 Die Bewegung von Hand, Kamera und gehaltenem Gegenstand wird zwischen den Simulationsschritten gemeinsam dargestellt. Die Gegenstände verwenden vereinfachte Kollisionskörper. Die Physik rechnet mit Teilschritten von höchstens 1/120 Sekunde. Bei ruhenden Objekten reicht eine gelegentliche Prüfung, bis sich beispielsweise eine Tür bewegt oder eine Stütze wegfällt.
 
@@ -105,6 +118,7 @@ Die vorberechneten Texturen für Strick und Leder sowie die statischen Lichtdate
 - `npm test` prüft Inventar, Handwechsel, Matrizen, Geometrie, Tierpfade, Wetterwechsel, Handgriffe, Spielregeln, Sichtlinien, Kollisionen, Zielauswahl, Baumkronen an den Gebäuden und Spielstände ohne Browser.
 - `npm run test:browser` führt mit Playwright einen Rundgang mit den elf ursprünglichen Tagebucherinnerungen, Inselüberfahrt und Wanderwegen aus. Für reproduzierbare Wege steuert der Test die normale Bewegung in festen Schritten und verwendet Tastendrücke für die Aktionen. Er öffnet den Rucksack, dreht die Laterne, prüft die Pause und verstaut Holz. Nach dem Neuladen prüft er auch das Fotoalbum und die Senderwahl. Die Prüfschnittstelle gibt es nur im Entwicklungsmodus mit `?inspect`.
 - `npm run test:stay` prüft Ausrüstung, Schnee, Möbel, Fischsuppe, Übernachten, Laden und beide Wege nach Kaarna. Der Test greift die Tasse mit der Maus, dreht sie, bricht ab, nimmt sie auf und hebt sie nach einem Schubs vom Boden auf. Mit der Umgebungsvariable `MOKKI_STILLS` als Zielordner entstehen dabei Bildschirmfotos.
+- `npm run test:ride` prüft das Aufsteigen, den Fotomodus, die Fahrt, die Bremse, beide Spurarten und den gespeicherten Parkplatz.
 - `npm run test:winter` prüft Handschuhe, Holzofen, Umrühren, den Griff am vollen Eimer, Verschütten und den gespeicherten Zeitverlauf in einem zweiten Browserdurchlauf.
 - `npm run bench` misst nach dem Build den ersten Aufruf, das Neuladen und die Bildabstände in Millisekunden bei 1920 × 1080 in Edge oder Chromium. `npm run bench -- pfad/zum/alten/dist` misst zuerst den angegebenen Vergleichsbuild. Die Zahlen hängen von Grafikkarte, Treiber und Bildschirmfrequenz ab.
 - `npm run test:dist` prüft nach dem Build den Unterpfad und die Einzeldatei bei abgeschaltetem Netzwerk. Die Browsertests verwenden unter Windows Edge. Auf anderen Systemen verwenden sie Playwright Chromium, installierbar mit `npx playwright install chromium`. `BROWSER_CHANNEL` kann den Browser wählen.
