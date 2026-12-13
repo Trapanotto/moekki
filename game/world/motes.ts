@@ -52,7 +52,9 @@ export function motes(scene: Scene) {
           float mask=moonMask(p,sunAxis,bath);
           vec3 fall=(bath?vec3(.98,1.98,.27):vec3(-.22,2.28,.24))-p;
           float lit=exp(-2.4*dot(fall.xz,fall.xz)-.64*abs(fall.y));
-          vec3 color=sunTint*mask*.22+vec3(1.,.613,.249)*lit*1.25;
+          float beam=porchRay(p,bath).mask;
+          if(!bath)beam+=westWindow(p)*.31;
+          vec3 color=sunTint*mask*.246+vec3(1.,.613,.249)*(lit*.89+beam*.62);
           float intensity=(.11+.73*seed*seed)*(.76+.24*sin(phase*2.8));
           float size=.005*screenHeight*(.43+.47*seed)/max(.45,d);
           gl_PointSize=clamp(size+.94,1.,6.);

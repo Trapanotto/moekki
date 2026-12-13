@@ -379,7 +379,17 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
         diffuseColor.rgb*=.82+.097*cos(floor(board.y/.198+.5)*2.37)+.11*grainIce;
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.56,.69,.86)*(.41+fleck*.81),.92*frost);`,
         )
-        .replace('float grain=roughness;', 'float grain=.447+.38*frost;')
+        .replace('float grain=roughness;', 'float grain=.616+.32*frost+.085*grainIce;')
+        .replace(
+          '/*response*/',
+          `
+          // Damp fibres reflect a broad strip of sky. Limit the specular
+          // peak where the low moon grazes the boards, leaving the grain
+          // and the steel nail heads visible along the length of the pier.
+          float peak=max(lightSum.directSpecular.r,lightSum.directSpecular.b);
+          lightSum.directSpecular/=1.+peak*(1.82+.89*frost+.54*fleck);
+        `,
+        )
   }
   for (let j = 0; j < 45; j++) {
     const zz = -5.23 - j * 0.198

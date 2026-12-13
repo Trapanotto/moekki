@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  BoxGeometry,
   CircleGeometry,
   Color,
   FrontSide,
@@ -14,6 +15,7 @@ import {
   Scene,
   SphereGeometry,
   TorusGeometry,
+  Vector2,
 } from '../engine/index.ts'
 import { Batch, glow, half, light, painted, random, sequence, tau, type Palette } from './kit.ts'
 import { corners, course, joinery, timber } from './joinery.ts'
@@ -94,6 +96,33 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
   const panels = sauna ? [timber(p.smoked), timber(p.smokedLight)] : [timber(p.pine), timber(p.ash)]
   const rnd = sequence(sauna ? 814 : 742)
   const strips = sauna ? 20 : 18
+  // Adjacent boards occlude the rounded lips of each horizontal joint.
+  // Without this, a polished bevel catches a full ceiling reflection in
+  // a subpixel strip, producing dotted lines of light across the walls.
+  const seam = { value: new Vector2(floor, h / strips) }
+  for (const panel of panels) {
+    const wood = panel.customize
+    panel.customize = (shader) => {
+      wood(shader)
+      shader.uniforms.seam = seam
+      shader.fragmentShader =
+        'uniform vec2 seam;\n' +
+        shader.fragmentShader.replace(
+          '/*response*/',
+          `
+          float joint=abs(fract((worldSurface.y-seam.x)/seam.y+.5)-.5)*seam.y;
+          float recess=1.-smoothstep(.0012,.0068,joint);
+          float lip=smoothstep(.04,.64,abs(worldNormal.y));
+          float shadow=1.-recess*(.56+.37*lip);
+          lightSum.indirectDiffuse*=shadow;
+          lightSum.directDiffuse*=shadow;
+          lightSum.indirectSpecular*=shadow*shadow;
+          lightSum.directSpecular*=shadow*shadow;
+          /*response*/
+        `,
+        )
+    }
+  }
   const pane = glazing()
   const condensation = glassSurface(pane)
   const slope = 0.57,
@@ -127,9 +156,11 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       for (const [l, r] of [...holes, [span + 0.08, span + 0.08]]) {
         if (l > at) {
           course(row, siding, (l + at) / 2, y, l - at, height, rnd)
-          row.box(p.black, (l + at) / 2, y, -0.076, l - at, height + 0.0003, 0.019)
+          // Overlap the dark backing vertically behind the recessed seam.
+          // Keep the exact horizontal cut so doors and glazing remain open.
+          row.box(p.black, (l + at) / 2, y, -0.076, l - at, height + 0.007, 0.019)
           const panel = panels[j % (sauna ? 4 : 5) ? 0 : 1]
-          row.board(panel, (l + at) / 2, y, -0.103, l - at, height + 0.0003, 0.035, 0.0045)
+          row.board(panel, (l + at) / 2, y, -0.103, l - at, height - 0.001, 0.035, 0.003)
         }
         at = r
       }
@@ -143,10 +174,11 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       row.add(new PlaneGeometry(ww, H), condensation.glass, k, mid, 0.042)
       for (const sign of [-1, 1]) {
         row.board(frame, k + sign * (ww * 0.5 + 0.031), mid, -0.02, 0.088, H + 0.27, 0.277, 0.006)
-        row.board(frame, k, mid + sign * (H * 0.5 + 0.031), -0.028, ww + 0.24, 0.143, 0.301, 0.006)
+        const trim = sauna && sign === 1 ? p.carbon : frame
+        row.board(trim, k, mid + sign * (H * 0.5 + 0.031), -0.028, ww + 0.24, 0.143, 0.301, 0.006)
         row.board(p.carbon, k + sign * ww * 0.5, mid, 0.132, 0.045, H, 0.061)
         row.board(p.carbon, k, mid + sign * H * 0.5, 0.132, ww, 0.051, 0.061)
-        const casing = sauna ? p.ash : panels[1]
+        const casing = p.ash
         const jamb = k + sign * (ww * 0.5 + 0.076)
         row.board(casing, jamb, mid, 0.119, 0.111, H + 0.082, 0.057, 0.008)
         row.board(casing, jamb + sign * 0.048, mid, 0.148, 0.016, H + 0.084, 0.015, 0.004)
@@ -155,7 +187,7 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
         }
         if (!sauna || front) row.board(p.smoked, k + (sign * ww) / 6, mid, 0.056, 0.028, H, 0.074)
       }
-      row.board(sauna ? p.ash : panels[1], k, head + 0.069, 0.127, ww + 0.334, 0.114, 0.057, 0.008)
+      row.board(p.ash, k, head + 0.069, 0.127, ww + 0.334, 0.114, 0.057, 0.008)
       row.board(frame, k, head + 0.131, 0.167, ww + 0.399, 0.039, 0.152, 0.004, 0, 0.12)
       row.board(frame, k, sill - 0.125, 0.108, ww + 0.23, 0.084, 0.042)
       if (!sauna || front) row.board(p.smoked, k, mid, 0.053, ww, 0.034, 0.082)
@@ -321,7 +353,7 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
   let firstFrame = true
   light(base, 0, 2.39, f + 0.78, sauna ? 4.6 : 7, 5.8)
   if (!sauna) {
-    light(base, -0.24, h - 0.59, 0.23, 4.1, 6.8, 0xffd5ae)
+    light(base, -0.24, h - 0.59, 0.23, 3.12, 6.8, 0xffd5ae)
     b.pole(p.graphite, -0.22, h - 0.29, 0.24, 0.009, 0.41)
     b.pole(p.graphite, -0.22, h - 0.49, 0.24, 0.308, 0.194, 0, 0, 0.071, 48)
     b.pole(p.brass, -0.22, h - 0.596, 0.24, 0.313, 0.018, 0, 0, 0.308, 48)
@@ -360,6 +392,9 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
   )
   let candle: ReturnType<typeof interior> | undefined
   if (sauna) {
+    // The two-column heat shield overlaps the left window reveal. Its
+    // mortar bed closes the 3 mm stone joints over that exposed strip.
+    b.add(new BoxGeometry(1.38, 2.213, 0.029), p.black, -1.3395, 1.11, -1.691)
     saunaFurniture(contents, p)
     // A mechanical sauna thermometer. Match the needle sweep to the printed scale.
     const face = painted(384, 384, (ctx) => {

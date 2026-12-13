@@ -6,11 +6,11 @@ Ein frei begehbarer Winterabend am See bei Inari. An der Feuerstelle zieht Kaffe
 
 [Hof, Fensterlicht und See im direkten Vergleich](docs/vergleich/index.html) · [Kamera und Licht einstellen](docs/kamera.jpg) · [Leuchtfeuerinsel vom Wasser aus](docs/insel.jpg)
 
-[Neue Handbewegung mit Spielton · 16 Sekunden](docs/schritte.mp4) · [Wanderkarte](docs/wanderkarte.jpg) · [Gipfelblick](docs/hoehe.jpg) · [Am Kap](docs/kap.jpg) · [Oststeg](docs/oststeg.jpg)
+[Rundgang zum Steg mit Spielton · 17 Sekunden](docs/lichtgang.mp4) · [Wanderkarte](docs/wanderkarte.jpg) · [Gipfelblick](docs/hoehe.jpg) · [Am Kap](docs/kap.jpg) · [Oststeg](docs/oststeg.jpg)
 
 [Frühere Fassung · Gang zum Steg mit Spielton](docs/spaziergang.mp4) · [Blick über den See](docs/see.jpg) · [Spiegelung beim Rudern](docs/ruder.jpg)
 
-![Die Hütte am See und die Handschuhe beim Gehen](docs/haende.jpg)
+![Licht der Fenster und der Kerze auf den Holzdielen](docs/wohnlicht.jpg)
 
 [23 Sekunden aus der ersten Rucksack-Version mit Spielton](docs/rucksack.mp4) · [3D-Inventar](docs/rucksack.jpg) · [Sturmlaterne](docs/laterne.jpg) · [Emailletasse](docs/kaffeetasse.jpg) · [Abend am Kamin](docs/wohnraum.jpg)
 
@@ -68,13 +68,15 @@ Spalte Holz vor der großen Hütte. Ein Scheit reicht für den Kamin und eines f
 
 Mit **V** oder unter **Einstellungen → Kamera & Licht** stellst du die Weitwinkellinse, Schärfe, Belichtung und Körperbewegung ein. Während du die Werte im Spiel änderst, bleibt der Abend stehen. Auf dem Startbildschirm läuft die Szene weiter. Der Browser merkt sich die Einstellungen. **Standardwerte** stellt nur die Kamera und das Licht zurück.
 
-Für ein ruhiges Bild stellst du die Körperbewegung auf 0 %. Die Weitwinkellinse regelt auch die Abdunklung zum Bildrand. Bei 0 % sind alle geraden Linien unverzerrt. Wenn die Bildrate niedrig ist, kannst du die Spiegelungen im See und die Lichtstrahlen einzeln abschalten. Die automatische Lichtanpassung, Lichtstrahlen und Blendensterne setzen „Hoch“ und HDR-Renderziele voraus. Ohne HDR bleiben die manuelle Belichtung, Körperbewegung, das indirekte Licht und die Seespiegelungen einstellbar.
+Beim Anlaufen und Abbremsen federt die Kamera kurz nach. Beim normalen Gehen bleibt der Bildwinkel konstant. Die Körperbewegung steht standardmäßig auf 68 %. Bei 0 % verschwinden auch das Nachfedern und die Bewegungsunschärfe am Bildrand. Die Weitwinkellinse regelt auch die Abdunklung zum Bildrand. Bei 0 % sind alle geraden Linien unverzerrt. Wenn die Bildrate niedrig ist, kannst du Spiegelungen, indirektes Licht und Lichtstrahlen einzeln abschalten.
+
+Auf „Hoch“ mit HDR-Renderzielen spiegeln sich Fenster und Lichtquellen je nach Rauheit unterschiedlich deutlich auf Dielen, Metall und feuchten Oberflächen. Das Spiel nutzt dafür die im Bild sichtbaren Flächen. Am Bildrand blenden diese Reflexe weich aus. Auch die zusätzliche Aufhellung durch nahe Oberflächen, die automatische Lichtanpassung, Lichtstrahlen und Blendensterne setzen „Hoch“ und HDR-Renderziele voraus. Ohne HDR bleiben die manuelle Belichtung, Körperbewegung, das indirekte Licht und die Seespiegelungen einstellbar.
 
 Im Fotomodus mit **B** die Blende öffnen und das Motiv in der Bildmitte anvisieren. Der Hintergrund wird weich. Die offene Blende setzt die Qualität „Hoch“ und HDR-Renderziele voraus. **+** und **−** ändern die Belichtung um bis zu zwei Stufen. Beim Verlassen des Fotomodus kehren Blende und Belichtung zum Ausgangswert zurück.
 
 Mit **P** hältst du beim Angeln den Fang für ein Foto fest. **Eingabe** lädt die Aufnahme als PNG herunter und legt sie im lokalen Album ab. Öffne mit **J** das Tagebuch und wähle „Fotoalbum öffnen“. Mit den Pfeiltasten blätterst du durch die letzten zwölf Fotos. Sie bleiben bei einem neuen Abend erhalten. Falls der Browser die lokale Datenbank sperrt, stehen neue Bilder nur bis zum Neuladen im Album. Die PNG-Downloads bleiben davon unabhängig.
 
-Im Stand ruhen die Handschuhe am unteren Bildrand. Wenn du nach unten schaust, siehst du mehr von den Fingern. Beim Gehen schwingen die Arme abwechselnd ins Bild. Achte beim Drehen darauf, wie die Handgelenke nachgeben und die Laterne nachschwingt. Die Finger greifen für Holz, Eimer und Tasse unterschiedlich zu. Im Freien siehst du auf der Grafikstufe „Hoch“ kleine Atemwolken. Im Fotomodus bleiben Hände und Atem ausgeblendet.
+Mit leeren Händen hast du im Stand, beim Gehen und beim Sprinten freie Sicht, auch wenn du nach unten schaust. Nimmst du die Laterne in die Hand, schwingt sie beim Drehen nach. Die Finger greifen für Holz, Eimer und Tasse unterschiedlich zu. Im Freien siehst du auf der Grafikstufe „Hoch“ kleine Atemwolken. Im Fotomodus bleiben Hände und Atem ausgeblendet.
 
 Der Browser speichert den Abend automatisch lokal nach Aktionen, regelmäßig beim Spielen und beim Pausieren. Der Abend beginnt auf dem verschneiten Weg mit Blick auf Steg, Sauna und Feuerstelle. Beim Neuladen kehrst du zu diesem Aussichtspunkt zurück. Fortschritt, Türstellungen und Inventar bleiben erhalten. Beim Fortsetzen aus der Pause bleibst du an Ort und Stelle. Die Einzeldatei und die Website haben getrennte Speicherbereiche. Ein neuer Abend ersetzt den Spielstand nach Rückfrage. Audio startet erst nach einer Eingabe. Unter Einstellungen kannst du das Gehtempo von 65 bis 135 Prozent anpassen und über „Kamera & Licht“ die Körperbewegung regeln. Eine zuvor ausgeschaltete Kopfbewegung bleibt beim ersten Start der neuen Version ausgeschaltet.
 

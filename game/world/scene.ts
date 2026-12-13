@@ -41,6 +41,7 @@ export type View = {
   boat: Point
   speed: number
   stride?: number
+  sprint?: number
   vx?: number
   vz?: number
   turnRate?: number
@@ -143,7 +144,7 @@ export async function landscape(canvas: HTMLCanvasElement) {
     }
     camera.position.set(pos.x, pos.y, pos.z)
     const motion = shoulder(view, dt, photo || fishing.active ? 0 : optics.movement * 0.01)
-    camera.rotation.set(pos.pitch, pos.yaw, motion.roll, 'YXZ')
+    camera.rotation.set(pos.pitch + motion.pitch, pos.yaw, motion.roll, 'YXZ')
     // A short, eased glance keeps the bowl and the receiving surface in
     // the same frame. Never alter the aim used for interactions.
     if (action && view && !photo) {
@@ -210,8 +211,8 @@ export async function landscape(canvas: HTMLCanvasElement) {
     ambient.color.set(0x9dbeff)
     ambient.color.g += 0.059 * aurora
     ambient.color.r -= 0.014 * aurora
-    ambient.intensity = 0.89 + veil * 0.62
-    moon.intensity = 3.65 - veil * 3.12
+    ambient.intensity = 0.773 + veil * 0.69
+    moon.intensity = 4.35 - veil * 3.82
     if (scene.fog instanceof FogExp2) {
       scene.fog.density = 0.0171 + veil * 0.041
       scene.fog.color.lerpColors(night, whiteout, veil)
@@ -244,9 +245,19 @@ export async function landscape(canvas: HTMLCanvasElement) {
     renderer.info.reset()
     adaptation += (Number(indoor) - adaptation) * (1 - Math.exp(-dt * (indoor ? 2.4 : 4)))
     renderer.toneMappingExposure =
-      (0.908 + 0.214 * (lens.available && !optics.autoExposure ? 0 : adaptation)) *
+      (0.88 + 0.163 * (lens.available && !optics.autoExposure ? 0 : adaptation)) *
       2 ** (optics.exposure + (photo ? lens.ev : 0))
-    screen.render(scene, weather.cover, weather.travel, s.fuel.pit, photo ? lens.aperture : 0, optics, t, dt)
+    screen.render(
+      scene,
+      weather.cover,
+      weather.travel,
+      s.fuel.pit,
+      photo ? lens.aperture : 0,
+      optics,
+      !photo && !action && view?.mode === 'walk' && view.speed > 0.08,
+      t,
+      dt,
+    )
     return nearby
   }
   return {

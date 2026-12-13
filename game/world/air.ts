@@ -63,7 +63,7 @@ void main(){
  vec3 stepRay=ray*stepSize;
  vec3 shadow=(shadowMatrix[0]*vec4(start,1.)).xyz*.5+.5;
  vec3 ds=mat3(shadowMatrix[0])*stepRay*.5;
- float cold=0.,warm=0.,ice=0.;
+ float cold=0.,warm=0.,ice=0.,amber=0.;
  vec3 co=abs(origin-cabinOrigin),so=abs(origin-saunaOrigin);
  float outdoors=smoothstep(-.19,.24,min(max(co.x-3.2,co.z-2.8),max(so.x-2.2,so.z-1.8)));
  for(int i=0;i<28;i++){
@@ -81,6 +81,16 @@ void main(){
                               windowVisibility(cabinField,cell,sunAxis,reach);
        cold+=beam*transmission;
      }
+     // The warm column fans out from the smaller near light. Its
+     // penumbra widens across the room along the same rays as the rug.
+     WindowRay porch=porchRay(cell,bath);
+     if(porch.mask>.001){
+       float transmission=bath?windowVisibility(saunaField,cell,porch.axis,porch.reach):
+                              windowVisibility(cabinField,cell,porch.axis,porch.reach);
+       float forward=max(0.,dot(ray,porch.axis));
+       amber+=transmission*porch.mask*(.54+.69*forward*forward);
+     }
+     if(!bath)amber+=westWindow(cell)*.18;
    }else{
      if(p.y<3.35&&abs(p.x)<11.6&&abs(p.z)<12.6)
        warm+=warmLight(c,s);
@@ -94,9 +104,10 @@ void main(){
    }
  }
  float density=.92+1.1*weather.x;
- vec3 scatter=sunTint*(cold*(.004+.0045*pow(phase,6.))
-         +ice*(.00012+.0014*pow(phase,10.))*density*mix(.42,1.,outdoors));
- scatter+=vec3(1.,.47,.154)*warm*.072*density*mix(.15,1.,outdoors);
+ vec3 scatter=sunTint*(cold*(.0034+.0037*pow(phase,6.))
+         +ice*(.000083+.0017*pow(phase,10.))*density*mix(.42,1.,outdoors));
+ scatter+=vec3(1.,.53,.19)*warm*.079*density*mix(.15,1.,outdoors);
+ scatter+=vec3(1.,.583,.26)*amber*.013*mix(1.,.42,outdoors);
  pixel=vec4(scatter*stepSize,stop);
 }
 `

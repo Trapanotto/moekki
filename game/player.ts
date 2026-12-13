@@ -1,4 +1,5 @@
 import { durations, smooth, type Gesture } from './gesture.ts'
+import { CameraSpring } from './camera.ts'
 import { inReach, landing, navigable, docked } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
 import {
@@ -106,7 +107,8 @@ export class Player {
   private vz = 0
   private phase = 0.5
   private lastPhase = 0.5
-  private strideWeight = 0
+  private vertical = new CameraSpring(27)
+  private lateral = new CameraSpring(19)
   private lift = 0
   private swaySide = 0
   private left = false
@@ -149,7 +151,9 @@ export class Player {
     this.keys.clear()
     this.rise = this.turn = this.tilt = 0
     this.ax = this.az = this.yawInput = this.turnRate = 0
-    this.vx = this.vz = this.strideWeight = this.lift = this.swaySide = 0
+    this.vx = this.vz = this.lift = this.swaySide = 0
+    this.vertical.reset()
+    this.lateral.reset()
     if (this.view.mode === 'walk') this.view.speed = 0
     this.rememberPose()
   }
@@ -175,6 +179,7 @@ export class Player {
     const prev = this.previous
     const blend = (a: number, b: number) => a + (b - a) * alpha
     const side = this.photo ? 0 : blend(prev.side, this.swaySide)
+    const yaw = v.yaw + (1 - alpha) * this.turn
     const cycle = this.phase + Number(this.left)
     const view: View = {
       ...v,
@@ -182,13 +187,18 @@ export class Player {
       vz: blend(prev.vz, this.vz),
       turnRate: blend(prev.turnRate, this.turnRate),
       stride: Math.PI * blend(this.lastPhase, cycle + (cycle < this.lastPhase ? 2 : 0)),
-      yaw: v.yaw + (1 - alpha) * this.turn,
+      yaw,
       pitch: v.pitch + (1 - alpha) * this.tilt,
-      x: blend(prev.x, v.x) + side * Math.cos(v.yaw),
+      x: blend(prev.x, v.x) + side * Math.cos(yaw),
       y: blend(prev.y, v.y) + (this.photo ? 0 : blend(prev.lift, this.lift)),
-      z: blend(prev.z, v.z) - side * Math.sin(v.yaw),
+      z: blend(prev.z, v.z) - side * Math.sin(yaw),
     }
-    if (v.mode === 'walk') view.speed = Math.hypot(view.vx!, view.vz!)
+    if (v.mode === 'walk') {
+      view.speed = Math.hypot(view.vx!, view.vz!)
+      // Widen the lens only above this player's chosen walking speed.
+      const cruising = walkSpeed * this.pace
+      view.sprint = clamp((view.speed - cruising) / (runSpeed - cruising), 0, 1)
+    }
     if (v.mode === 'float') {
       const [x, z, yaw] = this.oldBoat
       view.boat = [blend(x, v.boat[0]), blend(z, v.boat[1]), blend(yaw, v.boat[2])]
@@ -367,7 +377,7 @@ export class Player {
     this.lower = clamp(this.lower + (this.fishing.phase === 'release' ? dt / 0.75 : -dt / 0.71), 0, 1)
     if (this.fishing.active) this.turn = this.tilt = 0
     this.look(this.turn, this.tilt)
-    // Only the wrists and cloth use this signal. Raw mouse aim is immediate.
+    // The shoulders and wrists respond to this signal. Mouse aim is immediate.
     this.turnRate = approach(this.turnRate, clamp(this.yawInput / Math.max(dt, 1e-5), -9, 9), 18, dt)
     this.yawInput = 0
     const h = k('KeyD') - k('KeyA'),
@@ -465,14 +475,21 @@ export class Player {
       const bearing = v.yaw + 0.32 * toe + (this.left ? 0.074 : -0.074)
       this.step(v.x, v.z, bearing, this.left, deckHeight(v.x, v.z) !== undefined, 0.8 * walk + 0.2 * run)
     }
-    const angle = this.phase * Math.PI
-    this.strideWeight = approach(this.strideWeight, this.photo ? 0 : sway * walk, 12, dt)
-    // The low point comes just after heel contact, then the head rises
-    // smoothly as the supporting leg straightens. Alternate the load slightly.
-    const supportLeg = this.left ? -1 : 1
-    const rise = -Math.cos(angle * 2 - 0.36) + 0.083 * Math.sin(angle * 4 - 0.72)
-    this.lift = rise * (0.0114 + 0.006 * run) * this.strideWeight * (1 + supportLeg * 0.025 * Math.sin(angle))
-    this.swaySide = supportLeg * Math.sin(angle + 0.28) * (0.007 + 0.002 * run) * this.strideWeight
+    if (this.photo || !sway) {
+      this.vertical.reset()
+      this.lateral.reset()
+      this.previous.lift = this.previous.side = this.lift = this.swaySide = 0
+    } else {
+      // The head follows weight transfer across the stance foot. Its vertical
+      // motion lags the hips, reaching the low point shortly after contact.
+      // Both settle from their current velocity when a step ends mid-stride.
+      const angle = Math.PI * (this.phase + Number(this.left))
+      const load = sway * walk
+      const compression = -Math.cos(2 * angle + 0.52) + 0.045 * Math.sin(angle)
+      this.lift = this.vertical.follow(compression * (0.0138 + 0.007 * run) * load, dt)
+      const shift = Math.sin(angle + 0.61) * (1 - 0.64 * transverse * transverse)
+      this.swaySide = this.lateral.follow(shift * (0.0145 + 0.004 * run) * load, dt)
+    }
     // A wider support area keeps frozen ripples out of the camera. A damped
     // spring then follows real changes in height without a kick at the first tread.
     const h0 = floor(v.x, v.z)

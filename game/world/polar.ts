@@ -111,12 +111,13 @@ export function heavens(scene: Scene, sky: Texture) {
         float fibres=noise(vec2(u*147.+t*1.85,t*.46));
         float threads=noise(vec2(u*475.-t*1.54,t+.62*y));
         float ray=pow(fibres*.72+threads*.28,3.);
-        float shafts=wave*(.55+.23*fibres+.12*threads+.14*cos(55.*u+t)+.69*ray);
+        float gap=noise(vec2(24.*u+t*.41,y*2.8+.074*t));
+        float shafts=wave*(.53+.22*fibres+.12*threads+.14*cos(55.*u+t)+.74*ray)*(.56+.85*gap);
         float edge=exp(-abs(h)*mix(128.,16.,smoothstep(-.009,.008,h)));
         float w=smoothstep(-.034,.019,h)*exp(-max(0.,h)*(8.1-2.48*fibres));
         float rim=exp(-abs(h+.007)*139.);
         float fold=exp(-abs(h-.041-.028*sin(10.*u-t)-.011*ripple)*48.);
-        vec3 green=vec3(.075,1.18,.466);
+        vec3 green=vec3(.088,1.11,.428);
         vec3 crest=mix(green,vec3(.039,.436,.496),smoothstep(.012,.193,h));
         vec3 tail=vec3(.198,.052,.371)*smoothstep(.067,.28,h)*exp(-abs(h-.26)*6.);
         vec3 light=crest*(.526*edge+.651*w+.151*fold)+tail;
@@ -130,8 +131,12 @@ export function heavens(scene: Scene, sky: Texture) {
         float edge=max(.0001,fwidth(offset)*.7);
         float haze=offset/.091;
         vec3 silver=vec3(1.,.902,.723);
-        skyColor+=vec3(.084,.124,.176)*exp(-haze*haze*.52)
-                  +silver*(.179*exp(-offset*51.)+.032*exp(-abs(offset-.059)*225.));
+        // Forward scatter is concentrated around the disc. Ice crystals
+        // make a very faint, irregular lunar corona with a warmer outer rim.
+        float halo=offset+dot(d.xz,vec2(.00085,-.00047));
+        skyColor+=vec3(.082,.117,.167)*exp(-haze*haze*.53)
+                  +silver*(.261*exp(-offset*49.)+.021*exp(-abs(halo-.059)*183.))
+                  +vec3(.013,.026,.042)*exp(-abs(halo-.052)*134.);
         if(offset<radius+edge){
           vec3 x=normalize(cross(axis,vec3(0.,1.,0.))), y=cross(x,axis);
           vec2 p=vec2(dot(d,x),dot(d,y))/radius;
@@ -140,7 +145,7 @@ export function heavens(scene: Scene, sky: Texture) {
           float maria=vapour(p*3.+normal.z*2.5);
           float dust=noise(p*46.);
           float reflectance=.62+.36*smoothstep(.35,.59,maria)+.071*dust;
-          vec3 albedo=silver*reflectance*(.92+max(0.,sun)*1.75);
+          vec3 albedo=silver*reflectance*(.96+max(0.,sun)*2.56);
           vec3 sphere=mix(skyColor*.65+vec3(.017),albedo,smoothstep(-.065,.073,sun));
           skyColor=mix(sphere,skyColor,smoothstep(radius-edge,radius+edge,offset));
         }
@@ -152,9 +157,9 @@ export function heavens(scene: Scene, sky: Texture) {
         vec2 coord=vec2(.5+a/3.141593,.017+el*.87);
         vec3 base=texture(sky,coord).rgb;
         base=mix(base,vec3(.002,.008,.037),smoothstep(.74,1.,coord.y));
-        base=base*vec3(.688,.708,.763)+vec3(.003,.007,.015);
-        base*=1.-.28*smoothstep(.09,.54,el);
-        base+=vec3(.11,.038,.018)*exp(-abs(el-.048)*17.)*max(0.,cos(a+.48));
+        base=base*vec3(.604,.635,.693)+vec3(.001,.004,.009);
+        base*=1.-.46*smoothstep(.075,.51,el);
+        base+=vec3(.148,.054,.019)*exp(-abs(el-.049)*18.)*max(0.,cos(a+.48));
         base+=nightSky(d,el);
         base=lunar(d,base);
         // Wind-sheared high cloud, low on the horizon, picks up the last rose light.
@@ -173,6 +178,28 @@ export function heavens(scene: Scene, sky: Texture) {
         // from the aurora colours the windward edges through thin sections.
         vec2 lower=wind*vec2(2.41,3.66)-vec2(time*.017,time*.003);
         float mass=vapour(lower+1.21*haze);
+        // Thin cirrus passes between the observer and the aurora.
+        // A second density sample on the light-facing slope keeps lit edges
+        // attached to the same moving structure as the shadowed underside.
+        float night=1.-smoothstep(.45,.88,cover);
+        float heightBand=smoothstep(.012,.084,el)*(1.-smoothstep(.23,.58,el));
+        if(heightBand*night>.001){
+          vec2 layer=lower*vec2(.93,2.17)+vec2(.42*haze,1.88*mass);
+          float wisps=noise(layer*3.1+vec2(.0,.8*haze))*.26
+                    +noise(layer*vec2(7.3,13.1))*.093;
+          float opticalDepth=mass+.29*haze+wisps;
+          float opacity=smoothstep(.776,1.087,opticalDepth)*heightBand*night;
+          vec2 approach=normalize(moonAxis.xz-d.xz+vec2(.0001));
+          float bank=noise(layer*3.1+vec2(.0,.8*haze)+approach*.34);
+          float rim=smoothstep(.026,.196,opticalDepth-(mass+.29*haze+bank*.26+.06));
+          float angle=max(0.,dot(normalize(moonAxis),d));
+          float lunarPower=pow(angle,29.);
+          vec3 ice=vec3(.012,.025,.052)+base*.162;
+          ice+=vec3(.093,.127,.155)*(.29+1.63*rim)*lunarPower;
+          ice+=vec3(.102,.049,.034)*exp(-abs(el-.045)*13.);
+          float veil=.57*opacity*(1.-smoothstep(.9986,.99995,angle)*.72);
+          base=mix(base,ice,veil);
+        }
         float solid=smoothstep(.79-cover*.49,1.14-cover*.56,mass+.18*haze);
         float sheet=smoothstep(.13,1.,cover);
         float extinction=sheet*(.21+.71*solid);
@@ -331,7 +358,9 @@ export function heavens(scene: Scene, sky: Texture) {
     },
     transparent: true,
     depthWrite: false,
-    vertexShader: `
+    vertexShader:
+      moon +
+      `
     uniform float time,density,flame;uniform vec4 cabin,sauna;
     uniform vec2 wind;
     out vec4 crystal;
@@ -353,7 +382,13 @@ export function heavens(scene: Scene, sky: Texture) {
       float fire=flame*exp(-length(p-vec3(-2.7,1.,1.2))*.91);
       float lamp=exp(-distance(p,vec3(-4.97,1.52,-1.67))*1.09);
       float glow=exp(-distance(p,vec3(4.,2.7,3.9))*.66)+exp(-distance(p,vec3(-2.2,2.55,-3.1))*.66);
-      vec3 light=vec3(.62,.784,1.)+vec3(2.6,.86,.11)*(fire*2.17+lamp+.98*glow);
+      // Flakes tilt as they fall. In front of a backlight only a few
+      // facets return a strong glint at a given instant.
+      vec3 toward=normalize(p-cameraPosition);
+      float back=pow(max(0.,dot(toward,normalize(moonAxis))),12.);
+      float glint=pow(max(0.,sin(t*3.13+position.x*234.)),14.);
+      vec3 light=vec3(.49,.657,.921)*(.9+back*(.35+glint*2.35))
+          +vec3(2.6,.96,.22)*(fire*2.17+lamp+.98*glow)*(.79+.86*glint);
       crystal=vec4(light,a*(.77+.23*cos(3.57*t+p.z)));
       spin=vec2(.38+.61*abs(cos(t*2.4)),t*1.63);
     }`,

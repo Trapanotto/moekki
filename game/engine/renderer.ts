@@ -226,6 +226,16 @@ export class Renderer {
         'glow',
         this.glow.set(m.emissive.r, m.emissive.g, m.emissive.b).multiplyScalar(m.emissiveIntensity),
       )
+      // The resolved, opaque HDR scene carries perceptual roughness in
+      // alpha. Leave cutouts, blended geometry and alpha coverage intact.
+      d.uniform(
+        'writeFinish',
+        !!this.target?.depthTexture &&
+          !this.mirrored &&
+          !m.transparent &&
+          !m.alphaToCoverage &&
+          m.alphaTest === 0,
+      )
       d.uniform('roughness', m.roughness)
       d.uniform('metalness', m.metalness)
       d.uniform('bumpScale', m.bumpScale)
@@ -258,8 +268,8 @@ export class Renderer {
       gl.blendFuncSeparate(
         gl.SRC_ALPHA,
         m.blending ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
-        gl.ONE,
-        gl.ONE_MINUS_SRC_ALPHA,
+        this.target?.depthTexture && !this.mirrored ? gl.ZERO : gl.ONE,
+        this.target?.depthTexture && !this.mirrored ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
       )
     } else gl.disable(gl.BLEND)
     const { indexType } = d.layout(o)

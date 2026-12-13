@@ -13,6 +13,7 @@ import {
 } from '../engine/index.ts'
 
 import type { Optics } from '../camera.ts'
+import { irradiance, indirect, reconstructIndirect } from './indirect.ts'
 import { air, reconstructAir } from './air.ts'
 import { diffraction, meter, opticsShader } from './optics.ts'
 
@@ -92,6 +93,23 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
   const depthMap = { value: sceneTarget.depthTexture }
   const optics = { value: new Vector4() }
   const volumes = shader(air, { cameraPose, weather, depthMap, unproject: projection })
+  const radiance = flare.clone()
+  radiance.mipmapped = true
+  const returned = flare.clone()
+  const bounce = { value: true },
+    reflections = { value: true }
+  const indirectMap = { value: returned.texture },
+    hasIndirect = { value: true }
+  const downsample = shader(irradiance, { source: { value: sceneTarget.texture } })
+  const reflect = shader(indirect, {
+    source: { value: sceneTarget.texture },
+    radiance: { value: radiance.texture },
+    size,
+    depthMap,
+    unproject: projection,
+    bounce,
+    reflections,
+  })
   const reports = [
     new RenderTarget(8, 1, { depthBuffer: false }),
     new RenderTarget(8, 1, { depthBuffer: false }),
@@ -114,15 +132,31 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
     size,
     source: { value: sceneTarget.texture },
   })
+  const shutter = { value: 0 }
+  const lastView = new Matrix4(),
+    previousProjection = { value: new Matrix4() }
+  const worldToCamera = new Matrix4()
   const output = shader(
     opticsShader +
+      reconstructIndirect +
       reconstructAir +
       diffraction +
       `
-    in vec2 st;uniform sampler2D depthMap,lightMap,softMap;
+    in vec2 st;uniform sampler2D depthMap,lightMap,softMap,radiance;
+    vec3 localContrast(vec3 c){
+      if(optics.y<=0.)return c;
+      const vec3 weights=vec3(.2126,.7152,.0722);
+      float wide=dot(textureLod(radiance,v,2.7).rgb,weights);
+      float small=dot(textureLod(radiance,v,.52).rgb,weights);
+      // The bounded log difference recovers structure across the curved
+      // lens without drawing dark outlines around bare bulbs and icicles.
+      float detail=log2((.025+small)/(.025+wide));
+      return c*exp2(clamp(detail,-.91,.88)*.177*optics.y);
+    }
     uniform mat4 unproject;
-    uniform mat4 cameraPose;
+    uniform mat4 cameraPose, previousProjection;
     uniform vec4 weather;
+    uniform float shutter;
     // Integrate local light along the part of the view ray before its first
     // opaque hit. Smoothly truncate the halo when the lamp is behind a wall.
     float scatter(vec3 pos,vec3 ray,float distanceToSurface,float radius){
@@ -229,6 +263,30 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       }
       return mix(c,sum/weight,smoothstep(.65,1.72,radius));
     }
+    // Reproject the actual view-space point over a short exposure. Only
+    // peripheral detail is integrated. Centre aim and held props stay crisp.
+    vec3 integrateMotion(vec3 p,vec3 c,vec2 screen){
+      if(shutter<=0.||p.z>-.59)return c;
+      vec4 old=previousProjection*vec4(p,1.);
+      if(old.w<=.1)return c;
+      vec2 velocity=(.5+.5*old.xy/old.w-v)*size;
+      float travel=length(velocity);
+      float edge=smoothstep(.1,.75,length(screen-.5)*1.5);
+      float span=min(3.2,travel*shutter)*edge*smoothstep(.59,1.36,-p.z);
+      if(span<.49||travel>.18*size.y)return c;
+      vec2 offset=velocity*(span/travel)/size;
+      vec3 colour=vec3(0.);
+      float total=0.;
+      for(int i=0;i<4;i++){
+        float f=(float(i)-1.5)*.58;
+        vec2 at=v+offset*f;
+        float z=viewPosition(at).z;
+        float weight=1.-smoothstep(.024,.132,abs(z/p.z-1.));
+        colour+=textureLod(source,at,0.).rgb*weight;
+        total+=weight;
+      }
+      return mix(c,(c+colour)/(1.+total),.75*smoothstep(.49,1.22,span));
+    }
     float occlusion(vec3 p,vec3 n,float angle){
       float ao=0.;
       float radius=clamp(.275/-p.z,.0015,.091);
@@ -249,8 +307,9 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       vec3 p=viewPosition(v);
 
       float grain=fract(52.982*fract(.06711*gl_FragCoord.x+.005837*gl_FragCoord.y));
-      vec3 c=resolveDetail(st);
+      vec3 c=integrateMotion(p,resolveDetail(st),st);
       if(weather.w>0.)c=focusLens(c,-1./p.z);
+      c+=returnLight(v,-p.z);
       // Nearest depth under radial distortion duplicates or skips texels.
       // Estimate the tangent on the source grid, choosing the continuous
       // side of each silhouette. Derivatives in display space alias in rings.
@@ -265,20 +324,13 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
         float continuity=1.-smoothstep(1.8,4.,gradient*size.y/max(.05,-p.z));
         c*=mix(1.,occlusion(p,normalize(cross(u,w)),grain*6.283),continuity);
       }
+      c=localContrast(c);
       vec3 halo=texture(lightMap,v).rgb;
       c=atmosphere(p,c)+volume(v,length(p))+starbursts();
       vec3 broad=texture(softMap,v).rgb;
-      c+=halo*.224+broad*vec3(.191,.146,.119);
+      c+=halo*vec3(.213,.206,.209)+broad*vec3(.205,.14,.092);
       c*=exp2(texelFetch(measurements,ivec2(0),0).r);
-      // Retain local contrast on the ice, warmer lights in the shoulder
-      // and a little blue fill in the darkest recesses of the timber.
-      float lum=dot(c,vec3(.2126,.7152,.0722));
-      vec3 toe=vec3(.0007,.0014,.0026)/(1.+25.*lum);
-      c=mix(vec3(lum),c,.905)+toe;
-      c*=.793+.335*smoothstep(.018,.235,lum);
-      float high=max(c.r,max(c.g,c.b));
-      c/=1.+.107*max(0.,high-1.12);
-      pixel=vec4(c,1.);
+      pixel=vec4(negative(c),1.);
       /*display*/
       pixel.rgb=develop(pixel.rgb,st);
     }`,
@@ -286,11 +338,16 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       source: { value: sceneTarget.texture },
       depthMap,
       airMap,
+      indirectMap,
+      hasIndirect,
       shafts,
       measurements,
+      previousProjection,
+      shutter,
       optics,
       lightMap: { value: blur.texture },
       softMap: { value: diffusion.texture },
+      radiance: { value: radiance.texture },
       cameraPose,
       weather,
       unproject: projection,
@@ -308,7 +365,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
     in vec2 st;
     void main(){
       v=lensUV(st);
-      pixel=vec4(resolveDetail(st),1.);
+      pixel=vec4(negative(resolveDetail(st)),1.);
       /*display*/
       pixel.rgb=develop(pixel.rgb,st);
     }
@@ -327,6 +384,8 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       fog.setSize(Math.ceil(sceneTarget.width / 3), Math.ceil(sceneTarget.height / 3))
       if (!active) measured = false
       flare.setSize(Math.ceil(sceneTarget.width / 4), Math.ceil(sceneTarget.height / 4))
+      radiance.setSize(flare.width, flare.height)
+      returned.setSize(Math.ceil(sceneTarget.width / 2), Math.ceil(sceneTarget.height / 2))
       blur.setSize(flare.width, flare.height)
       broad.setSize(Math.ceil(sceneTarget.width / 12), Math.ceil(sceneTarget.height / 12))
       diffusion.setSize(broad.width, broad.height)
@@ -353,6 +412,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       flame: number,
       aperture: number,
       settings: Optics,
+      walking: boolean,
       time: number,
       dt: number,
     ) {
@@ -372,6 +432,24 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       projection.value.copy(camera.projectionMatrixInverse)
       renderer.setRenderTarget(sceneTarget)
       renderer.render(scene, camera)
+      // The physical shutter duration is independent of refresh rate.
+      shutter.value =
+        walking && measured && dt > 0 && dt < 0.085
+          ? settings.movement * 0.01 * Math.min(0.46, 0.0032 / dt)
+          : 0
+      previousProjection.value.multiply(lastView, camera.matrixWorld)
+      lastView.multiply(camera.projectionMatrix, worldToCamera.copy(camera.matrixWorld).invert())
+      bounce.value = settings.bounce
+      reflections.value = settings.reflections
+      hasIndirect.value = settings.bounce || settings.reflections
+      indirectMap.value = hasIndirect.value ? returned.texture : sceneTarget.texture
+      renderer.setRenderTarget(radiance)
+      downsample.render(renderer)
+      renderer.device.targets.mipmaps(radiance)
+      if (hasIndirect.value) {
+        renderer.setRenderTarget(returned)
+        reflect.render(renderer)
+      }
       shafts.value = settings.shafts
       airMap.value = settings.shafts ? fog.texture : sceneTarget.texture
       if (settings.shafts) {

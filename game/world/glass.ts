@@ -69,16 +69,24 @@ uniform float humidity, rainTime;
 float iceHash(vec2 cell){
  return fract(723.8*sin(dot(cell,vec2(24.46,8.51))));
 }
-// Droplets gather along the cooler edges of the pane following a sauna pour.
-float dew(vec2 uv){
- vec2 grid=uv*vec2(113.,54.);
+// A small bead and the cleared streak it leaves as it runs down the glass.
+// The changing highlight follows the reflected light rather than the view.
+vec3 dew(vec2 uv,vec2 light){
+ vec2 grid=uv*vec2(83.,62.);
+ float footprint=max(fwidth(grid.x),fwidth(grid.y));
  float seed=iceHash(vec2(floor(grid.x),.3));
- grid.y+=rainTime*.46*smoothstep(.72,1.,seed);
+ grid.y+=rainTime*.57*smoothstep(.72,1.,seed);
  vec2 cell=floor(grid);
  float noise=iceHash(cell);
- vec2 q=(fract(grid)-.5)+.28*vec2(noise-.5,iceHash(cell+2.)-.5);
- q.y*=1.36;
- return (1.-smoothstep(.03,.21,length(q)))*step(.69,noise);
+ vec2 q=(fract(grid)-.5)+.37*vec2(noise-.5,iceHash(cell+2.)-.5);
+ q.y*=.79;
+ float radius=.061+.149*noise*noise;
+ float visible=step(.49,noise)*(1.-smoothstep(.23,.86,footprint));
+ float bead=1.-smoothstep(.4*radius,radius+.36*footprint,length(q));
+ float shine=1.-smoothstep(.0,.44*radius+.32*footprint,length(q-light*radius*.53));
+ float track=smoothstep(.02,.16,q.y)*(1.-smoothstep(.16,.38,q.y))
+            *(1.-smoothstep(.01,.078,abs(q.x)))*smoothstep(.72,.9,seed);
+ return vec3(bead,shine,track)*visible;
 }
 // Evaluate a slightly blurred image of the pendant reflected in the glass.
 // The two lobes are the bulb and the softer glow of the opaque shade.
@@ -119,15 +127,23 @@ export function glassSurface(pane: UnlitMaterial) {
        vec3 plane=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
        float grazing=pow(max(0.,1.-abs(dot(direction,plane))),4.);
        vec3 reflected=reflect(-direction,plane);
-       float frost=clamp(texture(frostMap,st).r*1.57,0.,1.);
-       float moisture=humidity*(.21+.64*cold+.31*dew(st));
+       // Each pane has a different crystal bank, with frost still anchored
+       // to the frame. A wider, softer layer scatters cold sky light.
+       vec2 uv=st;
+       if(plane.x+plane.z<0.)uv.x=1.-uv.x;
+       float dendrite=texture(frostMap,uv).r;
+       float rime=texture(frostMap,vec2(1.-uv.y,uv.x),1.67).r;
+       float frost=clamp(dendrite*1.73+.56*rime,0.,1.);
+       vec2 lamp=normalize(vec2(.45+reflected.x*.55,.58+reflected.y*.38));
+       vec3 beads=dew(st,lamp);
+       float moisture=humidity*(.21+.64*cold+.29*beads.x-.19*beads.z);
        vec3 ice=vec3(.32,.49,.64);
        if(gl_FrontFacing) {
-         diffuseColor.rgb*=vec3(.934,1.,1.16)*(1.-.23*cold);
+         diffuseColor.rgb*=vec3(.934,1.,1.16)*(1.-.31*cold);
          diffuseColor.rgb+=vec3(.004,.018,.056);
          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.875,.714,.51)+ice*.47, frost*.77);
          vec3 sky=mix(vec3(.161,.204,.29),ice,smoothstep(-.09,.37,reflected.y));
-         diffuseColor.rgb=mix(diffuseColor.rgb,sky,grazing*.73);
+         diffuseColor.rgb=mix(diffuseColor.rgb,sky,grazing*.73+.08*cold);
          float skyReturn=mix(.16,1.,smoothstep(1.2,5.7,length(vViewPosition)));
          diffuseColor.a=clamp(diffuseColor.a*skyReturn+.21*cold+.44*frost+moisture*.17+.25*grazing,.0,.99);
        }else{
@@ -138,6 +154,9 @@ export function glassSurface(pane: UnlitMaterial) {
          diffuseColor.rgb+=vec3(1.43,.69,.186)*sheen;
          diffuseColor.a=clamp(.035+.15*cold+.62*frost+.2*grazing+.49*moisture+.34*sheen,.0,.79);
        }
+       float glint=beads.y*(.093*cold+humidity);
+       diffuseColor.rgb+=vec3(1.17,.97,.73)*glint;
+       diffuseColor.a=min(.995,diffuseColor.a+.34*glint);
      `,
         )
     }

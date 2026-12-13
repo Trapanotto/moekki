@@ -104,6 +104,57 @@ test('head motion is optional, interpolated and independent of collisions and fo
   advance(a.p, 10)
   assert.deepEqual(a.p.anchor(), stopped)
 })
+
+test('every walking pace keeps the lens steady until a sprint', () => {
+  for (const pace of [0.65, 1, 1.35]) {
+    const { p } = fixture()
+    p.pace = pace
+    p.keys.add('KeyW')
+    advance(p, 73)
+    assert.ok(p.renderView(0.5).speed > 1.5)
+    assert.equal(p.renderView(0.5).sprint, 0)
+    p.keys.add('ShiftLeft')
+    advance(p, 20)
+    assert.ok(p.renderView(0.5).sprint > 0.95)
+  }
+})
+
+test('walking offsets stay continuous through turns and settle completely after a stop', () => {
+  const { p } = fixture()
+  p.keys.add('KeyW')
+  let peak = 0
+  for (let i = 0; i < 120; i++) {
+    if (i === 24) p.keys.add('ArrowRight')
+    if (i === 45) p.keys.delete('ArrowRight')
+    const prev = p.renderView(1)
+    advance(p, 1)
+    const frame = p.renderView(0)
+    for (const key of ['x', 'y', 'z', 'yaw']) assert.ok(Math.abs(prev[key] - frame[key]) < 1e-8)
+    const end = p.renderView(1)
+    const side = Math.hypot(end.x - p.view.x, end.z - p.view.z)
+    peak = Math.max(peak, side)
+    assert.ok(Math.abs(end.y - p.view.y) < 0.016)
+  }
+  assert.ok(peak > 0.009 && peak < 0.018)
+  p.keys.clear()
+  advance(p, 90)
+  for (const key of ['x', 'y', 'z']) assert.equal(p.renderView(1)[key], p.view[key])
+})
+
+test('photo mode or setting body movement to zero clears even the interpolated half-step', () => {
+  const { p } = fixture()
+  p.keys.add('KeyW')
+  for (const photo of [false, true]) {
+    p.photo = false
+    advance(p, 24)
+    const prev = { ...p.view }
+    p.photo = photo
+    advance(p, 1, photo ? 1 : 0)
+    const half = p.renderView(0.5)
+    for (const key of ['x', 'y', 'z']) assert.ok(Math.abs(half[key] - (prev[key] + p.view[key]) * 0.5) < 1e-9)
+  }
+})
+
 test('a closed door generates no steps while pushing against it', () => {
   const { p, steps } = fixture()
   Object.assign(p.view, { x: 4, z: 4.5, yaw: 0, pitch: 0 })

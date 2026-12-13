@@ -16,7 +16,7 @@ import {
   Vector3,
   type PerspectiveCamera,
 } from '../engine/index.ts'
-import type { Evening, Held } from '../evening.ts'
+import type { Evening, Held, Mode } from '../evening.ts'
 import { clamp, type Point } from '../grounds.ts'
 import { smooth, type Gesture } from '../gesture.ts'
 import { hands } from './hands.ts'
@@ -366,6 +366,15 @@ export function handGesture(action?: Gesture) {
 }
 export const handoff = 0.094
 
+// Empty hands are below the camera while on foot, even when looking down.
+// Only show the grip(s) that support a prop. Lamp and tool gestures use
+// their own rig, and resting hands are reserved for the seated poses.
+export function carryPose(mode: Mode, item: Held) {
+  if (mode === 'float' || mode === 'dip') return 'hidden'
+  if (mode !== 'walk') return 'seated'
+  return !item ? 'hidden' : item === 'wood' ? 'both' : 'right'
+}
+
 export function carryHands(camera: PerspectiveCamera, p: Palette) {
   const rig = new Group()
   // Same near-field scale as the action rig, inside the walker's collision radius.
@@ -387,6 +396,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     fingertips = 0,
     sit = 0,
     leftRaised = 1,
+    resume = true,
     equipped: Held = null,
     raised = 1
   return (
@@ -400,10 +410,12 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
   ) => {
     if (!view || hide) {
       rig.visible = false
+      resume = true
       velocity = lateral = forward = turn = wrist = fingertips = 0
       return
     }
-    if (!rig.visible) {
+    if (resume) {
+      resume = false
       equipped = held
       raised = leftRaised = 1
     }
@@ -442,6 +454,15 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       raised = Math.max(0, raised - dt / 0.17)
       if (raised === 0) equipped = held
     } else if (!action) raised = Math.min(1, raised + dt / 0.29)
+    const pose = carryPose(view.mode, equipped)
+    if (pose === 'hidden') {
+      // Keep the next pickup below the frame so it eases up from the pack.
+      // Do not treat this idle state like a return from photo mode.
+      rig.visible = false
+      raised = sit = 0
+      velocity = lateral = forward = turn = wrist = fingertips = 0
+      return
+    }
     const reach = Math.max(1, 0.85 / camera.aspect)
     const lower = 1 - smooth(0, 1, raised)
     const drop = 0.49 * lower * reach
@@ -495,57 +516,37 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     }
     elbows(-1, equipped === 'wood')
     elbows(1, !!equipped)
-    // The gaze pitches independently of the rib cage. Let a glance down
-    // reveal the fingers and cuffs, and a glance at the sky clear the frame.
+    // When seated, let the hands settle in the lap as the body lowers.
     const glance = clamp(-view.pitch - 0.035, -0.6, 0.88)
     function rest(sign: number, fall = drop) {
       const hand = sign < 0 ? left : right
-      const stride = sign * swing
-      const follow = sign * wrist
-      const reachOut = Math.max(0, stride)
+      if (pose !== 'seated') {
+        hand.hide()
+        return
+      }
       const ease = Math.sin(t * 1.14 + sign * 1.19)
-      const idle = 1 - walk
-      const lead = idle * (0.65 * sign + 0.35 * Math.sin(0.91 * t + sign))
-      // Pendulum about each shoulder. The returning arm falls out of view
-      // instead of holding the two fists side by side at chest height.
-      const arc = 0.015 * stride * stride + 0.026 * run
+      const lead = 0.65 * sign + 0.35 * Math.sin(0.91 * t + sign)
       hand.hold(
         [
-          sign * ((0.317 - 0.103 * sit + 0.011 * lead) * frame - 0.031 * stride - 0.021 * run) +
-            weight +
-            drag,
+          sign * (0.317 - 0.103 * sit + 0.011 * lead) * frame + weight + drag,
           (-0.349 - 0.004 * sign + 0.029 * sit) * reach +
-            drift * 0.69 +
-            arc +
-            0.017 * stride -
+            drift * 0.69 -
+            0.28 * (1 - sit) -
             fall +
             0.002 * ease +
             glance * (glance < 0 ? 0.27 : 0.099),
           (-0.483 + 0.009 * sign - 0.014 * sit) * reach -
-            0.077 * stride -
             0.002 * breath +
             press +
             0.018 * sign * turn +
             0.008 * lead,
         ],
         [
-          -0.39 +
-            0.175 * follow +
-            0.053 * (follow - stride) +
-            0.017 * ease -
-            0.21 * lower +
-            0.054 * lead +
-            0.32 * glance,
-          sign * (0.13 + 0.095 * sit + 0.121 * reachOut - 0.079 * lead) - 0.11 * turn,
-          sign * (0.94 + 0.14 * sit + 0.205 * follow + 0.062 * ease - 0.16 * lead) + 0.049 * lateral,
+          -0.39 + 0.017 * ease - 0.21 * lower + 0.054 * lead + 0.32 * glance,
+          sign * (0.13 + 0.095 * sit - 0.079 * lead) - 0.11 * turn,
+          sign * (0.94 + 0.14 * sit + 0.062 * ease - 0.16 * lead) + 0.049 * lateral,
         ],
-        0.611 +
-          0.047 * sit +
-          0.012 * ease -
-          0.076 * walk -
-          0.118 * run +
-          0.034 * sign * fingertips -
-          0.039 * lead,
+        0.611 + 0.047 * sit + 0.012 * ease - 0.039 * lead,
         0.57 + 0.043 * Math.sin(1.96 * t + sign),
         sign * (0.042 * (wrist - fingertips) + 0.012 * Math.sin(2.84 * t + sign)),
       )
@@ -559,7 +560,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     mug.cup.visible = equipped === 'coffee'
     log.visible = equipped === 'wood'
     pail.body.visible = equipped === 'water'
-    if (leftBusy) left.hide()
+    if (leftBusy || pose === 'right') left.hide()
     else if (equipped !== 'wood') rest(-1, Math.max(leftDrop, drop))
     if (equipped === 'wood') {
       const yaw = 0.72 + 0.019 * swing,

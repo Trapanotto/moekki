@@ -493,18 +493,26 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
       diffuseColor.rgb*=1.-.68*exp(-paw*paw*6.2-crossPaw*crossPaw*32.);
       vec2 rabbit=soil-bunny.xy;
       diffuseColor.rgb*=1.-(.63-.51*bunny.z)*exp(-dot(rabbit,rabbit)*32.);
+      // The blue cast stored in the terrain's vertex colours marks old
+      // tracks. Tread and thaw polish this crust while the edges stay dry.
+      float packedTrail=smoothstep(.024,.083,1.-vColor.r/max(.01,vColor.g))*smoothstep(.25,.65,vColor.g);
       vec2 ridge=vec2(soil.x*.86+soil.y*.5,soil.y*.86-soil.x*.5);
+      vec2 flow=texture(map,ridge*vec2(.13,.41)).rg-.67;
+      ridge+=vec2(.132,.273)*flow;
       vec3 fineSnow=texture(map,ridge*vec2(.82,1.63)).rgb;
       vec3 dust=texture(map,ridge*4.1).rgb;
       float crust=.62*fineSnow.r+.38*dust.g;
+      float crustIce=smoothstep(.555,.736,.52*crust+.48*texel.r);
+      float compacted=clamp(foot.a*.93+packedTrail*(.35+.44*crustIce),0.,1.);
       // Snow compressed by boots darkens between the broken, upturned
       // edges of the tread. A centimetre of relief is enough at this scale.
       float edge=foot.a*(foot.r-.35);
       diffuseColor.rgb*=mix(vec3(1.),vec3(.259,.353,.5)+foot.r*1.215,foot.a);
-      diffuseColor.rgb*=1.+nearSnow*(crust-.62)*.61;
-      float reliefHeight=nearSnow*(edge*.028+.0055*crust);
+      diffuseColor.rgb*=1.+nearSnow*(crust-.66)*.78;
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.899,.93,.969),compacted);
+      float reliefHeight=nearSnow*(edge*.028+(.008*crust+.0012*dust.r)*(1.-.68*compacted));
       // Tiny facets fixed in world space glint only near their reflection angle.
-      vec2 facet=ridge*89.;
+      vec2 facet=soil*89.;
       vec2 iceCell=floor(facet);
       vec3 rnd=fract(iceCell.xyx*vec3(.1031,.11369,.13787));
       rnd+=dot(rnd,rnd.yzx+19.19);
@@ -513,20 +521,28 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
       vec2 sparkCenter=fract(facet)-.5;
       float spark=exp(-dot(sparkCenter,sparkCenter)/(.021+.14*px*px));
       vec3 eyeDir=normalize(cameraPosition-worldSurface);
-      float glitter=pow(max(0.,sin(seed*164.+dot(eyeDir,vec3(19.,8.,13.)))),28.);
-      float crystal=spark*glitter*smoothstep(.946,.99,seed)/(1.+px*px);
-      totalEmissiveRadiance+=vec3(.68,.84,1.)*crystal*nearSnow*(1.-foot.a)*vColor.r;
+      // Tilt a few crystalline faces towards the low moon. Broader haze
+      // and the smooth, compressed film share the same material normal.
+      vec3 facetNormal=normalize(vec3(fract(rnd.xz)-.5,1.).xzy);
+      float matchAngle=max(.0,dot(facetNormal,normalize(eyeDir+sunAxis)));
+      float glitter=pow(matchAngle,186.);
+      float crystal=nearSnow*(1.-compacted)*spark*glitter*smoothstep(.32,.83,seed)/(1.+px*px);
       `,
         )
         .replace(
           'float grain=roughness;',
           `
-        vec3 sx=dFdx(worldSurface),sy=dFdy(worldSurface);
-        vec3 tx=cross(sy,surfaceNormal),ty=cross(surfaceNormal,sx);
-        float jac=dot(sx,tx);
-        vec3 tilt=sign(jac)*(dFdx(reliefHeight)*tx+dFdy(reliefHeight)*ty)/max(1e-9,abs(jac));
-        surfaceNormal=normalize(surfaceNormal-tilt*inversesqrt(1.+4.*dot(tilt,tilt)));
-        float grain=roughness-.21*foot.a;`,
+        surfaceNormal=raisedNormal(surfaceNormal,vec2(dFdx(reliefHeight),dFdy(reliefHeight)),.43);
+        float grain=roughness-.287*compacted-.115*crustIce*nearSnow;`,
+        )
+        .replace(
+          '/*response*/',
+          `
+        // Light-dependent sparkle disappears in the shadow of a tree.
+        vec3 incident=min(vec3(.83),lightSum.directDiffuse);
+        lightSum.directSpecular+=incident*crystal*7.5;
+        float forward=pow(max(.0,dot(-eyeDir,sunAxis)),4.);
+        lightSum.directDiffuse+=incident*vec3(.083,.155,.227)*forward*(1.-compacted);`,
         )
   }
   let index = 0

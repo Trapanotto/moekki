@@ -6,6 +6,7 @@ import {
   Color,
   CylinderGeometry,
   Euler,
+  Float32BufferAttribute,
   Group,
   LatheGeometry,
   Material,
@@ -29,6 +30,7 @@ import {
   Vector3,
   mergeGeometries,
 } from '../engine/index.ts'
+import { finishes } from '../engine/glsl.ts'
 import type { Point } from '../grounds.ts'
 
 export function sequence(seed: number) {
@@ -58,7 +60,11 @@ export async function textures() {
     tex.wrapS = tex.wrapT = MirroredRepeatWrapping
     tex.anisotropy = 12
   }
-  return { timber, tree, sky, aspen, smoke, slate, towel, branch, bark, snow }
+  const wear = wearMap()
+  woodFinish(timber, wear, 0.36, 0.19, 0.17)
+  woodFinish(smoke, wear, 0.1, 0.078, 0.34)
+  woodFinish(aspen, wear, 0.854, 0.131, 0.14)
+  return { timber, tree, sky, aspen, smoke, slate, towel, branch, bark, snow, wear }
 }
 export type Maps = Awaited<ReturnType<typeof textures>>
 
@@ -97,6 +103,124 @@ export function grainMap() {
   noise.anisotropy = 4
   return noise
 }
+
+// A single linear tile stores broad changes in polish, elongated dry
+// fibres and isolated cuts. Filtered mip levels keep the cuts from
+// crawling as a plank recedes. Preserve the world's original RNG stream.
+function wearMap() {
+  const rng = sequence(97969)
+  const map = painted(1536, 768, (c) => {
+    c.fillStyle = '#180000'
+    c.fillRect(0, 0, 1536, 768)
+    c.globalCompositeOperation = 'lighter'
+    for (let i = 0; i < 445; i++) {
+      c.save()
+      c.translate(rng() * 1536, rng() * 768)
+      c.rotate((rng() - 0.5) * 0.34)
+      c.scale(18 + 283 * rng(), 7 + 67 * rng())
+      const grad = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+      grad.addColorStop(0, '#ff00003b')
+      grad.addColorStop(1, '#ff000000')
+      c.fillStyle = grad
+      c.fillRect(-1, -1, 2, 2)
+      c.restore()
+    }
+    for (let i = 0; i < 12300; i++) {
+      const x = rng() * 1536,
+        y = rng() * 768
+      const cut = i < 280
+      const length = 3 + (cut ? 83 : 133) * rng() ** 3
+      const slope = (rng() - 0.5) * (cut ? 0.51 : 0.022)
+      c.beginPath()
+      c.moveTo(x, y)
+      c.quadraticCurveTo(
+        x + 0.6 * length,
+        y + 0.6 * length * slope + rng() * 2 - 1,
+        x + length,
+        y + length * slope,
+      )
+      c.lineWidth = (cut ? 0.66 : 0.4) + rng() ** 3 * 1.4
+      c.strokeStyle = cut ? '#0000ffcc' : '#00ff0074'
+      c.stroke()
+    }
+  })
+  map.colorSpace = 'linear'
+  map.wrapS = map.wrapT = MirroredRepeatWrapping
+  map.anisotropy = 4
+  return map
+}
+
+const lumber = new WeakSet<Texture>()
+// The three local wood scans have very different linear red levels. Use
+// deviations about each scan's centre so dark stain does not imply grit.
+function woodFinish(map: Texture, wear: Texture, centre: number, span: number, polish: number) {
+  lumber.add(map)
+  finishes.set(map, (s) => {
+    s.uniforms.woodWear = { value: wear }
+    s.uniforms.woodCut = { value: new Vector3(centre, span, polish) }
+    s.vertexShader =
+      'layout(location=12) in vec4 cutFace; out vec4 plank;\n' +
+      s.vertexShader.replace('st=uv;', 'st=uv; plank=cutFace;')
+    s.fragmentShader =
+      'in vec4 plank;uniform sampler2D woodWear;uniform vec3 woodCut;\n' +
+      s.fragmentShader.replace(
+        '/*finish*/',
+        `
+      float nearCut=1.-smoothstep(6.,17.,length(vViewPosition));
+      vec3 wear=texture(woodWear,st*vec2(1.441,1.239)).rgb;
+      vec3 fine=texture(woodWear,st*vec2(3.27,3.92)+vec2(.47,.26)).rgb;
+      float latewood=clamp((woodCut.x-texel.r)/woodCut.y,-1.,1.);
+      float openPore=smoothstep(.22,.93,latewood);
+      // Dimensions of each cut survive batching. Wear tends to expose
+      // fresh wood at the ends and on the eased lips of adjacent planks.
+      vec2 margins=max(vec2(0.),plank.zw-abs(plank.xy));
+      float border=min(margins.x,margins.y);
+      float pixelSpan=fwidth(border);
+      float rim=step(.028,plank.z)*(1.-smoothstep(.001,.007+.011*wear.r,border));
+      rim*=1.-smoothstep(.014,.052,pixelSpan);
+      float sanding=smoothstep(.10,.84,.7*wear.r+.3*fine.r);
+      float scuff=clamp(wear.b*1.19+fine.b*.58,0.,1.);
+      float splinter=nearCut*(rim*(.14+.52*sanding+.58*wear.g)+.44*scuff);
+      float up=smoothstep(.64,.92,worldNormal.y);
+      float lustre=woodCut.z*(.29+.71*up)*(.57+.65*sanding);
+      float fibre=nearCut*(.61*wear.g+.49*fine.g);
+      diffuseColor.rgb*=1.+.117*fibre-.091*latewood-.084*sanding;
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.29+vec3(.096,.061,.038),splinter);
+      grain=clamp(mix(grain,roughness,.26)+.085*openPore+.116*scuff-.06*fibre-lustre-.061*rim,.285,.89);
+      float emboss=nearCut*(.00079*wear.g+.00033*fine.g-.00154*scuff+.00046*rim);
+      surfaceNormal=raisedNormal(surfaceNormal,vec2(dFdx(emboss),dFdy(emboss)),.147);
+      `,
+      )
+  })
+}
+
+// Local metric coordinates along and across each board. They are kept
+// separate from the scan coordinates, whose phase changes for each cut.
+function cutCoordinates(g: BoxGeometry) {
+  const p = g.attributes.position
+  const data = new Float32Array(4 * p.count)
+  const extents = [0, 0, 0]
+  for (let i = 0; i < p.count; i++)
+    for (let axis = 0; axis < 3; axis++)
+      extents[axis] = Math.max(extents[axis], Math.abs(p.array[i * 3 + axis]))
+  for (let i = 0; i < p.count; i++) {
+    const normal = g.attributes.normal
+    // Standard sawn planks use equal subdivisions on all six faces.
+    // Adzed siding has extra rows across the crown and split face normals.
+    const x = Math.abs(normal.getX(i)),
+      y = Math.abs(normal.getY(i)),
+      z = Math.abs(normal.getZ(i))
+    const axis =
+      g instanceof RoundedBoxGeometry ? Math.floor((i * 3) / p.count) : x > y && x > z ? 0 : y > z ? 1 : 2
+    const u = axis === 0 ? 2 : 0,
+      v = axis === 1 ? 2 : 1
+    data[i * 4] = p.array[i * 3 + u]
+    data[i * 4 + 1] = p.array[i * 3 + v]
+    data[i * 4 + 2] = extents[u]
+    data[i * 4 + 3] = extents[v]
+  }
+  g.setAttribute('cutFace', new Float32BufferAttribute(data, 4))
+}
 export type Mat = Material
 export const plain = (color: string) => new SurfaceMaterial({ color, roughness: 0.88 })
 export const luminous = (r: number, g: number, b: number) => new UnlitMaterial({ color: new Color(r, g, b) })
@@ -114,6 +238,28 @@ function surface(map: Texture, color: string, bumpScale: number, roughness = 0.7
 export function palette(m: Maps) {
   const wood = (color: string) => surface(m.timber, color, 0.023, 0.785)
   const relief = grainMap()
+  // Fingerprints and small tool marks primarily break the reflected
+  // image. Keep their contribution to the base metal colour very low.
+  const metal = (color: string, metalness: number, roughness: number) => {
+    const mat = new SurfaceMaterial({ color, metalness, roughness, bumpMap: relief, bumpScale: 0.00023 })
+    mat.customize = (s) => {
+      s.uniforms.metalWear = { value: m.wear }
+      s.fragmentShader =
+        'uniform sampler2D metalWear;\n' +
+        s.fragmentShader.replace(
+          '/*finish*/',
+          `
+        vec3 abrasions=texture(metalWear,st*vec2(1.39,1.78)).rgb;
+        float oxide=smoothstep(.31,.91,abrasions.r);
+        float scratch=abrasions.b+.29*abrasions.g;
+        grain=clamp(grain-.035+.125*oxide+.135*scratch,.161,.68);
+        diffuseColor.rgb*=1.-.13*oxide;
+        diffuseColor.rgb+=vec3(.027,.024,.019)*scratch;
+        `,
+        )
+    }
+    return mat
+  }
   const snowtex = m.snow
   const snow = new SurfaceMaterial({
     color: 0xeff8ff,
@@ -134,14 +280,8 @@ export function palette(m: Maps) {
     linen: surface(m.towel, '#fffdf9', 0.013),
     moss: surface(m.towel, '#6a786a', 0.012),
     linenDark: surface(m.towel, '#46474b', 0.01),
-    graphite: new SurfaceMaterial({
-      color: '#353538',
-      bumpMap: relief,
-      bumpScale: 0.0007,
-      metalness: 0.54,
-      roughness: 0.37,
-    }),
-    nickel: new SurfaceMaterial({ color: '#c8beb0', metalness: 0.84, roughness: 0.32 }),
+    graphite: metal('#353538', 0.54, 0.37),
+    nickel: metal('#c8beb0', 0.84, 0.28),
     enamel: new SurfaceMaterial({ color: '#eae2d5', metalness: 0.05, roughness: 0.19 }),
     dark: wood('#896252'),
     red: wood('#a56e60'),
@@ -149,8 +289,8 @@ export function palette(m: Maps) {
     end: wood('#cba873'),
     rail: wood('#785748'),
     snow,
-    iron: new SurfaceMaterial({ color: '#282830', roughness: 0.45, metalness: 0.47 }),
-    brass: new SurfaceMaterial({ color: '#e0ae69', roughness: 0.32, metalness: 0.78 }),
+    iron: metal('#282830', 0.47, 0.45),
+    brass: metal('#e0ae69', 0.78, 0.28),
     black: plain('#100c0b'),
     fieldstone: surface(m.slate, '#d9d5d0', 0.033),
     rock: surface(m.slate, '#868892', 0.027),
@@ -172,6 +312,7 @@ export class Batch {
   }
   pieces = new Map<Mat, Geometry[]>()
   add(g: Geometry, m: Mat, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
+    if (g instanceof BoxGeometry && m.map && lumber.has(m.map)) cutCoordinates(g)
     g.applyMatrix4(new Matrix4().makeRotationFromEuler(new Euler(rx, ry, rz, 'YXZ')))
     g.translate(x, y, z)
     if (!this.pieces.has(m)) this.pieces.set(m, [])

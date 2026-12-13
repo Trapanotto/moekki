@@ -8,7 +8,12 @@ import {
   Sprite,
   type Material,
   type Shader,
+  type Texture,
 } from './scene.ts'
+
+// A finish belongs to the shared texture, so clones can retain it while
+// also supplying their own material-specific pigment or deformation.
+export const finishes = new WeakMap<Texture, (shader: Shader) => void>()
 
 // Fixed locations keep VAOs reusable for colour, lake reflection and shadow passes.
 export const slots: Record<string, number> = {
@@ -21,6 +26,7 @@ export const slots: Record<string, number> = {
   bend: 9,
   shape: 10,
   track: 11,
+  cutFace: 12,
 }
 const attributes = `
 layout(location=0) in vec3 position;
@@ -88,13 +94,13 @@ uniform vec4 lightPosition[32],lightEnergy[32],lightAxis[32],lightCone[32];
 uniform mat4 shadowMatrix[5];
 uniform vec4 shadowParams[5];
 uniform highp sampler2DArrayShadow sunDepth,indoorDepth;
-uniform bool receive;
+uniform bool receive,writeFinish;
 uniform float roughness,metalness,bumpScale;
 uniform sampler2D relief;
 struct Lighting {vec3 directDiffuse,directSpecular,indirectDiffuse,indirectSpecular;};
 Lighting lightSum;
 vec3 albedo,f0;
-float width2;
+float width2,surfaceRoughness;
 
 float block(int layer,vec3 n){
  if(!receive)return 1.;
@@ -142,7 +148,7 @@ void illuminate(vec3 n,vec3 view,bool indoor,vec3 center,vec3 boxSize){
  vec3 r=reflect(-view,n);
  float edge=pow(max(0.,1.-max(dot(view,n),0.)),5.);
  vec3 env=mix(vec3(.039,.041,.058),vec3(.143,.168,.205),r.y*.5+.5);
- env+=vec3(.63,.392,.171)*pow(max(0.,dot(r,normalize(vec3(.66,.31,.67)))),mix(24.,2.,roughness));
+ env+=vec3(.63,.392,.171)*pow(max(0.,dot(r,normalize(vec3(.66,.31,.67)))),mix(24.,2.,surfaceRoughness));
  lightSum.indirectSpecular=mix(f0,vec3(1.),edge*.74)*env;
  if(dot(n,sunAxis)>0.)direct(n,view,sunAxis,sunTint*(indoor?.03:block(0,n)));
  for(int i=0;i<32;i++){
@@ -163,19 +169,22 @@ void illuminate(vec3 n,vec3 view,bool indoor,vec3 center,vec3 boxSize){
    direct(n,view,l,lightEnergy[i].rgb*power);
  }
 }
+// Convert the derivative of a height in metres into a surface gradient.
+// A bounded tilt keeps tiny objects and grazing footprints well behaved.
+vec3 raisedNormal(vec3 n,vec2 slope,float cap){
+ vec3 u=dFdx(worldSurface),v=dFdy(worldSurface);
+ vec3 x=cross(v,n),y=cross(n,u);
+ float area=dot(x,u);
+ vec3 tilt=sign(area)*(slope.x*x+slope.y*y)/max(1e-9,abs(area));
+ return normalize(n-tilt*inversesqrt(1.+dot(tilt,tilt)/(cap*cap)));
+}
 vec3 detailedNormal(vec3 n){
  #ifdef BUMP
  vec2 dx=dFdx(st),dy=dFdy(st);
  float b=texture(relief,st).r;
  vec2 slope=vec2(texture(relief,st+dx).r-b,texture(relief,st+dy).r-b);
- vec3 u=dFdx(worldSurface),v=dFdy(worldSurface);
- vec3 x=cross(v,n),y=cross(n,u);
- float area=dot(x,u);
- // A compressed view-model and grazing UVs can amplify a texel into a
- // specular flash. Saturate the gradient according to surface finish.
- vec3 tilt=sign(area)*bumpScale*(slope.x*x+slope.y*y)/max(1e-9,abs(area));
  float cap=mix(.32,.048,smoothstep(.0,.53,metalness));
- n=normalize(n-tilt*inversesqrt(1.+dot(tilt,tilt)/(cap*cap)));
+ n=raisedNormal(n,slope*bumpScale,cap);
  #endif
  return n;
 }
@@ -221,17 +230,23 @@ void main(){
  #ifdef GRAIN
  grain*=mix(1.13,.74,texel.g);
  #endif
+ /*finish*/
  // Approximate filtering of the microfacet distribution across a pixel.
  vec3 gx=dFdx(surfaceNormal),gy=dFdy(surfaceNormal);
  float variance=min(.064,.065*(dot(gx,gx)+dot(gy,gy)));
  width2=min(1.,pow(clamp(grain,.145,1.),4.)+variance);
+ surfaceRoughness=sqrt(sqrt(width2));
  albedo=diffuseColor.rgb*(1.-metalness);
  f0=mix(vec3(.04),diffuseColor.rgb,metalness);
  /*room*/
+ /*response*/
  result=lightSum.directDiffuse+lightSum.indirectDiffuse+lightSum.directSpecular+lightSum.indirectSpecular+totalEmissiveRadiance;
  #endif
  float extinction=exp(-haze.w*haze.w*dot(vViewPosition,vViewPosition));
  pixel=vec4(mix(haze.rgb,result,extinction),diffuseColor.a);
+ #ifdef LIT
+ if(writeFinish)pixel.a=clamp(surfaceRoughness,.12,1.);
+ #endif
  /*display*/
 }
 `
@@ -275,6 +290,7 @@ export function source(o: Mesh, m: Material, scene: Scene, shadow = false, scree
         uniforms: {},
       }
   m.customize(shader)
+  if (!shadow && m instanceof SurfaceMaterial && m.map) finishes.get(m.map)?.(shader)
   const convert = screen ? 'pixel.rgb=displayColor(pixel.rgb);' : ''
   shader.vertexShader = header + attributes + shader.vertexShader
   shader.fragmentShader = header + output + shader.fragmentShader.replace('/*display*/', convert)

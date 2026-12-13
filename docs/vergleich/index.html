@@ -18,7 +18,7 @@
           sans-serif;
       }
       main {
-        width: min(96vw, 1520px, max(76vw, (100svh - 150px) * 1.6));
+        width: min(96vw, 1520px, max(800px, (100svh - 218px) * 1.6));
         margin: auto;
         padding: 18px 0;
       }
@@ -31,6 +31,12 @@
         gap: 10px;
         flex-wrap: wrap;
       }
+      nav {
+        flex: 1 1 500px;
+        justify-content: flex-start;
+        gap: 2px;
+        font-size: 14px;
+      }
       h1 {
         font:
           normal 40px/1 Georgia,
@@ -41,7 +47,7 @@
       button {
         font: inherit;
         color: #d0e0e8;
-        padding: 7px 11px;
+        padding: 6px 9px;
         border: 0;
         border-radius: 4px;
         background: transparent;
@@ -146,6 +152,7 @@
       }
       #detail {
         color: #f5ddaf;
+        flex: 1 1 430px;
       }
       a {
         color: #eff5f7;
@@ -180,7 +187,7 @@
         <input type="range" min="0" max="100" value="45" aria-label="Anteil der früheren Fassung" />
       </figure>
       <footer>
-        <span id="detail" aria-live="polite"></span><a href="../schritte.mp4">Gang zum Steg mit Ton ↗</a>
+        <span id="detail" aria-live="polite"></span><a href="../lichtgang.mp4">Gang zum Steg mit Ton ↗</a>
       </footer>
       <p style="color: #9bafb9; font-size: 13px">
         Zum Vergleichen ziehen oder die Pfeiltasten benutzen. Die Aufnahmen stammen aus dem laufenden Spiel.
@@ -189,6 +196,24 @@
     </main>
     <script>
       const scenes = [
+        [
+          'Dielen',
+          'dielen',
+          'huette',
+          'Im Streiflicht vor dem Ofen siehst du die Maserung. Unter dem Fenster spiegelt sich das kühle Licht auf dem Holz.',
+        ],
+        [
+          'Nordlicht',
+          'himmel',
+          'start',
+          'Feine Wolken ziehen vor dem Mond vorbei. Am Fenster und unter den Lichtern fällt warmes Licht auf den Schnee.',
+        ],
+        [
+          'Steg',
+          'mondlicht',
+          'pier',
+          'Achte auf die Lichtspur im Wasser und die unterschiedlich glänzenden Bretter vor der Bank.',
+        ],
         [
           'Objektiv',
           'lens',
@@ -217,19 +242,19 @@
           'Ruhehaltung',
           'ruhe',
           'start',
-          'Die Arme liegen jetzt tiefer am Körper. Beim Gehen schwingen sie abwechselnd ins Bild.',
+          'Mit leeren Händen bleibt die Sicht auch beim Anlaufen und Anhalten frei.',
         ],
         [
           'Handhaltung',
           'walk',
           'start',
-          'Lockerere Finger und versetzte Handgelenke. Achte auch auf die Fichten am linken Bildrand.',
+          'Beim Gehen und Sprinten bleiben leere Hände außerhalb des Bildes.',
         ],
         [
           'Hände',
           'hands',
           'sturmlicht',
-          'Die linke Hand trägt die Laterne. Das warme Licht fällt auf die Ledernähte und den rechten Handschuh.',
+          'Die linke Hand trägt die Laterne. Achte auf die Nähte am Leder und das gestrickte Bündchen.',
         ],
         [
           'Hütte',

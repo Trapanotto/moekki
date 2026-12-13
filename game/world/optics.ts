@@ -10,16 +10,19 @@ uniform float elapsed;
 uniform bool autoExposure,glare;
 
 float reading(){
-  float sum=0.,total=0.;
+  float sum=0.,total=0.,highlights=0.;
   for(int i=0;i<153;i++){
     vec2 xy=(vec2(i%17,i/17)+.5)/vec2(17.,9.);
     vec2 p=xy-.5;
     float w=1./(1.+7.*dot(p,p));
     vec3 c=textureLod(source,xy,0.).rgb;
-    sum+=w*log2(clamp(dot(c,vec3(.2126,.7152,.0722)),.011,.79));
+    float y=dot(c,vec3(.2126,.7152,.0722));
+    sum+=w*log2(clamp(y,.008,.98));
+    highlights+=w*smoothstep(.38,1.7,y);
     total+=w;
   }
-  return clamp((-3.15-sum/total)*.32,-.38,.46);
+  // Weighted highlights protect detail in sunlit snow and around the pane.
+  return clamp((-3.38-sum/total)*.29-highlights/total*.85,-.47,.36);
 }
 const vec3 lightsAt[7]=vec3[7](
   vec3(0.),vec3(3.78,2.796,.24),vec3(-4.97,1.18,-1.67),
@@ -98,6 +101,19 @@ vec3 resolveDetail(vec2 st){
   c=mix(c,edge,smoothstep(.0,.32,fringe)*.82);
   return mix(c,mean,.23*fringe);
 }
+// Preserve hue on the shoulder by gradually sharing energy between
+// channels above diffuse white. Leave the low blue light under the eaves.
+vec3 negative(vec3 c){
+  float y=dot(c,vec3(.2126,.7152,.0722));
+  float dark=1.-smoothstep(.015,.185,y);
+  vec3 toe=vec3(.0011,.002,.0036)/(1.+28.*y);
+  float sat=.92-.118*dark-.085*smoothstep(.46,2.55,y);
+  c=mix(vec3(y),c,sat);
+  c*=mix(vec3(1.045,1.014,.97),vec3(.91,.97,1.055),dark);
+  c*=.72+.43*smoothstep(.015,.24,y);
+  float peak=max(max(c.r,c.g),c.b);
+  return (c+toe)/(1.+.19*max(0.,peak-1.32));
+}
 float gate(vec2 uv){
   vec2 p=abs(2.*uv-1.);
   float aspect=size.x/size.y;
@@ -112,7 +128,7 @@ vec3 develop(vec3 color,vec2 uv){
   float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))
                       +mod(floor(optics.z*24.),4096.)*.01537))-.5;
   float luminance=dot(color,vec3(.213,.715,.072));
-  float grain=noise*(.014-.008*smoothstep(.14,.8,luminance));
+  float grain=noise*(.021-.014*smoothstep(.11,.8,luminance));
   return (color+grain)*gate(uv);
 }
 `
@@ -127,7 +143,7 @@ vec3 starbursts(){
     if(point.z<.005)continue;
     vec2 q=(v-point.xy)*size/size.y;
     float r=length(q);
-    float reach=i==1?.155:.105;
+    float reach=i==1?.174:.12;
     if(r>reach)continue;
     // Four pairs of diffraction spikes in the plane of the aperture.
     vec2 a=abs(mat2(.99156,-.12963,.12963,.99156)*q);
@@ -136,7 +152,7 @@ vec3 starbursts(){
     vec2 spike=exp(-sep/width);
     float power=point.z*(spike.x+.59*spike.y)*(1.-smoothstep(.0,reach,r));
     power*=smoothstep(.3,1.3,r/max(.0001,point.w))/(1.+48.*r);
-    sum+=power*(i==1?vec3(.66,.72,.82):vec3(.95,.58,.24));
+    sum+=power*(i==1?vec3(.83,.87,1.):vec3(1.08,.68,.31));
   }
   return sum;
 }
