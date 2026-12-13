@@ -109,7 +109,18 @@ float block(int layer,vec3 n){
    vec2 uv=at.xy+vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)*.125)*p.z;
    sum+=layer==0?texture(sunDepth,vec4(uv,0.,z)):texture(indoorDepth,vec4(uv,float(layer-1),z));
  }
- return .125*sum;
+ float visible=.125*sum;
+ if(layer==0 && p.w>0. && visible>.0 && worldSurface.y<4.){
+   // The animal atlas uses exactly the same sun transform at lower
+   // resolution. Four bilinear comparisons soften moving silhouettes.
+   float body=0.;
+   for(int i=0;i<4;i++){
+     vec2 r=vec2(i<2?-.48:.48,(i&1)==0?-.48:.48);
+     body+=texture(indoorDepth,vec4(at.xy+r*p.w,4.,z-.00011));
+   }
+   visible=min(visible,.25*body);
+ }
+ return visible;
 }
 // Isotropic GGX with height-correlated masking. All radiance is scene-linear.
 void direct(vec3 n,vec3 view,vec3 l,vec3 flux){

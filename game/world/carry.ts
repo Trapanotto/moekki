@@ -348,6 +348,21 @@ export function firewood(parent: Group, p: Palette) {
   return woodGroup
 }
 
+// The carry and action rigs exchange the working hands below the picture
+// edge. Sitting down leaves both hands free to keep holding an object.
+export function handGesture(action?: Gesture) {
+  switch (action?.id) {
+    case 'bench':
+    case 'log':
+    case 'chair':
+    case 'pier':
+      return
+    default:
+      return action
+  }
+}
+export const handoff = 0.094
+
 export function carryHands(camera: PerspectiveCamera, p: Palette) {
   const rig = new Group()
   // Same near-field scale as the action rig, inside the walker's collision radius.
@@ -362,7 +377,13 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
   const grip = new Vector3(),
     offset = new Vector3()
   let velocity = 0,
+    lateral = 0,
+    forward = 0,
+    turn = 0,
+    wrist = 0,
+    fingertips = 0,
     sit = 0,
+    leftRaised = 1,
     equipped: Held = null,
     raised = 1
   return (
@@ -376,101 +397,181 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
   ) => {
     if (!view || hide) {
       rig.visible = false
-      velocity = 0
+      velocity = lateral = forward = turn = wrist = fingertips = 0
       return
     }
     if (!rig.visible) {
       equipped = held
-      raised = 1
+      raised = leftRaised = 1
     }
     rig.visible = true
+    action = handGesture(action)
+    const drinking = action?.id === 'sip'
+    const lamp = action?.id === 'lamp'
+    const progress = action?.progress ?? 0
+    const working = action && !lamp && (drinking || action.progress >= handoff)
+    const offHand = drinking
+    const leftBusy = lamp ? !s.lamp || progress >= handoff : s.lamp
+    if (leftBusy || (working && !offHand)) leftRaised = 0
+    else leftRaised = Math.min(1, leftRaised + dt / 0.23)
     // The action rig owns the working hands until the object is released.
     // Don't bring the previous prop back between sipping and carrying.
-    if (action && action.id !== 'lamp') {
-      const u = action.progress
-      const drinking = action.id === 'sip'
-      if (drinking || u > 0.108) {
-        equipped = held
-        raised = (action.id === 'coffee' || drinking) && held === 'coffee' ? 1 : 0
-        mug.cup.visible = log.visible = pail.body.visible = false
-        right.hide()
-        left.hide()
-        return
+    if (working) {
+      equipped = held
+      raised = (action?.id === 'coffee' || drinking) && held === 'coffee' ? 1 : 0
+      mug.cup.visible = log.visible = pail.body.visible = false
+      right.hide()
+      left.hide()
+      if (!offHand || leftBusy) return
+    } else if (action && !lamp) {
+      raised = Math.min(raised, 1 - action.progress / handoff)
+    } else if (lamp) {
+      if (progress < handoff && s.lamp) {
+        raised = Math.min(raised, 1 - progress / handoff)
+      } else {
+        equipped = null
+        raised = s.lamp ? Math.min(1, raised + dt / 0.25) : 1
       }
-      raised = Math.min(raised, 1 - u / 0.108)
-    }
-    if (action?.id === 'lamp') {
-      equipped = null
-      raised = 1
-      held = null
     }
     // Change props below the picture edge. Holding a number key or switching
     // back before the hand has settled simply reverses the current reach.
-    if (equipped !== held) {
+    if (!action && equipped !== held) {
       raised = Math.max(0, raised - dt / 0.17)
       if (raised === 0) equipped = held
     } else if (!action) raised = Math.min(1, raised + dt / 0.29)
-    const drop = 0.46 * (1 - smooth(0, 1, raised))
+    const reach = Math.max(1, 0.85 / camera.aspect)
+    const lower = 1 - smooth(0, 1, raised)
+    const drop = 0.49 * lower * reach
     const walking = view.mode === 'walk'
     const settle = 1 - Math.exp(-dt * 8)
     velocity += ((walking ? view.speed : 0) - velocity) * settle
     sit += (Number(!walking) - sit) * settle
-    // Use the interpolated footfall cycle. Only the arm swing amplitude
-    // eases in and out independently of the feet.
+    // Resolve velocity in the rib cage frame; the arms balance the body
+    // across the planted foot and trail a sudden change of direction.
+    const c = Math.cos(view.yaw),
+      sn = Math.sin(view.yaw)
+    const vx = walking ? (view.vx ?? 0) : 0,
+      vz = walking ? (view.vz ?? 0) : 0
+    const side = clamp((c * vx - sn * vz) / 2.42, -1, 1)
+    const ahead = clamp(-(sn * vx + c * vz) / 2.42, -1, 1)
+    lateral += (side - lateral) * settle
+    forward += (ahead - forward) * settle
+    turn += (clamp((view.turnRate ?? 0) / 2.2, -1, 1) - turn) * settle
     const walk = Math.min(1, velocity / 2.42),
       run = clamp((velocity - 2.42) / 2.1, 0, 1)
     const phase = view.stride ?? 0
-    const gait = walk + 0.33 * run
-    const swing = gait * Math.sin(phase),
+    const gait = walk + 0.31 * run
+    // A right heel strike coincides with the left arm reaching forward.
+    // The wrist and finger pads follow the shoulder at different rates.
+    const shoulder = -gait * Math.cos(phase + 0.21)
+    const cross = 1 - 0.43 * lateral * lateral + 0.21 * Math.min(0, forward)
+    const swing = -gait * Math.cos(phase - 0.13) * cross,
       bounce = gait * Math.cos(phase * 2 - 0.34)
+    wrist += (swing - wrist) * (1 - Math.exp(-dt * 14))
+    fingertips += (wrist - fingertips) * (1 - Math.exp(-dt * 9))
+    const weight = 0.009 * gait * Math.sin(phase - 0.29) - 0.016 * lateral
+    const drag = 0.036 * turn - 0.024 * (side - lateral)
+    const press = 0.022 * (ahead - forward)
     const breath = Math.sin(t * 1.58 + 0.17 * Math.sin(t * 0.67))
-    const drift = 0.0028 * breath - 0.0025 * bounce
-    const frame = clamp(camera.aspect / 1.56, 0.36, 1.13)
-    const reach = Math.max(1, 0.85 / camera.aspect)
-    function rest(sign: number) {
+    const drift = 0.0036 * breath - 0.0051 * bounce
+    const frame = clamp(camera.aspect / 1.56, 0.44, 1.23)
+    // Hands have a constant apparent reach across changes of lens.
+    rig.position.z =
+      rig.scale.z *
+      0.45 *
+      reach *
+      (1 - Math.tan((32 * Math.PI) / 180) / Math.tan((camera.fov * Math.PI) / 360))
+    const elbows = (sign: number, loaded: boolean) => {
+      const drive = sign * shoulder * (loaded ? 0.32 : 1)
+      const hand = sign < 0 ? left : right
+      hand.elbowOffset.set(
+        weight + 0.33 * drag + sign * (0.032 - 0.027 * drive + 0.034 * run),
+        0.038 * drive - 0.01 * bounce + 0.036 * run - drop * 0.65,
+        -0.092 * drive + press,
+      )
+    }
+    elbows(-1, equipped === 'wood')
+    elbows(1, !!equipped)
+    function rest(sign: number, fall = drop) {
       const hand = sign < 0 ? left : right
       const stride = sign * swing
-      const ease = 0.012 * Math.sin(t * 1.14 + sign * 1.19)
+      const follow = sign * wrist
+      const ease = 0.018 * Math.sin(t * 1.14 + sign * 1.19)
+      const idle = 1 - walk
+      const lead = idle * (0.65 * sign + 0.35 * Math.sin(0.91 * t + sign))
+      const arc = 0.01 * stride * stride + 0.008 * run
       hand.hold(
         [
-          sign * ((0.247 - 0.047 * sit) * frame + 0.004 * stride) + 0.004 * sign * breath,
-          (-0.264 - 0.003 * sign + 0.008 * sit) * reach + drift + 0.0035 * stride - drop,
-          (-0.414 + 0.012 * sign - 0.008 * sit) * reach - 0.018 * stride - 0.002 * breath,
+          sign * ((0.287 - 0.066 * sit + 0.016 * lead) * frame - 0.013 * stride + 0.004 * breath) +
+            weight +
+            drag,
+          (-0.273 - 0.003 * sign + 0.012 * sit) * reach + drift + arc + 0.005 * stride - fall + 0.002 * lead,
+          (-0.451 + 0.007 * sign - 0.008 * sit) * reach -
+            0.042 * stride -
+            0.003 * breath +
+            press +
+            0.012 * sign * turn +
+            0.014 * lead,
         ],
         [
-          -0.18 - 0.08 * sit + 0.04 * stride + ease,
-          sign * (0.5 - 0.04 * sign + 0.15 * sit + 0.039 * stride),
-          sign * (1.15 - 0.19 * sign + 0.1 * sit - 0.039 * stride + ease),
+          -0.205 -
+            0.08 * sit +
+            0.082 * follow +
+            0.14 * (follow - stride) +
+            ease -
+            0.21 * lower +
+            0.075 * lead,
+          sign * (0.47 - 0.04 * sign + 0.16 * sit + 0.068 * follow - 0.102 * lead) - 0.106 * turn,
+          sign * (2.04 - 0.097 * sign + 0.07 * sit - 0.134 * follow + ease - 0.178 * lead) + 0.068 * lateral,
         ],
-        0.345 + 0.11 * sit + ease - 0.035 * walk,
-        0.41,
+        0.744 + 0.042 * sit + ease - 0.048 * walk - 0.079 * run + 0.06 * sign * fingertips - 0.057 * lead,
+        0.73 + 0.16 * Math.sin(1.96 * t + sign),
+        sign * (0.092 * (wrist - fingertips) + 0.021 * Math.sin(2.84 * t + sign)),
       )
     }
 
+    const leftDrop = 0.36 * reach * (1 - smooth(0, 1, leftRaised))
+    if (offHand) {
+      rest(-1, leftDrop)
+      return
+    }
     mug.cup.visible = equipped === 'coffee'
     log.visible = equipped === 'wood'
     pail.body.visible = equipped === 'water'
-    if (s.lamp || action?.id === 'lamp') left.hide()
-    else if (equipped !== 'wood') rest(-1)
+    if (leftBusy) left.hide()
+    else if (equipped !== 'wood') rest(-1, Math.max(leftDrop, drop))
     if (equipped === 'wood') {
       const yaw = 0.72 + 0.019 * swing,
         roll = -0.049 + 0.008 * breath + 0.01 * bounce
-      log.position.set(0.046 + 0.005 * swing, -0.178 * reach + drift - drop, -0.568 * reach - 0.004 * bounce)
-      log.rotation.set(0.058 + 0.007 * bounce, yaw, roll, 'YXZ')
+      log.position.set(
+        0.046 + weight + 0.8 * drag,
+        -0.178 * reach + drift - drop,
+        -0.568 * reach - 0.008 * bounce + press,
+      )
+      log.rotation.set(0.058 + 0.014 * bounce, yaw - 0.082 * turn, roll + 0.021 * wrist, 'YXZ')
       for (const sign of [-1, 1]) {
         grip
           .set(sign * 0.11, -0.028, 0.044)
           .applyQuaternion(log.quaternion)
           .add(log.position)
         const hand = sign < 0 ? left : right
-        hand.hold(grip.toArray(), [0.26, yaw + 0.18 * sign, roll - sign * 1.36], 0.49, 0.17)
+        hand.hold(
+          grip.toArray(),
+          [0.26, log.rotation.y + 0.18 * sign, log.rotation.z - sign * 1.36],
+          0.49,
+          0.17,
+        )
       }
     } else if (equipped === 'water') {
       const { body, surface, clock } = pail
       const tilt = 0.16 + 0.024 * gait * Math.cos(phase - 0.58)
       const yaw = -0.25 + 0.018 * swing
-      grip.set(0.291 * frame + 0.008 * swing, -0.088 * reach + drift - drop, -0.59 * reach + 0.009 * swing)
-      body.rotation.set(tilt, yaw, 0.015 + 0.055 * swing, 'YXZ')
+      grip.set(
+        0.291 * frame + weight + drag,
+        -0.088 * reach + drift - drop,
+        -0.59 * reach - 0.023 * wrist + press,
+      )
+      body.rotation.set(tilt, yaw, 0.015 + 0.055 * fingertips + 0.08 * turn, 'YXZ')
       offset.set(0, 0.3, 0).applyQuaternion(body.quaternion)
       body.position.copy(grip).sub(offset)
       right.hold(grip.toArray(), [0.052, yaw, 1.525])
@@ -481,14 +582,14 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       surface.rotation.set(
         0.012 * Math.cos(2.2 * t) - 0.036 * gait * Math.cos(phase - 0.88),
         0,
-        -0.061 * swing,
+        -0.06 * swing - 0.073 * turn,
       )
     } else if (equipped === 'coffee') {
       const { cup, surface, steam } = mug
       cup.position.set(
-        0.139 * frame + 0.003 * swing,
+        0.139 * frame + 0.7 * (weight + drag),
         -0.177 * reach + drift - drop,
-        -0.442 * reach - 0.003 * swing,
+        -0.442 * reach - 0.009 * wrist + press * 0.5,
       )
       cup.rotation.set(0.078 + 0.013 * bounce, -0.12 + 0.011 * swing, -0.019 + 0.013 * Math.sin(t * 2.7))
       const fullness = s.coffee / 3

@@ -15,10 +15,11 @@ import {
 } from '../engine/index.ts'
 import { clamp, dockX, inHome, onPier, pitX, pitZ, shore, snow, type Grounds } from '../grounds.ts'
 import { boughs, clearance } from './branches.ts'
-import { berryBeds } from './understory.ts'
+import { berryBeds, willows } from './understory.ts'
 import { mineral } from './mineral.ts'
 import { banks, lakesidePath, settledSnow } from './snowbanks.ts'
 import { Batch, sequence, random, type Maps, type Palette } from './kit.ts'
+import { woodlandWind } from './wind.ts'
 
 export function trail(x: number, z: number) {
   return Math.min(
@@ -82,6 +83,7 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
     shadeUnder(x, z, 0.68, 0.71)
   for (let i = -1; i <= 1; i += 0.245) shadeUnder(-4.35, 1.31 + i, 0.54, 0.465)
   shadeUnder(pitX, pitZ, 1.52, 0.76)
+  for (const [x, z, h] of willows) shadeUnder(x, z, 0.33 + 0.43 * h, 0.54)
   for (const [x, z] of berryBeds) {
     shadeUnder(x, z, 0.74, 0.66)
     for (let j = 0; j < 6; j++) {
@@ -97,6 +99,48 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
   })
   const shade = spruce.clone()
   shade.color.setHex(0x435878)
+  const wind = { value: 0 },
+    clock = { value: 0 }
+  // Snow catches the light on the outside of each distant crown. Keep the
+  // bases dark so several rows of trees read as separate forest margins.
+  for (const tree of [shade, spruce]) {
+    tree.alphaToCoverage = true
+    tree.customize = (shader) => {
+      shader.uniforms.treeWind = wind
+      shader.uniforms.treeClock = clock
+      shader.vertexShader =
+        'uniform float treeWind,treeClock;\n' +
+        woodlandWind +
+        shader.vertexShader
+          .replace(
+            '/*deform*/',
+            `
+          vec3 air=breeze(treeClock,position,uv.y*.52);
+          transformed.xz+=air.xz*treeWind*uv.y*uv.y*.056;
+        `,
+          )
+          .replace(
+            'st=uv;',
+            `st=uv;
+          vColor*=(.47+1.12*uv.y)*(.82+.42*uv.x);
+        `,
+          )
+    }
+  }
+  const edge = sequence(679)
+  function remoteTree(x: number, y: number, z: number, w: number, h: number, tint: UnlitMaterial) {
+    const yaw = Math.atan2(-x, -z) + (edge() - 0.5) * 0.54
+    const g = new PlaneGeometry(w, h, 2, 3)
+    const points = g.attributes.position,
+      tex = g.attributes.uv
+    const lean = (edge() - 0.5) * 0.14
+    for (let j = 0; j < points.count; j++) {
+      const u = tex.getX(j),
+        v = tex.getY(j)
+      points.setXYZ(j, points.getX(j) + v * v * lean * h, points.getY(j), Math.sin(Math.PI * u) * w * 0.21)
+    }
+    stands.add(g, tint, x, y + h * 0.46, z, 0, yaw)
+  }
   function pine(x: number, y: number, z: number, height: number, far = false) {
     const size = height * (0.35 + random() * 0.19)
     const angle = random() * Math.PI
@@ -114,10 +158,11 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
           0,
           angle + turn,
         )
+    } else if (far) {
+      remoteTree(x, y, z, size, height, tint)
     } else {
       if (clearance(x, z) < size * 0.55) return
-      const depth = far ? 1 : 2
-      for (let i = 0; i < depth; i++)
+      for (let i = 0; i < 2; i++)
         stands.add(
           new PlaneGeometry(size, height),
           tint,
@@ -125,10 +170,9 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
           y + height * 0.47,
           z,
           0,
-          far ? 0 : angle + (i * Math.PI) / depth,
+          angle + (i * Math.PI) / 2,
         )
-      if (!far)
-        trunks.pole(p.bark, x, y + height * 0.28, z, height * 0.024, height * 0.63, 0, 0, height * 0.011, 7)
+      trunks.pole(p.bark, x, y + height * 0.28, z, height * 0.024, height * 0.63, 0, 0, height * 0.011, 7)
     }
     if (!far) shadeUnder(x, z, 0.66 + size * 0.68, 0.72)
     if (!far && Math.hypot(x, z) < 21) grounds.add(x, z, size * 0.27, size * 0.27)
@@ -140,8 +184,19 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
     if (r < 11.4 || (x < -4 && z < 5 && x > -18) || (x > -9 && x < 7 && z > 4 && z < 16) || r > 38) continue
     pine(x, snow(x, z), z, 3 + random() ** 1.4 * 10)
   }
-  const island = new UnlitMaterial({ color: '#12243e' })
-  const frost = new UnlitMaterial({ color: '#7d92b3', map: m.snow })
+  const frost = new UnlitMaterial({ color: '#91add5', map: m.snow })
+  frost.customize = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      'st=uv;',
+      `st=uv;
+      vec3 n=normalize(normal);
+      float rim=max(0.,dot(n,vec3(-.51,.79,.32)));
+      float bank=.12+.55*rim+.24*max(0.,n.y);
+      float waterline=smoothstep(-.12,.37,position.y);
+      vColor*=bank*mix(vec3(.18,.26,.34),vec3(.96,.98,1.),waterline);
+    `,
+    )
+  }
   const rand = sequence(4172)
   const beach = (x: number) =>
     -55 - 9 * Math.sin(x * 0.082) - 2.22 * Math.sin(x * 0.46) - 1.33 * Math.cos(x * 0.29)
@@ -149,23 +204,24 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
     const x = j * 2.89,
       z = beach(x)
     const h = 0.54 + 0.46 * rand() + 0.31 * Math.cos(x * 0.27)
-    mineral(trunks, island, x, -0.4, z - 3.6, 5.13, h + 0.26, 5.89, true, 2)
+    mineral(trunks, frost, x, -0.4, z - 3.6, 5.13, h + 0.26, 5.89, true, 2)
     mineral(trunks, frost, x, 0.075, z - 1.869, 3.85, h * 0.67, 4.74, true, 2)
+    for (let i = 0; i < 6; i++) {
+      const u = x + edge() * 2.89
+      const size = (0.59 + edge() ** 2 * 2.45) * (0.87 + 0.29 * Math.sin(u * 0.97))
+      remoteTree(
+        u,
+        0.13,
+        beach(u) + edge() * 2.5 - 1.85,
+        size * (0.54 + 0.33 * edge()),
+        size + 0.41,
+        edge() < 0.36 ? spruce : shade,
+      )
+    }
     for (let k = 0; k < 6; k++) {
       const xx = x + rand() * 2.89,
         zz = beach(xx) + rand() * 2.64
-      mineral(
-        trunks,
-        k % 4 ? island : frost,
-        xx,
-        0.021,
-        zz,
-        0.34 + rand() * 0.921,
-        0.134 + rand() * 0.341,
-        0.82,
-        true,
-        1,
-      )
+      mineral(trunks, frost, xx, 0.021, zz, 0.34 + rand() * 0.921, 0.134 + rand() * 0.341, 0.82, true, 1)
     }
   }
   for (let i = 0; i < 560; i++) {
@@ -199,18 +255,17 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
   stands.finish(scene, false)
   trunks.finish(scene)
   const stems = p.end.clone()
-  const wind = { value: 0 },
-    clock = { value: 0 }
   stems.customize = (shader) => {
     shader.uniforms.rockWind = wind
     shader.uniforms.rockTime = clock
     shader.vertexShader =
       'uniform float rockWind,rockTime;\n' +
+      woodlandWind +
       shader.vertexShader.replace(
         '/*deform*/',
         `
       float exposed=clamp(position.y-.23,0.,.68);
-      transformed.x+=exposed*exposed*rockWind*(.089+.052*sin(rockTime*2.74+position.z*3.-position.x*2.));
+      transformed.xz+=exposed*exposed*rockWind*.11*breeze(rockTime,position,exposed*.64).xz;
     `,
       )
   }

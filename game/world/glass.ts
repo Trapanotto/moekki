@@ -80,6 +80,14 @@ float dew(vec2 uv){
  q.y*=1.36;
  return (1.-smoothstep(.03,.21,length(q)))*step(.69,noise);
 }
+// Evaluate a slightly blurred image of the pendant reflected in the glass.
+// The two lobes are the bulb and the softer glow of the opaque shade.
+float glimmer(vec3 toBulb,vec3 reflected){
+ float along=dot(toBulb,reflected);
+ vec3 delta=toBulb-reflected*max(.0,along);
+ float d=dot(delta,delta);
+ return smoothstep(.08,.6,along)*(.69*exp(-d*86.)+.31*exp(-d*6.));
+}
 `
 export function glassSurface(pane: UnlitMaterial) {
   const glass = new UnlitMaterial({
@@ -106,18 +114,29 @@ export function glassSurface(pane: UnlitMaterial) {
        float frame=min(border.x,border.y);
        float cold=1.-smoothstep(.018,.17,frame);
        vec3 direction=normalize(vViewPosition);
-       float grazing=pow(max(0.,1.-abs(dot(direction,normalize(worldNormal)))),4.);
+       // Unlit panes have no lighting normal. Recover the plane on both
+       // sides, including the side walls rotated by a quarter turn.
+       vec3 plane=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
+       float grazing=pow(max(0.,1.-abs(dot(direction,plane))),4.);
+       vec3 reflected=reflect(-direction,plane);
        float frost=clamp(texture(frostMap,st).r*1.57,0.,1.);
        float moisture=humidity*(.21+.64*cold+.31*dew(st));
        vec3 ice=vec3(.32,.49,.64);
        if(gl_FrontFacing) {
+         diffuseColor.rgb*=vec3(.934,1.,1.16)*(1.-.23*cold);
+         diffuseColor.rgb+=vec3(.004,.018,.056);
          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.875,.714,.51)+ice*.47, frost*.77);
-         diffuseColor.rgb=mix(diffuseColor.rgb,ice,grazing*.43);
+         vec3 sky=mix(vec3(.161,.204,.29),ice,smoothstep(-.09,.37,reflected.y));
+         diffuseColor.rgb=mix(diffuseColor.rgb,sky,grazing*.73);
          float skyReturn=mix(.16,1.,smoothstep(1.2,5.7,length(vViewPosition)));
          diffuseColor.a=clamp(diffuseColor.a*skyReturn+.21*cold+.44*frost+moisture*.17+.25*grazing,.0,.99);
        }else{
+         bool sauna=worldSurface.z< -3.9;
+         vec3 ceiling=sauna?vec3(-1.002,2.754,-5.745):vec3(3.78,2.817,.24);
+         float sheen=glimmer(ceiling-worldSurface,reflected)*(sauna?.32:1.);
          diffuseColor.rgb=mix(ice,vec3(.87,.715,.485),moisture*.81);
-         diffuseColor.a=clamp(.024+.135*cold+.58*frost+.18*grazing+.49*moisture,.0,.79);
+         diffuseColor.rgb+=vec3(1.43,.69,.186)*sheen;
+         diffuseColor.a=clamp(.035+.15*cold+.62*frost+.2*grazing+.49*moisture+.34*sheen,.0,.79);
        }
      `,
         )

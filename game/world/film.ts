@@ -38,15 +38,21 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
     in vec2 v;
     void main(){
       vec3 sum=vec3(0.);float weight=0.;
-      for(int i=-7;i<=7;i++){
+      // The first pass downsamples the HDR image. Sample straddling
+      // scanlines to avoid flicker from moving subpixel light sources.
+      for(int i=-6;i<=6;i++){
         float k=float(i);
-        float f=exp(-.053*k*k);
-        vec3 c=texture(source,v+k*stepUV).rgb;
+        float f=exp(-.068*k*k);
+        vec2 uv=v+k*stepUV;
+        vec3 c;
         if(threshold){
-          // A soft knee attenuates dim surfaces while retaining warm highlights.
+          vec2 offset=vec2(0.,1./float(textureSize(source,0).y));
+          c=.5*(texture(source,uv-offset).rgb+texture(source,uv+offset).rgb);
+          // A soft knee passes only the brighter parts of the snow. A
+          // shoulder limits the halo around the hottest part of a fire.
           float peak=max(max(c.r,c.g),c.b);
-          c*=smoothstep(.39,1.04,peak)*min(1.,4./max(peak,.001));
-        }
+          c*=smoothstep(.53,1.19,peak)/(1.+.18*max(0.,peak-1.));
+        }else c=texture(source,uv).rgb;
         sum+=c*f;weight+=f;
       }
       pixel=vec4(sum/weight,1.);
@@ -87,10 +93,28 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
     // opaque hit. Smoothly truncate the halo when the lamp is behind a wall.
     float scatter(vec3 pos,vec3 ray,float distanceToSurface,float radius){
       vec3 delta=pos-cameraPose[3].xyz;
-      float t=clamp(dot(delta,ray),0.,distanceToSurface);
+      float centre=dot(delta,ray);
+      float t=clamp(centre,0.,distanceToSurface);
       vec3 miss=(delta-t*ray)/radius;
       float d=dot(miss,miss);
-      return (1.-smoothstep(1.,5.,d))*min(t,1.)/(1.+5.7*d);
+      float path=smoothstep(-.8,.26,(distanceToSurface-centre)/radius);
+      return path*(1.-smoothstep(1.,5.,d))*min(t,1.)/(1.+5.7*d);
+    }
+    // Integrate a short shaft of illuminated mist before the first opaque
+    // hit. Distance to the lamp axis gives the radius at closest approach;
+    // looking straight down the beam falls back to the midpoint of the ray.
+    float shaft(vec3 delta,vec2 tilt,vec3 ray,float stop){
+      vec3 axis=normalize(vec3(tilt.x,-1.,tilt.y));
+      float along=dot(ray,axis);
+      vec3 lateral=ray-axis*along;
+      float t=clamp((dot(delta,lateral)+.016*min(stop,2.))/(dot(lateral,lateral)+.032),0.,stop);
+      vec3 offset=ray*t-delta;
+      float height=dot(offset,axis);
+      float width=.128+.46*max(0.,height);
+      vec3 miss=(offset-height*axis)/width;
+      float beam=exp(-1.41*dot(miss,miss));
+      float extent=smoothstep(-.083,.147,height)*(1.-smoothstep(.72,2.33,height));
+      return beam*extent*smoothstep(0.,.52,t)/(1.+1.67*height*height);
     }
     vec3 atmosphere(vec3 p,vec3 c){
       vec3 pos=cameraPose[3].xyz;
@@ -99,12 +123,34 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       float depth=weather.x;
       float drift=weather.y;
       vec3 honey=vec3(1.,.434,.124);
-      vec3 fog=honey*(scatter(vec3(-2.17,2.52,-3.14),ray,stop,1.16)*.045+
-        scatter(vec3(4.,2.92,3.94),ray,stop,1.31)*.052+
-        scatter(vec3(-4.97,1.18,-1.67),ray,stop,.76)*.056+
-        scatter(vec3(-7.2,1.12,-14.),ray,stop,.63)*.051+
-        scatter(vec3(-9.2,1.12,-14.),ray,stop,.63)*.051);
-      fog+=vec3(1.,.275,.06)*weather.z*scatter(vec3(-2.7,.932,1.2),ray,stop,.88)*.084;
+      vec2 cabin=abs(pos.xz-vec2(4.,0.))-vec2(3.2,2.8);
+      vec2 sauna=abs(pos.xz-vec2(-2.2,-6.1))-vec2(2.2,1.8);
+      float outside=smoothstep(-.33,.32,min(max(cabin.x,cabin.y),max(sauna.x,sauna.y)));
+      if(outside<1.){
+        float shafts;
+        if(pos.z> -3.85){
+          shafts=.077*shaft(vec3(3.78,2.798,.24)-pos,vec2(0.),ray,stop)
+            +.041*shaft(vec3(2.799,3.25,-.683)-pos,vec2(-.25,-.22),ray,stop)
+            +.041*shaft(vec3(5.825,3.25,.017)-pos,vec2(0.),ray,stop);
+        }else{
+          shafts=.064*shaft(vec3(-1.002,2.706,-5.745)-pos,vec2(.014,-.1),ray,stop)
+            +.064*shaft(vec3(-2.88,2.706,-6.446)-pos,vec2(-.25,-.57),ray,stop);
+        }
+        c+=vec3(.71,.441,.236)*shafts*(1.-outside);
+      }
+      if(outside>0.){
+        vec3 fog=honey*(scatter(vec3(-2.17,2.52,-3.14),ray,stop,1.16)*.061+
+          scatter(vec3(4.,2.92,3.94),ray,stop,1.31)*.072+
+          scatter(vec3(-4.97,1.18,-1.67),ray,stop,.76)*.073+
+          scatter(vec3(2.11,.985,5.6),ray,stop,.73)*.059+
+          scatter(vec3(-1.12,1.18,7.93),ray,stop,.76)*.059);
+        if(pos.z< -3.||ray.z<-.4){
+          fog+=honey*.058*(scatter(vec3(-7.2,1.12,-14.),ray,stop,.63)+
+            scatter(vec3(-9.2,1.12,-14.),ray,stop,.63));
+        }
+        fog+=vec3(1.,.275,.06)*weather.z*scatter(vec3(-2.7,.932,1.2),ray,stop,.88)*.103;
+        c+=fog*(.72+1.36*depth)*outside;
+      }
       // Cold mist lies over the open water. Its height falls off toward the
       // camera so the pier, boat, fishing tackle and sky remain crisp.
       if(stop>6.){
@@ -115,7 +161,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
         float mist=layer*cloudPatch*(.43+.27*depth)*smoothstep(6.,39.,stop)*smoothstep(7.,16.,-at.z);
         c=mix(c,vec3(.126,.231,.316),mist);
       }
-      return c+fog*(.72+1.36*depth);
+      return c;
     }
     vec3 viewPosition(vec2 at){
       float d=texture(depthMap,at).r;
@@ -153,15 +199,16 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       float ao=0.;
       float radius=clamp(.275/-p.z,.0015,.091);
       vec2 dir=vec2(cos(angle),sin(angle));
-      for(int j=0;j<20;j++){
+      for(int j=0;j<16;j++){
         dir=mat2(-.737,-.676,.676,-.737)*dir;
-        vec2 diff=dir*vec2(size.y/size.x,1.)*radius*((float(j)+.7)/20.);
+        float f=(float(j)+.78)/16.;
+        vec2 diff=dir*vec2(size.y/size.x,1.)*radius*f*(.73+.27*f);
         vec3 delta=viewPosition(v+diff)-p;
         float len=length(delta);
-        float term=max(0.,dot(n,delta)/max(.001,len)-.105);
+        float term=max(0.,(dot(n,delta)-.0021)/max(.001,len)-.095);
         ao+=term*(1.-smoothstep(.024,.54,len));
       }
-      return clamp(1.-ao*.135,.32,1.);
+      return max(.36,exp(-ao*.203));
     }
     void main(){
       vec3 p=viewPosition(v);
@@ -176,14 +223,22 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       vec3 halo=texture(lightMap,v).rgb;
       c=atmosphere(p,c);
       vec3 broad=texture(softMap,v).rgb;
-      c+=halo*.174+broad*vec3(.164,.135,.126);
+      c+=halo*.189+broad*vec3(.165,.126,.102);
+      // Retain local contrast on the ice, warmer lights in the shoulder
+      // and a little blue fill in the darkest recesses of the timber.
+      float lum=dot(c,vec3(.2126,.7152,.0722));
+      vec3 toe=vec3(.0014,.0021,.0036)/(1.+20.*lum);
+      c=mix(vec3(lum),c,.935)+toe;
+      c*=.937+.081*smoothstep(.028,.26,lum);
+      float high=max(c.r,max(c.g,c.b));
+      c/=1.+.107*max(0.,high-1.12);
       // Moderate peripheral falloff around the optical axis.
       vec2 radius=v-.5;
-      c*=1.-.162*dot(radius,radius);
-      c=mix(vec3(dot(c,vec3(.21,.72,.07))),c,.91);
+      float r2=dot(radius,radius);
+      c*=1.-r2*(.202+.216*r2);
       pixel=vec4(c,1.);
       /*display*/
-      pixel.rgb+=(grain-.5)*.016;
+      pixel.rgb+=(grain-.5)*(.012-.007*smoothstep(.19,.82,lum));
     }`,
     {
       source: { value: sceneTarget.texture },

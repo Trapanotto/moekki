@@ -13,6 +13,7 @@ import {
   Vector2,
   Vector4,
 } from '../engine/index.ts'
+import { Ripples, wakeShader } from './ripples.ts'
 import { half, random, sequence } from './kit.ts'
 import type { Weather } from '../weather.ts'
 import { homes, type Point } from '../grounds.ts'
@@ -187,6 +188,7 @@ export function heavens(scene: Scene, sky: Texture) {
   dome.renderOrder = 6
   scene.add(dome)
 
+  const disturbances = new Ripples()
   const boat = { value: new Vector4(-10.25, -12.74, 0, 0) }
   const water = new LakeMirror(new PlaneGeometry(330, 158), {
     textureWidth: 1280,
@@ -198,6 +200,7 @@ export function heavens(scene: Scene, sky: Texture) {
         color: { value: null },
         time: { value: 0 },
         boat,
+        rings: { value: disturbances.values },
       },
       vertexShader: `uniform mat4 textureMatrix;
       out vec4 proj;out vec3 world;
@@ -209,6 +212,7 @@ export function heavens(scene: Scene, sky: Texture) {
       fragmentShader:
         field +
         moon +
+        wakeShader +
         `
       uniform sampler2D tDiffuse;uniform vec4 boat;uniform float cover;
       uniform float time;
@@ -237,8 +241,13 @@ export function heavens(scene: Scene, sky: Texture) {
         n+=.127*(noise(vec2(21.,97.)*p+time*1.37)-.5)*nearWave;
         n=n*(.712+wind*.49+cover*.5)+ripple;
         float lateral=noise(k*vec2(2.42,1.43)+time*.52)-.5;
+        vec3 waves=vec3(0.);
+        if(d<12. || length(off)<6.)waves=wavePacket(p,time);
         vec2 uv=proj.xy/proj.w;
-        uv+=clamp(vec2(.009*lateral,.044*n)*(.57+v.y),vec2(-.093),vec2(.093));
+        // Wind-aligned wavelets and the wakes share one reflection normal.
+        vec3 normal=normalize(vec3(.027*lateral+.086*waves.x,1.,.156*n+.086*waves.y));
+        vec2 refractUV=vec2(.009*lateral,.044*n)+waves.xy*.029;
+        uv+=clamp(refractUV*(.57+v.y),vec2(-.093),vec2(.093));
         // Filter the stretched reflection vertically along each capillary
         // wave. Keep a narrow horizontal footprint for slender silhouettes.
         vec2 ts=vec2(textureSize(tDiffuse,0));
@@ -247,16 +256,35 @@ export function heavens(scene: Scene, sky: Texture) {
         vec2 ext=vec2(.13,1.)*min(.008,slope*.31/ts.y);
         vec3 c=textureLod(tDiffuse,uv,lod).rgb*.50+
           .25*(textureLod(tDiffuse,uv-ext,lod).rgb+textureLod(tDiffuse,uv+ext,lod).rgb);
-        vec3 ray=reflect(-v,normalize(vec3(.027*lateral,1.,.156*n)));
+        vec3 ray=reflect(-v,normal);
         vec3 diff=ray-normalize(moonAxis);
         float glow=exp(-365.*dot(diff,diff));
         float spark=exp(-1750.*dot(diff,diff));
         c+=vec3(.88,.865,.72)*(.14*glow+.83*spark)*(1.-cover);
-        float fresnel=.14+.73*pow(1.-clamp(v.y+n*.091,0.,1.),4.);
+        // Stretched highlights from both lanterns on the dock.
+        if(abs(p.x+8.2)<10.&&abs(p.y+14.)<11.){
+          c+=lanternTrail(ray,vec3(-7.2,1.136,-14.),world)
+            +lanternTrail(ray,vec3(-9.2,1.136,-14.),world);
+        }
+        float fresnel=.12+.74*pow(1.-clamp(dot(v,normal),0.,1.),3.88);
         vec3 diffuse=vec3(.003,.019,.041)*(1.+.57*n);
-        vec3 foam=vec3(.28,.51,.65)*(wash+cover*cover*.2)*smoothstep(.57,.96,n);
+        vec3 foam=vec3(.16,.29,.34)*(.58*wash+cover*cover*.2)*smoothstep(.61,1.12,n)*(.34+.66*noise(p*45.+time*.38));
         diffuse=mix(diffuse,vec3(.095,.157,.244),cover*cover*smoothstep(2.,38.,d)*.72);
-        pixel=vec4(diffuse+fresnel*c+foam,1.);
+        vec3 result=diffuse+fresnel*c+foam+vec3(.028,.054,.077)*waves.z;
+        // A ragged shelf of milk-blue shore ice with a translucent leading lip.
+        if(p.y>-13. && abs(p.x)<36.){
+          float bank=-9.55+max(0.,-p.x-5.)*.6+sin(.6*p.x)*.46+sin(.18*p.x);
+          float depth=bank-p.y;
+          float edgeNoise=noise(p*3.54)+.26*noise(p*13.93)+.091*noise(p*61.);
+          float edge=.12+.52*edgeNoise-depth;
+          float slush=smoothstep(-.044,.014,edge);
+          float broken=smoothstep(.42,.91,noise(p*8.3)+.2*edgeNoise);
+          float lightIce=smoothstep(.012,.215,edge);
+          vec3 ice=mix(vec3(.052,.121,.186),vec3(.304,.421,.587),broken*.58+.42*lightIce);
+          ice+=vec3(.137,.195,.214)*exp(-abs(edge)*48.);
+          result=mix(result,ice+result*.21,slush*.85);
+        }
+        pixel=vec4(result,1.);
         /*display*/
       }`,
     },
@@ -265,7 +293,7 @@ export function heavens(scene: Scene, sky: Texture) {
   const reflection = water.getReflectionCamera()
   reflection.layers.set(0)
   reflection.layers.enable(2)
-  water.margin=.105
+  water.margin = 0.105
   water.renderOrder = 5
   water.rotation.x = -half
   water.position.z = -75
@@ -340,6 +368,7 @@ export function heavens(scene: Scene, sky: Texture) {
   snowfall.frustumCulled = false
   scene.add(snowfall)
   return {
+    disturbances,
     quality: (fine: boolean) => water.getRenderTarget().setSize(fine ? 1280 : 640, fine ? 720 : 360),
     update: (t: number, watch: boolean, weather: Weather, hull?: Point, speed = 0, fire = 1) => {
       wind.value.set(weather.travel, weather.wind)

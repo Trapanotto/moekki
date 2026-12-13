@@ -2,9 +2,11 @@
 
 Ein frei begehbarer Winterabend am See bei Inari. An der Feuerstelle zieht Kaffee, von der Saunabank aus sieht man den See, und über dem Steg bewegen sich Nordlichter. Du kannst bleiben, so lange du möchtest.
 
+[Gang zum Steg mit Spielton · 17 Sekunden](docs/spaziergang.mp4) · [Blick über den See](docs/see.jpg) · [Spiegelung beim Rudern](docs/ruder.jpg)
+
 ![Die Hütte am See und die Handschuhe beim Gehen](docs/haende.jpg)
 
-[23 Sekunden mit den neuen Handgriffen und Spielton](docs/rucksack.mp4) · [3D-Inventar](docs/rucksack.jpg) · [Sturmlaterne](docs/laterne.jpg) · [Emailletasse](docs/kaffeetasse.jpg) · [Abend am Kamin](docs/wohnraum.jpg)
+[23 Sekunden aus der ersten Rucksack-Version mit Spielton](docs/rucksack.mp4) · [3D-Inventar](docs/rucksack.jpg) · [Sturmlaterne](docs/laterne.jpg) · [Emailletasse](docs/kaffeetasse.jpg) · [Abend am Kamin](docs/wohnraum.jpg)
 
 [Vorher und nachher im interaktiven Vergleich](docs/vergleich/index.html) · [41 Sekunden im Spiel mit Ton](docs/winterabend.mp4) · [Erster Rundgang](docs/rundgang.mp4) · [Startansicht](docs/start.jpg) · [Kaffee](docs/kaffee.jpg) · [Aufguss](docs/aufguss.jpg) · [Wohnraum](docs/huette.jpg) · [Schneegestöber](docs/gestoeber.jpg) · [Nordlichter](docs/pier.jpg) · [Blick nach oben](docs/himmel.jpg) · [Mondlicht am Steg](docs/mondlicht.jpg) · [Ruderboot](docs/boot.jpg)
 
@@ -51,11 +53,11 @@ Im Fotomodus mit **B** die Blende öffnen und das Motiv in der Bildmitte anvisie
 
 Mit **P** hältst du beim Angeln den Fang für ein Foto fest. **Eingabe** lädt die Aufnahme als PNG herunter und legt sie im lokalen Album ab. Öffne mit **J** das Tagebuch und wähle „Fotoalbum öffnen“. Mit den Pfeiltasten blätterst du durch die letzten zwölf Fotos. Sie bleiben bei einem neuen Abend erhalten. Falls der Browser die lokale Datenbank sperrt, stehen neue Bilder nur bis zum Neuladen im Album. Die PNG-Downloads bleiben davon unabhängig.
 
-Wenn du still stehst, bewegen sich die behandschuhten Hände mit dem Atem. Beim Gehen folgen die Arme den Schritten. Im Freien siehst du auf der Grafikstufe „Hoch“ kleine Atemwolken. Im Fotomodus bleiben Hände und Atem ausgeblendet.
+Wenn du still stehst, bewegen sich die behandschuhten Hände mit dem Atem. Beim Gehen schwingen die Arme im Wechsel. Achte beim Drehen darauf, wie die Handgelenke nachgeben und die Laterne nachschwingt. Die Finger greifen für Holz, Eimer und Tasse unterschiedlich zu. Im Freien siehst du auf der Grafikstufe „Hoch“ kleine Atemwolken. Im Fotomodus bleiben Hände und Atem ausgeblendet.
 
 Der Browser speichert den Abend automatisch lokal nach Aktionen, regelmäßig beim Spielen und beim Pausieren. Der Abend beginnt auf dem verschneiten Weg mit Blick auf Steg, Sauna und Feuerstelle. Beim Neuladen kehrst du zu diesem Aussichtspunkt zurück. Fortschritt, Türstellungen und Inventar bleiben erhalten. Beim Fortsetzen aus der Pause bleibst du an Ort und Stelle. Die Einzeldatei und die Website haben getrennte Speicherbereiche. Ein neuer Abend ersetzt den Spielstand nach Rückfrage. Audio startet erst nach einer Eingabe. Unter Einstellungen kannst du das Gehtempo von 65 bis 135 Prozent anpassen und die standardmäßig ausgeschaltete Kopfbewegung aktivieren.
 
-Das Wetter wechselt im Lauf des Abends. Unter **Einstellungen → Wetter** kannst du auch „Sternenklar“, „Schneefall“ oder „Schneegestöber“ wählen. Der Schneeregler bestimmt die Niederschlagsmenge. Bei Neuschnee füllen sich Fußabdrücke langsam wieder. Halte Ausschau nach dem Schneehasen am Ufer und dem Gimpel auf der Veranda.
+Das Wetter wechselt im Lauf des Abends. Unter **Einstellungen → Wetter** kannst du auch „Sternenklar“, „Schneefall“ oder „Schneegestöber“ wählen. Der Schneeregler bestimmt die Niederschlagsmenge. Bei Neuschnee füllen sich Fußabdrücke langsam wieder. Zwischen den Fichten biegen sich Weiden und Gräser in den Böen. Wenn du den Eimer eintauchst oder das Ruder hebst, breiten sich im Spiegelbild der Nordlichter Wellenringe aus. Halte Ausschau nach dem Schneehasen am Ufer und dem Gimpel auf der Veranda.
 
 ## Technik
 

@@ -281,6 +281,11 @@ class Shapes {
   }
 }
 
+function animalShadow(n: Node3D) {
+  n.layers.set(1)
+  if (n instanceof Mesh) n.dynamicShadow = n.receiveShadow = true
+}
+
 function fox(scene: Scene, shadow: Vector4) {
   const root = joint(scene),
     body = joint(root, 0, 0.326)
@@ -419,7 +424,7 @@ function fox(scene: Scene, shadow: Vector4) {
       legs.push({ upper, lower, sign, front })
     }
   // The fox stays on land behind the beach and is hidden from the water camera.
-  root.traverse((node) => node.layers.set(1))
+  root.traverse(animalShadow)
   const route = new CatmullRomCurve3(
     [
       [-1.72, 4.03],
@@ -637,7 +642,7 @@ function hare(scene: Scene, shadow: Vector3) {
     limbs.push({ sign, ear, front, back })
   }
   mask.finish(head)
-  root.traverse((n) => n.layers.set(1))
+  root.traverse(animalShadow)
   // Each hop has a push-off, ballistic flight and a planted landing.
   const path = new CatmullRomCurve3(
     [
@@ -735,7 +740,7 @@ function bullfinch(scene: Scene) {
     feet.ell(0x361d18, 0.008, 0.002, s * 0.017, 0.019, 0.003, 0.005)
   }
   feet.finish(bird)
-  bird.traverse((o) => o.layers.set(1))
+  bird.traverse(animalShadow)
   const start = new Vector3(1.918, 1.578, 3.929),
     end = new Vector3(7.821, 2.164, 2.81)
   const path = new CatmullRomCurve3([

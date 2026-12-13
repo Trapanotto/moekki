@@ -39,6 +39,9 @@ export type View = {
   boat: Point
   speed: number
   stride?: number
+  vx?: number
+  vz?: number
+  turnRate?: number
   fade?: number
 }
 export async function landscape(canvas: HTMLCanvasElement) {
@@ -62,7 +65,7 @@ export async function landscape(canvas: HTMLCanvasElement) {
     },
   }
   const moon = new DirectionalLight(0x9bbaff, 1.32)
-  moon.position.set(-12, 15, -9)
+  moon.position.set(-7.4, 14.8, -22.3)
   moon.castShadow = true
   moon.shadow.mapSize.set(2048, 2048)
   Object.assign(moon.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 0.1, far: 63 })
@@ -100,6 +103,7 @@ export async function landscape(canvas: HTMLCanvasElement) {
     adaptation = 0
   function resize(high = fine) {
     fine = high
+    renderer.shadowMap.animate = high
     const w = innerWidth,
       h = innerHeight
     camera.aspect = w / h
@@ -193,8 +197,12 @@ export async function landscape(canvas: HTMLCanvasElement) {
     tracks.animate(t, weather)
     grass(t, weather.wind)
     const veil = weather.cover ** 2
-    ambient.intensity = 1.12 + veil * 0.32
-    moon.intensity = 1.36 - veil * 0.845
+    const aurora = (0.5 + 0.32 * Math.sin(0.065 * t) + 0.18 * Math.sin(0.17 * t)) * (1 - veil)
+    ambient.color.set(0x9dbeff)
+    ambient.color.g += 0.059 * aurora
+    ambient.color.r -= 0.014 * aurora
+    ambient.intensity = 1.075 + veil * 0.36
+    moon.intensity = 1.68 - veil * 1.11
     if (scene.fog instanceof FogExp2) {
       scene.fog.density = 0.0171 + veil * 0.041
       scene.fog.color.lerpColors(night, whiteout, veil)
@@ -203,6 +211,13 @@ export async function landscape(canvas: HTMLCanvasElement) {
     steamHouse(s, t, dt, weather.wind)
     yard.update(s, t, weather.wind, action)
     yard.boat(...(view?.boat ?? ([-10.25, -12.74, 0] as Point)), t, view?.mode === 'float' ? view.speed : 0)
+    sky.disturbances.update(
+      t,
+      yard.boat.oars,
+      view?.mode === 'float' ? view.speed : 0,
+      view?.mode === 'dip',
+      action?.id === 'water' && action.progress > 0.35 && action.progress < 0.65,
+    )
     bounce(t, s.fuel.pit, s.fuel.kiuas, s.fuel.hearth, fine)
     animate(s, t, dt, view, action, photo || fishing.active)
     carry(

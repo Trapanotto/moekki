@@ -15,8 +15,9 @@ import {
   mergeGeometries,
 } from '../engine/index.ts'
 import { gust } from '../weather.ts'
-import { doors, homes } from '../grounds.ts'
+import { dockX, doors, homes, start } from '../grounds.ts'
 import { Batch, sequence, tau, type Maps, type Palette } from './kit.ts'
+import { woodlandWind } from './wind.ts'
 
 // Shorten in the direction of a building instead of clipping vegetation with the camera.
 // Include the porch and the overhanging eaves in the exclusion volume.
@@ -29,6 +30,29 @@ export function clearance(x: number, z: number) {
     limit = Math.min(limit, Math.hypot(dx, dz))
   }
   return limit
+}
+
+// Bound the whole moving spray against a separating plane through the
+// nearest point of each roof. Outward growth can continue on the open side.
+function shelter(x: number, z: number, reach: number) {
+  const planes = []
+  for (const key of doors) {
+    const h = homes[key]
+    const dx = h.x - x,
+      dz = h.z + 0.51 - z
+    const u = Math.sign(dx) * Math.max(0, Math.abs(dx) - h.w / 2 - 0.72)
+    const v = Math.sign(dz) * Math.max(0, Math.abs(dz) - h.d / 2 - 1.23)
+    const r = Math.hypot(u, v)
+    if (r && r < 1.6 * reach) planes.push({ x: u / r, z: v / r, gap: r })
+  }
+  // Leave the path between the dock lamps and the approach from the
+  // forest open, including the exposed ends of the windward branches.
+  if (z < -3 && x > dockX + 1.3 && x < dockX + 2.5) planes.push({ x: -1, z: 0, gap: x - dockX - 1.03 })
+  const dx = start.x - x,
+    dz = start.z - z,
+    d = Math.hypot(dx, dz)
+  if (d > 0 && d < 3.9) planes.push({ x: dx / d, z: dz / d, gap: Math.max(d * 0.52, d - 1.36) })
+  return planes
 }
 
 export function boughs(m: Maps, p: Palette, trunks: Batch) {
@@ -46,15 +70,19 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
         for (let j = 0; j < pts.count; j++) {
           const u = pts.getX(j) + 0.5,
             v = pts.getY(j)
-          const mid = [0.56, 0.6, 0.52, 0.21][j % 4]
+          const mid = [0.56, 0.64, 0.56, 0.21][j % 4]
           if (!v) uv.setY(j, mid)
           const ridge = spine(u)
-          const reach = v * (v > 0 ? 1 - mid : mid) * 0.54
+          // Offset opposite fans so their tips do not meet in a mirror seam.
+          const reach = v * (v > 0 ? 1 - mid : mid) * (0.58 + 0.087 * side)
+          // Wrap each fan over the rib and down one flank, keeping the
+          // snow ridge closed when looking along a branch from the tip.
+          const arc = (1 - 0.72 * u * u) * (v > 0 ? 0.004 : v < 0 ? 0.21 + 0.037 * side : 0.079)
           pts.setXYZ(
             j,
-            u - Math.abs(reach) * u * (0.16 + 0.06 * side),
-            ridge.y + reach * (0.63 + side * 0.086 - u * 0.16),
-            ridge.z + side * reach * (0.56 + 0.4 * u),
+            u - Math.abs(reach) * u * (0.16 + 0.13 * side),
+            ridge.y + reach * (0.68 + side * 0.104 - u * 0.13) + (v === 0 ? 0.016 : 0),
+            ridge.z + side * (detailed ? arc : reach * (0.67 + 0.32 * u)),
           )
         }
         return g
@@ -73,33 +101,35 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
     shader.uniforms.wind = wind
     shader.vertexShader =
       'uniform vec2 wind;\n' +
+      woodlandWind +
       shader.vertexShader
         .replace(
           '/*deform*/',
           `
 
       vec3 base=instanceMatrix[3].xyz;
-      float phase=wind.x*2.04+dot(base,vec3(-.74,.81,.31));
-      float motion=(.29+.58*wind.y)*position.x*position.x;
-      float sway=sin(phase);
-      float curl=cos(phase*2.69+instanceMatrix[0].x);
-      // Snow compresses the fan by a different amount on each branch.
-      float spread=sin(base.y*34.+instanceMatrix[0].z*7.);
-      transformed.z+=spread*position.z*.19;
-      transformed.y+=spread*position.x*(.036*position.x-.09*position.z);
-      transformed.y+=motion*(.037*sway+.014*curl);
-      // A steady easterly and a smaller torsion of the hanging tips.
       vec3 axis=instanceMatrix[0].xyz;
-      vec3 lateral=instanceMatrix[2].xyz;
-      transformed.xz+=vec2(axis.x,lateral.x)*motion*(.029*wind.y+.024*sway)/max(.25,dot(axis,axis));
-      transformed.z+=position.y*motion*.13*curl;
+      float spread=sin(base.y*34.+axis.z*7.);
+      float weight=cos(34.2*base.x+axis.x*17.+base.y*6.);
+      float reach=position.x;
+      float sag=reach*(1.-reach);
+      // Loaded branches sag in the middle. The free leader rises again.
+      transformed.z+=spread*position.z*.21+weight*sag*.24;
+      transformed.y+=spread*reach*(.047*reach-.12*position.z)-sag*(.18+.21*weight);
+      vec3 air=breeze(wind.x,base+axis*reach*.42,.64*reach+.13*weight);
+      float flex=wind.y*reach*reach*(1.+.22*weight);
+      transformed.y+=flex*(.038*air.y-.017*air.x-axis.x*.007*air.x);
+      vec2 pressure=air.xz*.061*flex;
+      transformed.xz+=vec2(dot(pressure,axis.xz), dot(pressure,instanceMatrix[2].xz))
+        *inversesqrt(max(.01,dot(axis,axis)));
+      transformed.z+=position.y*flex*.17*air.y;
     `,
         )
         .replace(
           'st=uv;',
           `st=uv;
         // Light reaches the outer needles while the collar stays in shade.
-        vColor*=.53+.65*position.x+.93*position.y;
+        vColor*=max(.16,.53+.72*position.x+1.03*position.y);
       `,
         )
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -117,6 +147,8 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
     if (space < 0.25) return false
     const width = Math.min(radius, space * 0.88)
     if (width < h * 0.072) return false
+    const limits = shelter(x, z, radius)
+    const variation = sequence(Math.round(x * 7741 + z * 33123))
     const levels = 13 + Math.ceil(h * 1.24)
     const taper = h * 0.0132
     const lean = (rand() - 0.5) * width * 0.13
@@ -130,23 +162,38 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
     }
     trunks.add(stem, p.bark, x, y + h * 0.49, z)
     let phase = rand() * tau
-    const crown = 1.46 + 0.55 * Math.sin(phase)
+    const crown = 1.56 + 0.48 * Math.sin(phase)
+    const heavy = variation()
+    const broad = h < 3 ? 1 : 1.05 + 0.096 * variation()
+    const pathWidth = Math.max(0.3, Math.hypot(x - start.x, z - start.z) - 0.84)
     for (let layer = 0; layer < levels; layer++) {
       const f = layer / (levels - 1)
-      const reach = width * (1.07 - 0.88 * f ** crown) * (0.74 + 0.26 * rand())
+      const reach = radius * broad * (1.09 - 0.94 * f ** crown) * (0.75 + 0.25 * rand())
       const count = 8 + Math.floor(rand() * 3 - f * 3)
       phase += 2.399
       for (let i = 0; i < count; i++) {
         const a = phase + (i * tau) / count + rand() * 0.36
-        const l = reach * (0.63 + 0.39 * rand())
-        const origin = y + h * (0.105 + f * 0.879) + ((0.5 - rand()) * h) / levels
+        let l = reach * (0.64 + 0.38 * rand()) * (1 + 0.105 * Math.sin(a * 2 + phase * 0.055))
+        const origin = y + h * (0.105 + f * 0.879) + ((0.5 - rand()) * h * 0.84) / levels
+        const leanX = bend((origin - y) / h)
+        const droop = (1 - f) * (0.064 + 0.136 * heavy)
         const mat = new Matrix4().makeRotationFromEuler(
-          new Euler(rand() * 0.59 - 0.295, a, -0.18 + rand() * 0.43 + f * 0.15 + f ** 8 * 0.73, 'YXZ'),
+          new Euler(rand() * 0.66 - 0.33, a, -0.15 + rand() * 0.43 - droop + f * 0.13 + f ** 8 * 0.76, 'YXZ'),
         )
-        mat.scale(new Vector3(l, l * (0.81 + 0.38 * rand()), l))
-        mat.setPosition(x + bend((origin - y) / h), origin, z)
+        const thickness = 0.91 + 0.36 * rand()
+        for (const n of limits) {
+          const e = mat.elements
+          const axis = e[0] * n.x + e[2] * n.z
+          const across = Math.abs(e[8] * n.x + e[10] * n.z)
+          const vertical = Math.abs(e[4] * n.x + e[6] * n.z)
+          const extent = Math.max(0, axis) * 1.09 + across * 0.43 + vertical * 0.55 * thickness + 0.132
+          l = Math.min(l, (n.gap - leanX * n.x - 0.036) / extent)
+        }
+        if (origin < 3.5) l = Math.min(l, pathWidth * (0.86 + 0.12 * variation()))
+        mat.scale(new Vector3(l, l * thickness, l))
+        mat.setPosition(x + leanX, origin, z)
         matrices.push(mat)
-        const c = (0.68 + 0.55 * f) * (0.63 + 0.55 * rand()) * (1 + 0.26 * Math.cos(a + 0.52))
+        const c = (0.72 + 0.54 * f) * (0.63 + 0.55 * rand()) * (1 + 0.26 * Math.cos(a + 0.52))
         colors.push(new Color(0.205 * c, 0.334 * c, 0.511 * c))
       }
     }
@@ -216,70 +263,54 @@ function spruceTips() {
     if (j < 2) continue
     for (const sign of [-1, 1]) {
       const tip = b.clone()
-      tip.z += sign * (0.292 - 0.259 * x) * (0.84 + 0.41 * rnd())
-      tip.y -= 0.045 + 0.102 * rnd()
+      tip.z += sign * (0.282 - 0.257 * x) * (0.76 + 0.32 * rnd())
+      tip.y -= 0.032 + 0.093 * rnd()
       const elbow = a.clone().lerp(tip, 0.59)
       elbow.y += 0.031
       leaf(a, elbow, 0.008, 0x796758, 0.41)
       leaf(elbow, tip, 0.005, 0x5b6b4d, 0.75)
-      for (let k = 0; k < 13; k++) {
-        const pt = k < 6 ? a.clone().lerp(elbow, k / 6) : elbow.clone().lerp(tip, (k - 6) / 7)
+      for (let k = 0; k < 15; k++) {
+        const pt = k < 4 ? a.clone().lerp(elbow, k / 4) : elbow.clone().lerp(tip, (k - 4) / 10)
         const ang = k * 2.4 + j * 0.71
-        const reach = (0.027 + rnd() * 0.029) * (1 - 0.026 * k)
+        const reach = (0.017 + rnd() * 0.024) * (1 - 0.021 * k)
         const end = pt
           .clone()
           .add(new Vector3(0.024, Math.cos(ang) * reach, 0.015 * sign + Math.sin(ang) * reach))
-        leaf(pt, end, 0.0038, Math.cos(ang) > 0.83 ? 0xbfcfd4 : k % 3 ? 0x52855d : 0x315f50, ang + 0.93)
+        leaf(pt, end, 0.0021, Math.cos(ang) > 0.83 ? 0xbfcfd4 : k % 3 ? 0x52855d : 0x315f50, ang + 0.93)
       }
     }
   }
-  // Two small, lobed ledges of powder. Shaded skirts disappear into
-  // the needles. These share a draw and the exact deformation of the twig.
-  for (const [start, span, side] of [
-    [0.37, 0.174, -1],
-    [0.703, 0.124, 1],
-  ]) {
-    const rows: Vector3[][] = []
-    for (let j = 0; j <= 5; j++) {
-      const t = j / 5
-      const root = spine(start + span * t)
-      const r = Math.sqrt(t * (1 - t)) * 2 * (0.84 + 0.27 * rnd())
-      const row: Vector3[] = []
-      for (let k = -2; k <= 2; k++) {
-        const v = k / 2
-        const pt = root.clone()
-        pt.x += 0.014 * r * v
-        pt.z += r * (0.045 * v + side * 0.037)
-        pt.y += r * (0.034 - 0.041 * v * v + 0.014 * rnd() - side * v * 0.018)
-        row.push(pt)
-      }
-      rows.push(row)
-    }
-    for (let j = 0; j < 5; j++) {
-      for (const k of [0, 1, 2, 3]) {
-        const vertex = (i: number, n: number) => {
-          const v = rows[i][n]
-          pos.push(v.x, v.y, v.z)
-          const g = (i && i < 5 ? 1 : 0.51) * [0.21, 0.78, 1.1, 0.71, 0.18][n]
-          color.push(g, 0.97 * g, 0.91 * g)
-        }
-        if (j) {
-          vertex(j, k)
-          vertex(j + 1, k)
-          vertex(j, k + 1)
-        }
-        if (j < 4) {
-          vertex(j, k + 1)
-          vertex(j + 1, k)
-          vertex(j + 1, k + 1)
-        }
-      }
+  // A scalloped ridge of powder lies over the wooden rib. The edges hang
+  // below the snow sampled from the branch texture. Share the interior
+  // vertices across both faces so there is no open seam in the crest.
+  const indices = Array.from({ length: pos.length / 3 }, (_, i) => i)
+  const skirt = [0.17, 0.82, 1.16, 0.93, 0.46, 0.14]
+  const roof = [0.004, 0.046, 0.089, 0.078, 0.036, 0.002]
+  const columns = roof.length
+  for (let j = 0; j <= 10; j++) {
+    const t = j / 10,
+      x = 0.075 + t * 0.87
+    const root = spine(x)
+    const profile = (0.13 + Math.sin(t * Math.PI) ** 0.56) * (0.75 + rnd() * 0.36) * (1.26 - 0.64 * t)
+    const offset = profile * (rnd() - 0.5) * 0.069
+    for (let k = 0; k < columns; k++) {
+      const i = pos.length / 3
+      const side = (2 * k) / (columns - 1) - 1
+      pos.push(
+        x + profile * (rnd() - 0.5) * 0.044,
+        root.y + profile * (roof[k] + 0.023 * rnd()),
+        root.z + offset + profile * side * (0.073 + 0.023 * rnd()),
+      )
+      const g = skirt[k] * (0.82 + 0.25 * rnd()) * (j === 0 || j === 10 ? 0.43 : 1)
+      color.push(g, 0.97 * g, 0.92 * g)
+      if (j && k) indices.push(i - columns - 1, i - 1, i - columns, i - columns, i - 1, i)
     }
   }
   const geo = new Geometry()
   const uv: number[] = []
   for (let i = 0; i < pos.length; i += 3) uv.push(pos[i] * 4, (pos[i + 1] + pos[i + 2]) * 3)
   geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  geo.setIndex(indices)
   geo.setAttribute('color', new Float32BufferAttribute(color, 3))
   geo.setAttribute('uv', new Float32BufferAttribute(uv, 2))
   return geo

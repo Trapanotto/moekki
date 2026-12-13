@@ -34,9 +34,12 @@ export class LightRig {
   skyLight = new Color()
   groundLight = new Color()
   sunAxis = new Vector3()
+  private sunView = new Matrix4()
+  private sunProjection = new Matrix4()
   constructor(gl: WebGL2RenderingContext, sunSize = 2048, indoorSize = 768) {
     this.sunDepth = new ShadowArray(gl, sunSize, 1)
-    this.indoorDepth = new ShadowArray(gl, indoorSize, 4)
+    // Layer four is animated independently of the four static room lights.
+    this.indoorDepth = new ShadowArray(gl, indoorSize, 5)
   }
   update(shadow?: (view: Matrix4, projection: Matrix4) => void) {
     const store = (i: number, l: DirectionalLight | SpotLight, p: Matrix4, v: Matrix4) => {
@@ -57,7 +60,9 @@ export class LightRig {
       const p = new Matrix4()
         .makeScale(1 / right, 1 / top, -2 / (far - near))
         .setPosition(0, 0, -(far + near) / (far - near))
-      store(0, this.sun, p, look(world(this.sun), new Vector3()))
+      this.sunProjection = p
+      this.sunView = look(world(this.sun), new Vector3())
+      store(0, this.sun, p, this.sunView)
     }
     let layer = 0
     for (let i = 0; i < this.points.length; i++) {
@@ -81,6 +86,12 @@ export class LightRig {
         }
       }
     }
+  }
+  actors(draw?: (v: Matrix4, p: Matrix4) => void) {
+    this.params[3] = draw ? 1.2 / this.indoorDepth.width : 0
+    if (!draw) return
+    this.indoorDepth.begin(4)
+    draw(this.sunView, this.sunProjection)
   }
   bind(device: Device) {
     device.uniform('lightPosition', this.positions)

@@ -250,6 +250,7 @@ export class Mesh<M extends Material | Material[] = Material | Material[]> exten
   geometry: Geometry
   material: M
   castShadow = false
+  dynamicShadow = false
   receiveShadow = false
   frustumCulled = true
   constructor(g: Geometry, m: M) {

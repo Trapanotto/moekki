@@ -88,6 +88,10 @@ export class Player {
   private rise = 0
   private turn = 0
   private tilt = 0
+  private ax = 0
+  private az = 0
+  private yawInput = 0
+  private turnRate = 0
   private vx = 0
   private vz = 0
   private phase = 0.5
@@ -96,7 +100,16 @@ export class Player {
   private lift = 0
   private swaySide = 0
   private left = false
-  private previous = { x: this.view.x, y: this.view.y, z: this.view.z, lift: 0, side: 0 }
+  private previous = {
+    x: this.view.x,
+    y: this.view.y,
+    z: this.view.z,
+    lift: 0,
+    side: 0,
+    vx: 0,
+    vz: 0,
+    turnRate: 0,
+  }
   saved = { x: start.x, z: start.z, yaw: start.yaw, pitch: start.pitch }
   rowing = 0
   fishing: Fishing
@@ -125,6 +138,7 @@ export class Player {
   stop() {
     this.keys.clear()
     this.rise = this.turn = this.tilt = 0
+    this.ax = this.az = this.yawInput = this.turnRate = 0
     this.vx = this.vz = this.strideWeight = this.lift = this.swaySide = 0
     if (this.view.mode === 'walk') this.view.speed = 0
     this.rememberPose()
@@ -133,7 +147,16 @@ export class Player {
     const { x, y, z } = this.view
     this.lastPhase = this.phase + Number(this.left)
     this.oldBoat = this.view.boat
-    this.previous = { x, y, z, lift: this.lift, side: this.swaySide }
+    this.previous = {
+      x,
+      y,
+      z,
+      lift: this.lift,
+      side: this.swaySide,
+      vx: this.vx,
+      vz: this.vz,
+      turnRate: this.turnRate,
+    }
   }
   // Smooth the fixed 60 Hz walk between frames. The mouse stays immediate and
   // cosmetic head motion never affects movement, saves or interaction range.
@@ -145,6 +168,9 @@ export class Player {
     const cycle = this.phase + Number(this.left)
     const view: View = {
       ...v,
+      vx: blend(prev.vx, this.vx),
+      vz: blend(prev.vz, this.vz),
+      turnRate: blend(prev.turnRate, this.turnRate),
       stride: Math.PI * blend(this.lastPhase, cycle + (cycle < this.lastPhase ? 2 : 0)),
       yaw: v.yaw + (1 - alpha) * this.turn,
       pitch: v.pitch + (1 - alpha) * this.tilt,
@@ -152,6 +178,7 @@ export class Player {
       y: blend(prev.y, v.y) + (this.photo ? 0 : blend(prev.lift, this.lift)),
       z: blend(prev.z, v.z) - side * Math.sin(v.yaw),
     }
+    if (v.mode === 'walk') view.speed = Math.hypot(view.vx!, view.vz!)
     if (v.mode === 'float') {
       const [x, z, yaw] = this.oldBoat
       view.boat = [blend(x, v.boat[0]), blend(z, v.boat[1]), blend(yaw, v.boat[2])]
@@ -213,6 +240,7 @@ export class Player {
       this.transfer.from.yaw -= dx
       this.transfer.from.pitch = clamp(this.transfer.from.pitch - dy, -1.48, 1.48)
     }
+    this.yawInput -= dx
     this.view.yaw -= dx
     this.view.pitch = clamp(this.view.pitch - dy, -1.48, 1.48)
   }
@@ -311,6 +339,9 @@ export class Player {
     this.lower = clamp(this.lower + (this.fishing.phase === 'release' ? dt / 0.75 : -dt / 0.71), 0, 1)
     if (this.fishing.active) this.turn = this.tilt = 0
     this.look(this.turn, this.tilt)
+    // Only the wrists and cloth use this signal. Raw mouse aim is immediate.
+    this.turnRate = approach(this.turnRate, clamp(this.yawInput / Math.max(dt, 1e-5), -9, 9), 18, dt)
+    this.yawInput = 0
     const h = k('KeyD') - k('KeyA'),
       f = k('KeyW') - k('KeyS')
     if (v.mode === 'float') {
@@ -352,12 +383,20 @@ export class Player {
       s = Math.sin(v.yaw)
     const targetX = side * c - forward * s,
       targetZ = -forward * c - side * s
-    // Reach walking pace in a fraction of a second. Brake more quickly so
-    // letting go of W near a door or the pier doesn't feel like sliding on ice.
-    const response = !len ? 31 : this.vx * targetX + this.vz * targetZ < 0 ? 25 : 16
-    this.vx = approach(this.vx, targetX, response, dt)
-    this.vz = approach(this.vz, targetZ, response, dt)
-    if (!len && Math.hypot(this.vx, this.vz) < 0.025) this.vx = this.vz = 0
+    // Analytic critically damped velocity response. Carry acceleration
+    // through turns and pace changes instead of kicking on the first frame.
+    const reverse = this.vx * targetX + this.vz * targetZ < 0
+    const frequency = !len ? 57 : reverse ? 34 : fast ? 22 : 26
+    const easing = Math.exp(-frequency * dt)
+    const dx = this.vx - targetX,
+      dz = this.vz - targetZ
+    const jx = this.ax + frequency * dx,
+      jz = this.az + frequency * dz
+    this.vx = targetX + (dx + jx * dt) * easing
+    this.vz = targetZ + (dz + jz * dt) * easing
+    this.ax = (this.ax - jx * frequency * dt) * easing
+    this.az = (this.az - jz * frequency * dt) * easing
+    if (!len && Math.hypot(this.vx, this.vz) < 0.009) this.vx = this.vz = this.ax = this.az = 0
 
     const { x, z } = v
     // Brake the component pointing into the obstacle over the last few
@@ -380,26 +419,36 @@ export class Player {
           Math.abs(z - house.z - house.d / 2) < 0.43,
       )
     const stopAtWall = !h && pressingDoor && Math.abs(targetX) < Math.abs(targetZ) * 0.2
-    if (hitX || stopAtWall) this.vx = 0
+    if (hitX || stopAtWall) this.vx = this.ax = 0
     else v.x = nx
-    if (hitZ || stopAtWall) this.vz = 0
+    if (hitZ || stopAtWall) this.vz = this.az = 0
     else v.z = nz
     const dist = Math.hypot(v.x - x, v.z - z)
     v.speed = dt > 0 ? dist / dt : 0
     const walk = clamp(v.speed / walkSpeed, 0, 1)
     const run = clamp((v.speed - walkSpeed) / (runSpeed - walkSpeed), 0, 1)
     // One phase per footfall. Distance, not the key state, drives heel strikes.
-    const stepLength = 0.77 + 0.34 * walk + 0.45 * run
+    const transverse = Math.abs(c * this.vx - s * this.vz) / Math.max(0.01, v.speed)
+    const stepLength = (0.77 + 0.34 * walk + 0.45 * run) * (1 - 0.115 * transverse * transverse)
     this.phase += dist / stepLength
     if (this.phase >= 1) {
       this.phase -= 1
       this.left = !this.left
-      this.step(v.x, v.z, v.yaw, this.left, deckHeight(v.x, v.z) !== undefined, 0.8 * walk + 0.2 * run)
+      const toe = Math.atan2(
+        -(c * this.vx - s * this.vz),
+        Math.max(0.01, Math.abs(s * this.vx + c * this.vz)),
+      )
+      const bearing = v.yaw + 0.32 * toe + (this.left ? 0.074 : -0.074)
+      this.step(v.x, v.z, bearing, this.left, deckHeight(v.x, v.z) !== undefined, 0.8 * walk + 0.2 * run)
     }
     const angle = this.phase * Math.PI
     this.strideWeight = approach(this.strideWeight, sway && !this.photo ? walk : 0, 12, dt)
-    this.lift = -Math.cos(angle * 2) * (0.013 + 0.007 * run) * this.strideWeight
-    this.swaySide = (this.left ? -1 : 1) * Math.sin(angle + 0.28) * 0.006 * this.strideWeight
+    // The low point comes just after heel contact, then the head rises
+    // smoothly as the supporting leg straightens. Alternate the load slightly.
+    const supportLeg = this.left ? -1 : 1
+    const rise = -Math.cos(angle * 2 - 0.36) + 0.083 * Math.sin(angle * 4 - 0.72)
+    this.lift = rise * (0.0114 + 0.006 * run) * this.strideWeight * (1 + supportLeg * 0.025 * Math.sin(angle))
+    this.swaySide = supportLeg * Math.sin(angle + 0.28) * (0.007 + 0.002 * run) * this.strideWeight
     // A wider support area keeps frozen ripples out of the camera. A damped
     // spring then follows real changes in height without a kick at the first tread.
     const h0 = floor(v.x, v.z)

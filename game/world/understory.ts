@@ -10,6 +10,24 @@ import {
 } from '../engine/index.ts'
 import { inHome, shore, snow, onPier, type Point } from '../grounds.ts'
 import { Batch, sequence, tau, type Palette } from './kit.ts'
+import { woodlandWind } from './wind.ts'
+
+// Low twiggy willows punctuate the spruce margin. Keep a broad opening
+// between the dock and the first thickets on either side of the inlet.
+export const willows = [
+  [-7.81, 3.42, 0.68],
+  [-3.84, 5.36, 0.49],
+  [-6.3, -4.03, 0.6],
+  [-10.45, -5.32, 1.12],
+  [-6.11, -8.58, 0.79],
+  [-11.83, -3.78, 0.75],
+  [-12.44, 1.33, 0.84],
+  [8.89, 4.22, 0.74],
+  [5.12, 9.83, 0.72],
+  [-1.6, 11.39, 0.93],
+  [-8.61, 9.75, 0.85],
+  [8.59, -5.28, 0.76],
+]
 
 export const berryBeds = [
   [-7.36, 3.76, 0.49],
@@ -213,6 +231,74 @@ export function understory(scene: Scene, p: Palette) {
     if (x > -11 && x < -5.6) continue
     sedge(x, shore(x) - 0.086 - rnd() * 0.34, 0.39 + 0.48 * rnd(), true)
   }
+  // Each bent stem is a continuous triangular tube. Hoarfrost clings to
+  // the upper ridges. Copper-coloured buds sit on alternating side shoots.
+  const twig = sequence(96723)
+  function stemlet(points: Point[], radii: number[], tint: number, frost: number, base: number) {
+    const c = new Color(tint)
+    for (let j = 0; j < points.length; j++) {
+      const [x, y, z] = points[j]
+      const pt = points[Math.max(j - 1, 0)],
+        next = points[Math.min(j + 1, points.length - 1)]
+      const turn = Math.atan2(next[2] - pt[2], next[0] - pt[0])
+      const slope = Math.atan2(Math.hypot(next[0] - pt[0], next[2] - pt[2]), next[1] - pt[1])
+      const v = leaf.length / 3
+      for (let i = 0; i < 3; i++) {
+        const a = (i * tau) / 3
+        const dy = Math.cos(a) * Math.sin(slope),
+          dx = -Math.cos(a) * Math.cos(slope),
+          dz = Math.sin(a)
+        leaf.push(
+          x + radii[j] * (dx * Math.cos(turn) - dz * Math.sin(turn)),
+          y + radii[j] * dy,
+          z + radii[j] * (dx * Math.sin(turn) + dz * Math.cos(turn)),
+        )
+        const ice = (i === 0 ? 1 : 0.015) * frost * (0.37 + 0.63 * twig())
+        const light = (0.43 + (0.64 * j) / points.length) * (0.82 + 0.26 * twig())
+        shades.push(light * c.r + ice, light * c.g + ice, light * c.b + ice * 0.98)
+        bend.push(Math.max(0, y - base) ** 2 * 0.6)
+        if (j) {
+          const k = v + i,
+            l = v + ((i + 1) % 3)
+          index.push(k - 3, l - 3, k, k, l - 3, l)
+        }
+      }
+    }
+  }
+  for (const [x, z, h] of willows) {
+    const base = snow(x, z) - 0.089
+    for (let i = 0; i < 10; i++) {
+      const a = i * 2.4 + twig() * 0.44
+      const span = 0.14 + twig() * 0.45,
+        rise = h * (0.46 + 0.67 * twig())
+      const dx = Math.cos(a) * span,
+        dz = Math.sin(a) * span
+      const stem: Point[] = []
+      for (let j = 0; j <= 5; j++) {
+        const t = j / 5,
+          d = 0.08 + 0.91 * t ** 0.78
+        stem.push([x + dx * d + twig() * 0.042, base + rise * t, z + dz * d + twig() * 0.037])
+      }
+      stemlet(stem, [0.013, 0.01, 0.008, 0.006, 0.004, 0.0017], 0x8d4c35, 0.4, base)
+      for (let j = 2; j <= 4; j++) {
+        const [u, y, v] = stem[j]
+        const q = a + (j % 2 ? 1 : -1) * (0.47 + twig() * 0.76)
+        const l = 0.053 + twig() * 0.112,
+          sx = Math.cos(q) * l,
+          sz = Math.sin(q) * l
+        const end: Point = [u + sx, y + rise * (0.13 + twig() * 0.19), v + sz]
+        const joint: Point = [u + 0.67 * sx, y + 0.51 * (end[1] - y), v + 0.65 * sz]
+        stemlet([stem[j], joint, end], [0.0044, 0.0029, 0.0012], 0xd48445, 0.28, base)
+        if (twig() < 0.51) continue
+        const bud: Point = [end[0] + sx * 0.043, end[1] + 0.014, end[2] + sz * 0.044]
+        stemlet([end, bud, [bud[0], bud[1] + 0.012, bud[2]]], [0.003, 0.008, 0.0012], 0xb6713f, 0.78, base)
+      }
+    }
+    for (let j = 0; j < 4; j++) {
+      const a = tau * twig()
+      sedge(x + Math.cos(a) * 0.27, z + Math.sin(a) * 0.27, 0.23 + twig() * 0.16)
+    }
+  }
   const g = new Geometry()
   g.setAttribute('position', new Float32BufferAttribute(leaf, 3))
   g.setAttribute('color', new Float32BufferAttribute(shades, 3))
@@ -221,22 +307,22 @@ export function understory(scene: Scene, p: Palette) {
   g.computeVertexNormals()
   const blades = new SurfaceMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.91 })
   const gust = `
-    float ripple=sin(sedgeWind.x*2.74+position.z*3.-position.x*2.);
-    float wave=cos(sedgeWind.x*1.83-position.x*1.86+position.z*.91);
-    vec2 sway=vec2(.83+.5*ripple+.18*wave,.22*wave);
     float drift=clamp(position.y-.28,.0,.77);
+    vec2 sway=breeze(sedgeWind.x,position,drift*.46).xz;
     transformed.xz+=sway*drift*drift*sedgeWind.y*.047;
   `
   blades.customize = (shader) => {
     shader.uniforms.sedgeWind = wind
     shader.vertexShader =
       'layout(location=9) in float bend;uniform vec2 sedgeWind;\n' +
+      woodlandWind +
       shader.vertexShader.replace(
         '/*deform*/',
         gust +
           `
     float force=sedgeWind.y*bend*.061;
-    transformed.xz+=force*sway;transformed.y-=force*force;`,
+    vec3 air=breeze(sedgeWind.x,position,drift*.46+.55*bend);
+    transformed.xz+=force*air.xz;transformed.y-=force*force*air.x;`,
       )
   }
   const grass = new Mesh(g, blades)
@@ -249,7 +335,8 @@ export function understory(scene: Scene, p: Palette) {
     const bark = n.material.clone()
     bark.customize = (shader) => {
       shader.uniforms.sedgeWind = wind
-      shader.vertexShader = 'uniform vec2 sedgeWind;\n' + shader.vertexShader.replace('/*deform*/', gust)
+      shader.vertexShader =
+        'uniform vec2 sedgeWind;\n' + woodlandWind + shader.vertexShader.replace('/*deform*/', gust)
     }
     n.material = bark
   })

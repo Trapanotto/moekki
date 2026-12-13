@@ -1,13 +1,13 @@
 import {
   CatmullRomCurve3,
   CylinderGeometry,
-  Float32BufferAttribute,
   Group,
   Mesh,
   Quaternion,
   RepeatWrapping,
   SurfaceMaterial,
   Vector3,
+  Vector4,
   type Shader,
   mergeGeometries,
   smoothstep,
@@ -95,7 +95,7 @@ function hide(finger: boolean) {
   const map = painted(w, h, (c) => {
     c.fillStyle = '#c28049'
     c.fillRect(0, 0, w, h)
-    function panel(outline: string, fill?: string, thread = '#dfb177') {
+    function panel(outline: string, fill?: string, thread = '#f3c88d') {
       const path = new Path2D(outline)
       c.save()
       if (fill) {
@@ -103,39 +103,77 @@ function hide(finger: boolean) {
         c.fill(path)
       }
       c.lineJoin = c.lineCap = 'round'
+      c.strokeStyle = '#51271146'
+      c.lineWidth = 17
+      c.stroke(path)
       c.strokeStyle = '#4b2416'
-      c.lineWidth = 6
+      c.lineWidth = 8
       c.stroke(path)
-      c.translate(2, 2)
-      c.lineWidth = 2.8
-      c.strokeStyle = '#eead72'
-      c.stroke(path)
-      c.translate(6, 5)
+      c.translate(3, 3)
       c.lineWidth = 4
-      c.strokeStyle = '#67341d'
-      c.setLineDash([10, 9])
+      c.strokeStyle = '#f8be7a'
+      c.stroke(path)
+      c.translate(8, 6)
+      c.lineWidth = 6
+      c.strokeStyle = '#552712'
+      c.setLineDash([11, 10])
       c.stroke(path)
       c.strokeStyle = thread
-      c.lineWidth = 2.6
-      c.setLineDash([8, 11])
+      c.lineWidth = 3.8
+      c.setLineDash([10, 11])
       c.stroke(path)
+      c.restore()
+    }
+    // A soft shadow inside a compressed fold and a worn, raised lip. The
+    // irregular taper keeps the creases separate from the stitched seams.
+    function crease(x: number, y: number, dx: number, dy: number, depth: number) {
+      c.save()
+      c.translate(x, y)
+      c.rotate(Math.atan2(dy, dx))
+      const length = Math.hypot(dx, dy)
+      for (const [i, shade] of ['#4929162c', '#57261675', '#ffe0b267'].entries()) {
+        const fade = c.createLinearGradient(0, 0, length, 0)
+        fade.addColorStop(0, '#62301a00')
+        fade.addColorStop(0.53, shade)
+        fade.addColorStop(1, '#62301a00')
+        c.strokeStyle = fade
+        c.lineWidth = [13, 4, 3.1][i]
+        if (i === 2) c.translate(0, 3)
+        c.beginPath()
+        c.moveTo(0, 0)
+        c.bezierCurveTo(length * 0.37, depth, length * 0.65, depth * 0.29, length, 0)
+        c.stroke()
+      }
       c.restore()
     }
     if (finger) {
       panel('M15 -10 Q22 205 19 327 Q22 495 100 501 Q181 485 177 327 L175 -10', '#b9733d')
       panel('M212 -10 L210 340 Q219 471 289 485 Q360 469 366 335 L369 -10', '#a95f31')
-      for (const y of [185, 204, 316, 329]) {
-        c.beginPath()
-        c.moveTo(37, y)
-        c.quadraticCurveTo(107, y + rnd() * 29, 164, y - 3)
-        c.strokeStyle = '#71351366'
-        c.lineWidth = 3
-        c.stroke()
-      }
+      for (const y of [177, 194, 204, 316, 329])
+        for (const x of [26, 218]) crease(x + rnd() * 27, y, 96 + 36 * rnd(), rnd() * 24 - 12, 22 * rnd())
     } else {
       // Three narrow darts run toward the knuckles. The palm reinforcement
       // borders the thumb web and wraps over the heel of the hand.
       panel('M5 -22 Q73 283 22 560 M506 -22 Q464 236 518 560')
+      for (const sign of [-1, 1]) {
+        for (let i = 0; i < 7; i++)
+          crease(
+            253 + sign * (135 + 57 * rnd()),
+            149 + i * 29,
+            sign * (-96 - 41 * rnd()),
+            73 * rnd() - 36,
+            22 * rnd() - 11,
+          )
+        for (let i = 0; i < 3; i++)
+          crease(
+            267 + sign * (134 + 38 * rnd()),
+            342 + i * 16,
+            sign * (-83 - 50 * rnd()),
+            46 + rnd() * 24,
+            19,
+          )
+      }
+      for (let i = 0; i < 4; i++) crease(74 + i * 102, 414, 91, 16 * rnd() - 8, 20)
       for (const x of [182, 254, 326])
         panel('M' + x + ' 148 q' + (x - 254) * 0.58 + ' 122 ' + (x - 254) * 0.26 + ' 233')
       panel('M559 36 C559 184 657 104 694 263 C735 400 873 345 923 211 L957 34 Z', '#a86235')
@@ -178,9 +216,9 @@ function hide(finger: boolean) {
   return new SurfaceMaterial({
     map,
     bumpMap: map,
-    bumpScale: 0.00027,
+    bumpScale: 0.00041,
     roughnessMap: map,
-    roughness: 0.62,
+    roughness: 0.56,
   })
 }
 
@@ -224,7 +262,10 @@ function palmShape() {
     const back = Math.max(side, 0)
     const knuckles =
       Math.cos(((y - 12) * tau) / 23) * 2.3 * smoothstep(-z, -13, 18) * smoothstep(thickness, 0, 10)
-    const fold = thickness ? Math.sin(z * 0.41 + 3.2 * h) * 1.2 + Math.cos(9 * a + 0.19 * z) : 0
+    const tuck = Math.exp(-(((z - 55 + 9 * h) / 14) ** 2))
+    const fold = thickness
+      ? Math.sin(z * 0.41 + 3.2 * h) * (1.28 + 1.65 * tuck) + Math.cos(9 * a + 0.19 * z)
+      : 0
     const pad = Math.exp(-((y - 19) ** 2 + (z - 38) ** 2) / 630) * 15
     const x = cx + side * (thickness + fold) + back * knuckles + Math.min(side, 0) * pad
     position.setXYZ(i, x / 1000, y / 1000, (z + Math.min(0, y) * Math.min(0, z) * 0.011) / 1000)
@@ -239,7 +280,7 @@ function fingerShape(index: number, open: number) {
   const thumb = index === 4
   const y = [35, 12, -11, -32, 0][index]
   const r = [12.25, 12.15, 11.6, 10.5, 15.3][index]
-  const length = [0.99, 1.06, 1, 0.89, 1][index]
+  const length = [0.96, 1.06, 1, 0.89, 1][index]
   const closed: Point[] = thumb
     ? [
         [30, 13, 59],
@@ -262,10 +303,10 @@ function fingerShape(index: number, open: number) {
     ? [
         [30, 13, 59],
         [16, 27, 46],
-        [4, 44, 37],
-        [-7, 56, 27],
-        [-16, 63, 11],
-        [-20, 66, -4],
+        [9, 43, 34],
+        [4, 56, 17],
+        [-1, 62, 0],
+        [-7, 64, -16],
       ]
     : [
         [45, 0, 1],
@@ -329,13 +370,9 @@ function makePattern() {
   fingers.setAttribute('shape', extended.attributes.position)
   fingers.setAttribute('bend', relaxed.attributes.position)
   fingers.setAttribute('track', extended.attributes.normal)
-  // A relaxed hand opens from the index finger down to the little finger.
-  // Store one offset per vertex in the unused colour channel.
-  const curl = new Float32Array(fingers.attributes.position.count)
-  const count = curl.length / 5
-  for (const [i, amount] of [0.15, 0.035, -0.076, -0.17, -0.19].entries())
-    curl.fill(amount, i * count, (i + 1) * count)
-  fingers.setAttribute('color', new Float32BufferAttribute(curl, 1))
+  // The fingertip normals can turn through almost 180° when taking hold.
+  // Use the relaxed normals as a halfway pose in the spare colour channel.
+  fingers.setAttribute('color', relaxed.attributes.normal)
   return {
     fingers,
     palm: palmShape(),
@@ -359,24 +396,26 @@ export function hands(parent: Group, p: Palette) {
   function build(sign: number) {
     const palm = new Group()
     const leather = pattern.leather.clone()
-    const grip = { value: 0 },
-      ease = { value: 0 }
+    const curl = { value: new Vector4() },
+      thumb = { value: 0 }
     leather.customize = (shader) => {
-      shader.uniforms.grip = grip
-      shader.uniforms.ease = ease
+      shader.uniforms.curl = curl
+      shader.uniforms.thumb = thumb
       deform(
         shader,
         `
-        uniform float grip,ease;
+        uniform vec4 curl;
+        uniform float thumb;
         layout(location=9) in vec3 bend;
         layout(location=10) in vec3 shape;
         layout(location=11) in vec3 track;
       `,
         `
         // A quadratic path keeps the fingertips outside the palm mid-reach.
-        float f=clamp(grip+color.r*ease,0.,1.);
+        int finger=gl_VertexID/${pattern.fingers.attributes.position.count / 5};
+        float f=clamp(finger==4 ? thumb : curl[min(3,finger)],0.,1.);
         transformed=mix(position,shape,f)+4.*f*(1.-f)*(bend-.5*(position+shape));
-        vec3 adjustedNormal=normalize(mix(normal,track,f));
+        vec3 adjustedNormal=normalize(mix(normal,track,f)+4.*f*(1.-f)*(color-.5*(normal+track)));
       `,
       )
     }
@@ -415,23 +454,33 @@ export function hands(parent: Group, p: Palette) {
     const local = new Quaternion(),
       rest = new Quaternion(),
       forward = new Vector3(0, 0, 1)
+    const elbowOffset = new Vector3()
     return {
+      elbowOffset,
       hide() {
         sleeve.visible = palm.visible = false
       },
-      hold(point: Point, rotation: Point = [0, 0, 0], open = 0, relax = 0) {
+      hold(point: Point, rotation: Point = [0, 0, 0], open = 0, relax = 0, trail = 0) {
         sleeve.visible = palm.visible = true
         palm.position.set(...point)
         palm.rotation.set(...rotation, 'YXZ')
-        grip.value = Math.min(1, Math.abs(open))
-        ease.value = relax
+        // The outer fingers rest closer to the palm and follow the index
+        // with a slight delay. All five close together around a handle.
+        const f = Math.abs(open)
+        curl.value.set(
+          f + 0.119 * relax + 0.65 * trail,
+          f + 0.042 * relax + 0.14 * trail,
+          f - 0.058 * relax - 0.33 * trail,
+          f - 0.144 * relax - 0.84 * trail,
+        )
+        thumb.value = f - 0.19 * relax + 0.24 * trail
         const q = palm.quaternion
         wrist
           .set(sign * 0.042, -0.015, 0.09)
           .applyQuaternion(q)
           .add(palm.position)
         const side = smoothstep(wrist.y, -0.082, 0.055)
-        elbow.set(sign * (0.392 + 0.37 * side), -0.466 + 0.645 * side, 0.012)
+        elbow.set(sign * (0.392 + 0.37 * side), -0.466 + 0.645 * side, 0.012).add(elbowOffset)
         local.set(-q.x, -q.y, -q.z, q.w)
         arm.copy(elbow).sub(wrist).normalize().applyQuaternion(local)
         arm.x *= sign

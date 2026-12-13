@@ -90,6 +90,7 @@ export class Renderer {
   private lights: LightRig
   private items = new WeakMap<Mesh, Item[]>()
   private active: Item[] = []
+  private actors: Item[] = []
   private scene!: Scene
   private mirror?: LakeMirror
   private target: RenderTarget | null = null
@@ -109,7 +110,7 @@ export class Renderer {
     memory: Device['memory']
     reset: () => void
   }
-  shadowMap = { needsUpdate: true }
+  shadowMap = { needsUpdate: true, animate: false }
   toneMappingExposure = 1
   constructor({
     canvas,
@@ -171,7 +172,7 @@ export class Renderer {
       for (const i of this.list(o)) {
         this.variant(i, false, false)
         if (!this.target) this.variant(i, false, true)
-        if (o.castShadow) this.variant(i, true, false)
+        if (o.castShadow || (o.dynamicShadow && !i.style.transparent)) this.variant(i, true, false)
       }
     })
     await this.device.prepare()
@@ -180,7 +181,10 @@ export class Renderer {
     if (!o.visible) return
     if (o instanceof Mesh) {
       if (o instanceof LakeMirror) this.mirror = o
-      for (const item of this.list(o)) this.active.push(item)
+      for (const item of this.list(o)) {
+        this.active.push(item)
+        if (o.dynamicShadow && !item.style.transparent) this.actors.push(item)
+      }
     } else if (o instanceof PointLight) this.lights.points.push(o)
     else if (o instanceof HemisphereLight) this.lights.sky = o
     else if (o instanceof DirectionalLight) this.lights.sun = o
@@ -311,12 +315,28 @@ export class Renderer {
   render(scene: Scene, camera: Camera) {
     this.scene = scene
     scene.updateWorldMatrix(false, true)
-    this.active.length = 0
+    this.active.length = this.actors.length = 0
     this.lights.points.length = 0
     this.mirror = undefined
     this.collect(scene)
     this.lights.update(
       this.shadowMap.needsUpdate ? (v, p) => this.paint(v, p, camera.layers.mask, true, false) : undefined,
+    )
+    this.lights.actors(
+      this.shadowMap.animate && this.actors.length
+        ? (v, p) => {
+            // Moving casters never enter the cached static shadow pass.
+            this.pass++
+            this.mirrored = false
+            this.view = v
+            this.projection = p
+            const planes = frustum(new Matrix4().multiply(p, v))
+            for (const item of this.actors) {
+              const mesh = item.mesh
+              if (mesh.layers.mask & camera.layers.mask && inFrame(mesh, planes)) this.draw(item, true)
+            }
+          }
+        : undefined,
     )
     this.shadowMap.needsUpdate = false
     const view = camera.matrixWorld.clone().invert(),

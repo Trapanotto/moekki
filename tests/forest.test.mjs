@@ -3,7 +3,39 @@ import assert from 'node:assert/strict'
 import { Matrix4, UnlitMaterial, Scene, Vector3 } from '../game/engine/index.ts'
 import { Batch } from '../game/world/kit.ts'
 import { boughs, clearance } from '../game/world/branches.ts'
-import { homes } from '../game/grounds.ts'
+import { homes, dockX, start } from '../game/grounds.ts'
+import { willows } from '../game/world/understory.ts'
+
+test('the sauna spruce grows out to the open side and leaves the dock approach clear', () => {
+  const forest = new Scene()
+  const factory = boughs({ branch: null }, { bark: new UnlitMaterial() }, new Batch())
+  const x = -6.19,
+    z = -4.8
+  assert.ok(factory.plant(x, 0.3, z, 7.5, 2.24))
+  factory.finish(forest)
+  const matrix = new Matrix4(),
+    point = new Vector3()
+  let widest = 0
+  for (const mesh of forest.children) {
+    const pos = mesh.geometry.attributes.position
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix)
+      for (let j = 0; j < pos.count; j++) {
+        point.fromBufferAttribute(pos, j).applyMatrix4(matrix)
+        assert.ok(point.x > dockX + 1 && clearance(point.x, point.z) > 0)
+        widest = Math.max(widest, point.z - z)
+      }
+    }
+  }
+  assert.ok(widest > clearance(x, z))
+})
+
+test('willow stands keep clear of the arrival point and the buildings', () => {
+  for (const [x, z] of willows) {
+    assert.ok(clearance(x, z) > 0.9)
+    assert.ok(Math.hypot(start.x - x, start.z - z) > 1.5)
+  }
+})
 
 test('all spruce vertices stay outside the eaves, even for the two old intersecting trunk sites', () => {
   const scene = new Scene()

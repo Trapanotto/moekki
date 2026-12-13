@@ -13,7 +13,7 @@ import type { Evening } from '../evening.ts'
 import { pitX, pitZ, targets, clamp, type Point } from '../grounds.ts'
 import { Batch, glow, tau, type Palette } from './kit.ts'
 import { hands } from './hands.ts'
-import { coffee, firewood } from './carry.ts'
+import { coffee, firewood, handGesture, handoff } from './carry.ts'
 import { stormlight } from './stormlight.ts'
 import type { lodge } from './lodge.ts'
 import type { shoreLife } from './shore.ts'
@@ -108,17 +108,19 @@ export function rituals(
   }
   let settle = 0
   return (s: Evening, t: number, dt: number, v?: View, action?: Gesture, photo = false) => {
+    action = handGesture(action)
     const a = action?.id,
       u = action?.progress ?? 0
     const pouring = a === 'coffee' ? u : 0,
       drinking = a === 'sip' ? u : 0
-    const pickup = envelope(pouring, 0.217, 0.789)
+    const pickup = envelope(pouring, 0.217, 0.789) * smooth(handoff, 0.184, pouring)
     const tilt = envelope((pouring - 0.1) / 0.78, 0.213, 0.752)
     const lift = envelope(drinking, 0.424, 0.59)
     const moving = v?.mode === 'walk' ? v.speed : 0
     settle += (Math.min(1, moving / 2.4) - settle) * (1 - Math.exp(-dt * 8))
     const stride = v?.stride ?? 0
-    const sway = 0.0026 * Math.sin(t * 1.91) + settle * 0.006 * Math.sin(stride * 2)
+    const sway =
+      0.0036 * Math.sin(t * 1.58 + 0.17 * Math.sin(t * 0.67)) - settle * 0.0051 * Math.cos(stride * 2 - 0.34)
     left.hide()
     right.hide()
     cup.visible = wood.visible = lamp.visible = match.visible = false
@@ -138,11 +140,25 @@ export function rituals(
       kettle.scale.setScalar(1 + (0.573 * rig.scale.x - 1) * pickup)
     }
     if (!rig.visible || !v) return
+    // Until the previous object has cleared the frame, its rig still owns
+    // the hands. An already lit lamp or a raised mug stays in the grip.
+    if (
+      a &&
+      a !== 'sip' &&
+      !(a === 'lamp' && !s.lamp) &&
+      u < handoff &&
+      v.mode !== 'dip' &&
+      v.mode !== 'float'
+    ) {
+      rig.visible = false
+      return
+    }
     const free = v.mode !== 'float' && v.mode !== 'dip'
     const holding = a === 'coffee' || a === 'sip'
     const busy = !!a && a !== 'sip' && a !== 'coffee' && a !== 'lamp'
     cup.visible = holding
     if (holding) {
+      const reach = Math.max(1, 0.85 / camera.aspect)
       const drain = s.coffee + (a === 'sip' ? 1 - smooth(0.37, 0.69, drinking) : 0)
       const fill = smooth(0.333, 0.755, pouring)
       const fullness = a === 'coffee' ? fill : drain / 3
@@ -155,13 +171,13 @@ export function rituals(
             : 0
       const height = -0.039 + 0.078 * fullness
       cup.position.set(
-        0.139 * clamp(camera.aspect / 1.56, 0.36, 1.13) * (1 - lift) + 0.018 * lift - 0.083 * pickup,
-        -0.177 +
+        0.139 * clamp(camera.aspect / 1.56, 0.44, 1.23) * (1 - lift) + 0.018 * lift - 0.083 * pickup,
+        -0.177 * reach +
           0.104 * lift +
           0.018 * pickup +
           sway -
-          0.34 * (leave + (a === 'coffee' ? 1 - smooth(0, 0.202, u) : 0)),
-        -0.442 + 0.266 * lift - 0.079 * pickup,
+          0.34 * (leave + (a === 'coffee' ? 1 - smooth(handoff, 0.202, u) : 0)),
+        -0.442 * reach + 0.266 * lift - 0.079 * pickup,
       )
       cup.rotation.set(
         0.078 + 0.577 * lift + 0.016 * settle * Math.cos(stride * 2),
@@ -183,7 +199,7 @@ export function rituals(
       right.hold(point.toArray(), [cup.rotation.x, -0.91, -0.15])
     }
     if (pouring) {
-      const on = envelope(pouring, 0.132, 0.888)
+      const on = envelope(pouring, 0.16, 0.888) * smooth(handoff, 0.155, pouring)
       const grip = rig.worldToLocal(yard.bail.getWorldPosition(point))
       if (pickup < 1) grip.lerp(back.set(-0.31, -0.43, -0.34), 1 - on)
       left.hold(grip.toArray(), [-0.57, 0.036, 0.42 - 0.17 * tilt], 1 - on)
@@ -196,7 +212,12 @@ export function rituals(
       const light = a === 'lamp' ? (s.lamp ? u : 1 - u) : 1
       oil.burn(t)
       lamp.visible = true
-      lamp.position.set(-0.264, 0.034 + sway - 0.42 * (1 - smooth(0, 1, light)), -0.49)
+      const pendulum = settle * Math.cos(stride - 0.41)
+      lamp.position.set(
+        -0.264 * clamp(camera.aspect / 1.56, 0.51, 1.16) - 0.01 * pendulum,
+        0.034 + sway - 0.46 * (1 - smooth(0.06, 1, light)),
+        -0.49 - 0.023 * pendulum,
+      )
       lamp.rotation.set(
         0.023 * Math.sin(t * 2.4),
         -0.37,
@@ -207,7 +228,8 @@ export function rituals(
       point.z += 0.006
       left.hold(point.toArray(), [0.12, lamp.rotation.y - 0.23, -1.38 + 0.65 * lamp.rotation.z])
     }
-    const amount = envelope(u, 0.237, 0.74)
+    const start = smooth(handoff, 0.174, u)
+    const amount = envelope(u, 0.237, 0.74) * start
     if (a === 'ladle') reach(right, sauna.ladle, [0.301, 0.349, 0.045], amount, -0.26)
     if (a === 'water') reach(left, yard.bucket, [0, 0.584, 0], amount, 1.29, -1)
     if (a === 'sauna' || a === 'cabin') {
@@ -215,8 +237,8 @@ export function rituals(
       reach(left, house.hinge, [0.947, 1.101, v.z > targets[a]![2] ? 0.144 : -0.144], amount, 1.37, -1)
     }
     if (a === 'chop') {
-      reach(right, yard.handle, [0.723, 0.165, 0], envelope(u, 0.115, 0.731), -1.41)
-      reach(left, yard.handle, [0.492, 0.141, 0], envelope(u, 0.161, 0.707), 1.48, -1)
+      reach(right, yard.handle, [0.723, 0.165, 0], start * envelope(u, 0.115, 0.731), -1.41)
+      reach(left, yard.handle, [0.492, 0.141, 0], start * envelope(u, 0.161, 0.707), 1.48, -1)
     }
     if (a === 'pit' || a === 'kiuas' || a === 'hearth') {
       wood.visible = true

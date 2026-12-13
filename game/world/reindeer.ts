@@ -292,7 +292,7 @@ class Skeleton {
     this.parts.length = 0
     geo.bounds = { center: new Vector3(0.28, 1.02, 0), radius: 1.78 }
     const mesh = new Mesh(geo, [mat, guard])
-    mesh.receiveShadow = true
+    mesh.dynamicShadow = mesh.receiveShadow = true
     mesh.layers.set(1)
     return {
       mesh,
