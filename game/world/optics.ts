@@ -2,7 +2,7 @@
 // This never reads pixels back to the CPU. Meter the original, unbloomed
 // image, so the lens's own response cannot cause a feedback loop.
 export const meter = `
-uniform sampler2D source,previous,depthMap;
+uniform sampler2D source,previous,depthMap,metering;
 uniform mat4 unproject,cameraPose;
 uniform vec2 size;
 uniform vec3 sunAxis,sunTint;
@@ -11,18 +11,23 @@ uniform bool autoExposure,glare;
 
 float reading(){
   float sum=0.,total=0.,highlights=0.;
-  for(int i=0;i<153;i++){
-    vec2 xy=(vec2(i%17,i/17)+.5)/vec2(17.,9.);
+  // Integrate each patch of the radiance pyramid before taking logs.
+  // Thin muntins and individual snowflakes then have little influence.
+  // The economy path uses a single-level texture, clamped to level zero.
+  float mip=max(0.,log2(float(textureSize(metering,0).y)/16.));
+  for(int i=0;i<209;i++){
+    vec2 xy=(vec2(i%19,i/19)+.5)/vec2(19.,11.);
     vec2 p=xy-.5;
-    float w=1./(1.+7.*dot(p,p));
-    vec3 c=textureLod(source,xy,0.).rgb;
+    float w=1./(1.+8.*dot(p,p));
+    vec3 c=textureLod(metering,xy,mip).rgb;
     float y=dot(c,vec3(.2126,.7152,.0722));
-    sum+=w*log2(clamp(y,.008,.98));
-    highlights+=w*smoothstep(.38,1.7,y);
+    sum+=w*log2(clamp(y,.006,1.38));
+    highlights+=w*smoothstep(.24,1.1,y);
     total+=w;
   }
   // Weighted highlights protect detail in sunlit snow and around the pane.
-  return clamp((-3.38-sum/total)*.29-highlights/total*.85,-.47,.36);
+  float raw=(-3.44-sum/total)*.253-highlights/total*.83;
+  return .61*tanh(raw/.61);
 }
 const vec3 lightsAt[7]=vec3[7](
   vec3(0.),vec3(3.78,2.796,.24),vec3(-4.97,1.18,-1.67),
@@ -33,10 +38,15 @@ void main(){
   int index=int(gl_FragCoord.x)-1;
   if(index<0){
     float target=autoExposure?reading():0.;
-    float last=texelFetch(previous,ivec2(0),0).r;
-    // The eye contracts faster than it opens. Zero time means paused.
-    float k=elapsed<0.||!autoExposure?1.:1.-exp(-elapsed*(target<last?3.9:1.58));
-    pixel=vec4(mix(last,target,k),0.,0.,1.);
+    if(elapsed<0.||!autoExposure){pixel=vec4(target,target,target,1.);return;}
+    vec4 last=texelFetch(previous,ivec2(0),0);
+    if(elapsed==0.){pixel=last;return;}
+    // Filter transient light before adapting. Contract faster than opening
+    // and settle within a small dead band to suppress fire/snow shimmer.
+    float goal=mix(last.g,target,1.-exp(-elapsed*(target<last.g?12.:7.)));
+    float ev=mix(last.r,goal,1.-exp(-elapsed*(goal<last.r?4.3:1.83)));
+    if(abs(goal-last.r)<.006)ev=last.r;
+    pixel=vec4(ev,goal,target,1.);
     return;
   }
   pixel=vec4(0.);

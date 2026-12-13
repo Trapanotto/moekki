@@ -30,6 +30,23 @@ export class Resolution {
     return next
   }
 }
+// One missed presentation can otherwise move a walking camera through
+// five simulation steps at once. Repay only the excess over two steps.
+// A persistently slow display follows its own cadence without drift.
+export class FrameClock {
+  private remainder = 0
+  reset() {
+    this.remainder = 0
+  }
+  advance(delta: number) {
+    const limit = 1 / 30
+    const total = this.remainder + delta
+    const retained =
+      delta > limit ? Math.min(total - limit, 0.048) : Math.max(0, this.remainder - delta * 0.16)
+    this.remainder = retained
+    return total - retained
+  }
+}
 type Stats = { geometries: number; textures: number; calls: number; triangles: number }
 export function monitor(canvas: HTMLCanvasElement, output: HTMLElement, stats: () => Stats) {
   const gl = canvas.getContext('webgl2')!

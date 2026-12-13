@@ -23,7 +23,7 @@ import type { Evening, Held, Mode, Slot } from '../evening.ts'
 import { clamp, type Point } from '../grounds.ts'
 import { smooth, type Gesture } from '../gesture.ts'
 import { hands } from './hands.ts'
-import { alignGrip, grips, mugGrip } from './grasp.ts'
+import { alignGrip, grips, mugGrip, brace, braceRotation, loaded } from './grasp.ts'
 import { cut, vapor } from './hearth.ts'
 import { Batch, half, painted, sequence, tau, type Palette } from './kit.ts'
 import type { View } from './scene.ts'
@@ -360,23 +360,40 @@ export function restRotation(slot: Slot, camera: PerspectiveCamera): Quaternion 
   return new Quaternion().product(camera.quaternion, new Quaternion().fromEuler(rotation))
 }
 export const restScale = (slot: Slot) => (slot === 'lamp' ? lampScale * 0.57 : carryScale)
-export function restPose(slot: Slot, camera: PerspectiveCamera): Point {
+// Lowered wrist with the lantern kept just outside the centre of vision.
+export function lampWrist(aspect: number): Point {
+  return [-0.283 * clamp(aspect / 1.56, 0.51, 1.16), -0.071, -0.616]
+}
+function pailWrist(frame: number, reach: number, braced: boolean): Point {
+  return braced
+    ? [0.061 * frame, -0.081 * reach, -0.682 * reach]
+    : [0.291 * frame, -0.126 * reach, -0.648 * reach]
+}
+export function restPose(slot: Slot, camera: PerspectiveCamera, quantity = 1): Point {
   const reach = Math.max(1, 0.85 / camera.aspect)
   const frame = clamp(camera.aspect / 1.56, 0.44, 1.23)
   const local = new Vector3()
   if (slot === 'lamp') {
-    local
-      .set(-0.264 * clamp(camera.aspect / 1.56, 0.51, 1.16), -0.003 - 0.526 * 0.57, -0.536)
-      .multiplyScalar(lampScale)
+    local.set(...lampWrist(camera.aspect))
+    local.y -= grips.lamp[1] * 0.57
+    local.multiplyScalar(lampScale)
   } else {
     if (slot === 'wood') local.set(0.046, -0.178 * reach, -0.568 * reach)
     if (slot === 'coffee') local.set(0.139 * frame, -0.177 * reach, -0.442 * reach)
     if (slot === 'water') {
-      local.set(0.291 * frame, -0.126 * reach, -0.648 * reach)
+      local.set(...pailWrist(frame, reach, loaded(quantity)))
       const rot = new Quaternion().fromEuler(new Euler(0.16, -0.25, 0.015, 'YXZ'))
       local.sub(new Vector3(...grips.water).applyQuaternion(rot))
     }
     local.z += carryLens(camera, reach)
+    // The inventory packs an empty container instead of equipping it.
+    // Clear the lower edge with the handle, even on wide lenses.
+    if (!quantity && (slot === 'coffee' || slot === 'water')) {
+      local.y = Math.min(
+        local.y,
+        local.z * Math.tan((camera.fov * Math.PI) / 360) - (slot === 'coffee' ? 0.17 : 0.46),
+      )
+    }
     local.multiplyScalar(carryScale)
   }
   return camera.localToWorld(local).toArray()
@@ -388,10 +405,10 @@ function carryLens(camera: PerspectiveCamera, reach: number) {
 // Empty hands are below the camera while on foot, even when looking down.
 // Only show the grip(s) that support a prop. Lamp and tool gestures use
 // their own rig, and resting hands are reserved for the seated poses.
-export function carryPose(mode: Mode, item: Held) {
+export function carryPose(mode: Mode, item: Held, quantity = 0) {
   if (mode === 'float' || mode === 'dip') return 'hidden'
   if (mode !== 'walk') return 'seated'
-  return !item ? 'hidden' : item === 'wood' ? 'both' : 'right'
+  return !item ? 'hidden' : item === 'wood' || (item === 'water' && loaded(quantity)) ? 'both' : 'right'
 }
 
 export function carryHands(camera: PerspectiveCamera, p: Palette) {
@@ -475,7 +492,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       raised = Math.max(0, raised - dt / 0.195)
       if (raised === 0) equipped = held
     } else if (!action) raised = Math.min(1, raised + dt / 0.29)
-    const pose = carryPose(view.mode, equipped)
+    const pose = carryPose(view.mode, equipped, s.water)
     if (pose === 'hidden') {
       // Keep the next pickup below the frame so it eases up from the pack.
       // Do not treat this idle state like a return from photo mode.
@@ -582,7 +599,8 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     log.visible = equipped === 'wood'
     pail.body.visible = equipped === 'water'
     if (leftBusy || pose === 'right') left.hide()
-    else if (equipped !== 'wood') rest(-1, Math.max(leftDrop, drop))
+    else if (equipped !== 'wood' && !(equipped === 'water' && loaded(s.water)))
+      rest(-1, Math.max(leftDrop, drop))
     if (equipped === 'wood') {
       const yaw = 0.72 + 0.019 * swing,
         roll = -0.049 + 0.008 * breath + 0.01 * bounce
@@ -609,14 +627,15 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       }
     } else if (equipped === 'water') {
       const { body, surface, clock } = pail
-      const tilt = 0.16 + 0.024 * gait * Math.cos(phase - 0.58)
-      const yaw = -0.25 + 0.018 * swing
-      grip.set(
-        0.291 * frame + weight + drag,
-        -0.126 * reach + drift - drop,
-        -0.648 * reach - 0.023 * wrist + press,
-      )
-      body.rotation.set(tilt, yaw, 0.015 + 0.055 * fingertips + 0.08 * turn, 'YXZ')
+      const braced = loaded(s.water) && !leftBusy
+      const freedom = motion * (braced ? 0.46 : 1)
+      const tilt = 0.16 + freedom * 0.024 * gait * Math.cos(phase - 0.58)
+      const yaw = -0.25 + freedom * 0.018 * swing
+      grip.set(...pailWrist(frame, reach, braced))
+      grip.x += freedom * (weight + drag)
+      grip.y += freedom * drift - drop
+      grip.z += freedom * (press - 0.023 * wrist)
+      body.rotation.set(tilt, yaw, 0.015 + freedom * (0.055 * fingertips + 0.08 * turn), 'YXZ')
       offset.set(...grips.water).applyQuaternion(body.quaternion)
       body.position.copy(grip).sub(offset)
       const along = offset.set(1, 0, 0).applyQuaternion(body.quaternion)
@@ -626,7 +645,24 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
         0.026 + 0.008 * Math.cos(1.4 * t),
         0.119,
         0.022 * (wrist - fingertips),
+        1,
+        'water',
       )
+      if (braced) {
+        const support = offset
+          .set(...brace)
+          .applyQuaternion(body.quaternion)
+          .add(body.position)
+        left.hold(
+          support.toArray(),
+          braceRotation(body.quaternion),
+          0.026 + 0.006 * Math.sin(1.9 * t),
+          0.172,
+          0.015 * (wrist - fingertips),
+          1,
+          'water',
+        )
+      }
       clock.value = t
       surface.visible = s.water > 0
       surface.position.y = 0.095 + 0.025 * s.water

@@ -22,6 +22,7 @@ import { trail } from './grove.ts'
 import type { Weather } from '../weather.ts'
 import type { MarkAnimal } from './snowprint.ts'
 import { smoothstep } from '../engine/math.ts'
+import { Hunt } from './hunt.ts'
 
 type Section = [number, number, number, number]
 const rand = sequence(89452)
@@ -454,12 +455,14 @@ function fox(scene: Scene, shadow: Vector4) {
     true,
   )
   const length = route.getLength()
+  const hunt = new Hunt()
   const ground = (x: number, z: number) => snow(x, z) - clamp((1.13 - trail(x, z)) * 0.94, 0, 1) * 0.065
   let walked = 0,
     speed = 0,
     rest = 6.5,
     next = 0.98,
     paw = 0,
+    gaze = 0,
     alert = 0
   root.position.copy(route.getPointAt(0))
   return (t: number, dt: number, viewer: Vector3, weather?: Weather, mark?: MarkAnimal, viewerSpeed = 0) => {
@@ -468,7 +471,8 @@ function fox(scene: Scene, shadow: Vector4) {
     const day = weather?.light.blue ?? 0
     const dx = viewer.x - root.position.x,
       dz = viewer.z - root.position.z
-    const startled = Math.hypot(dx, dz) < 2.5 + 2.33 * rush
+    const distance = Math.hypot(dx, dz)
+    const startled = distance < 2.5 + 2.33 * rush
     alert = Math.max(startled ? 2.84 : 0, alert - dt)
     rest = Math.max(0, rest - dt)
     if (alert > 0) rest = 0
@@ -478,17 +482,31 @@ function fox(scene: Scene, shadow: Vector4) {
       if (!alert) rest = 3 + rand() * 6 + (lee ? storm * 17 + day * 6 : 0)
     }
     const ahead = Math.hypot(dx - 0.82 * Math.cos(root.rotation.y), dz + 0.82 * Math.sin(root.rotation.y))
-    const goal =
-      (alert > 0 ? 2.32 + 0.44 * rush : rest > 0 ? 0 : 0.75 + 0.25 * storm) * smoothstep(ahead, 0.48, 1)
+    const dive = hunt.advance(dt, rest, speed, distance, day, storm)
+    const goal = dive
+      ? 0
+      : (alert > 0 ? 2.32 + 0.44 * rush : rest > 0 ? 0 : 0.75 + 0.25 * storm) * smoothstep(ahead, 0.48, 1)
     speed += (goal - speed) * (1 - Math.exp(-dt * (ahead < 1 ? 15 : 5)))
-    walked += dt * speed
+    walked += dt * speed + (dive?.move ?? 0)
     const u = (walked % length) / length
     const pos = route.getPointAt(u),
       dir = route.getTangentAt(u)
     const y = ground(pos.x, pos.z)
     root.position.set(pos.x, y, pos.z)
     root.rotation.y = Math.atan2(-dir.z, dir.x)
-    if (walked >= (paw + 0.5) * 0.377) {
+    if (dive) {
+      // Airborne paws leave a gap. At contact both forefeet break the crust.
+      paw = Math.round(walked / 0.377)
+      if (dive.landed) {
+        for (const side of [-0.064, 0.064])
+          mark?.(
+            pos.x + dir.x * 0.19 - dir.z * side,
+            pos.z + dir.z * 0.19 + dir.x * side,
+            Math.atan2(-dir.x, -dir.z),
+            'fox',
+          )
+      }
+    } else if (walked >= (paw + 0.5) * 0.377) {
       const side = (paw++ % 2 ? 1 : -1) * 0.05
       mark?.(pos.x - dir.z * side, pos.z + dir.x * side, Math.atan2(-dir.x, -dir.z), 'fox')
     }
@@ -501,14 +519,28 @@ function fox(scene: Scene, shadow: Vector4) {
     body.position.y = 0.326 + 0.005 * Math.sin(3.41 * t) + 0.017 * stride * Math.cos(phase * 2)
     brush.rotation.y = 0.22 * Math.sin(1.83 * t) + 0.13 * stride * Math.sin(phase)
     brush.rotation.z = -0.117 + 0.069 * Math.sin(0.94 * t) - 0.116 * stride
-    const sniff = rest > 0 ? Math.min(1, rest * 2) * Math.max(0, Math.sin(t * 1.33 - 2.28)) ** 2 : 0
+    const sniff =
+      (1 - (dive?.weight ?? 0)) *
+      (rest > 0 ? Math.min(1, rest * 2) * Math.max(0, Math.sin(t * 1.33 - 2.28)) ** 2 : 0)
     neck.rotation.z = -sniff * 1.146 + 0.069 * Math.sin(t * 2.1) + stride * 0.054 * Math.sin(phase * 2)
     head.rotation.z = sniff * 0.36 - 0.09 + 0.067 * Math.sin(t * 3.2)
     const bearing = Math.atan2(-(viewer.z - pos.z), viewer.x - pos.x) - root.rotation.y
-    head.rotation.y =
+    const focus =
       clamp(Math.atan2(Math.sin(bearing), Math.cos(bearing)), -1.05, 1.05) *
         (0.73 - 0.71 * stride - 0.59 * sniff) +
       0.168 * Math.sin(t * 1.72)
+    gaze += (focus - gaze) * -Math.expm1(-dt * 7.7)
+    head.rotation.y = gaze
+    body.rotation.z = dive?.pitch ?? 0
+    head.rotation.x = 0
+    if (dive) {
+      body.position.y += dive.lift
+      brush.rotation.z -= 0.53 * dive.probe + 0.32 * dive.tuck
+      head.rotation.y *= 1 - dive.weight
+      head.rotation.x = dive.listen * 0.37 * Math.sin(3.7 * t)
+      neck.rotation.z += 0.16 * dive.listen - 0.97 * dive.probe
+      head.rotation.z += 0.33 * dive.probe
+    }
     for (let i = 0; i < 2; i++)
       ears[i].rotation.y =
         0.27 * Math.sin(t * 0.86 + i * 2) + 0.89 * Math.max(0, Math.sin(t * 2.62 + i)) ** 22
@@ -519,6 +551,12 @@ function fox(scene: Scene, shadow: Vector4) {
         stride * Math.sin(f) * 0.421 - flex * 0.52 + (1 - stride) * 0.167 * (front ? sign : -sign)
       lower.rotation.z = flex
       upper.position.y = 0.012 + Math.abs(flex) * 0.051
+      if (dive) {
+        const bend = (front ? -1 : 1) * (dive.tuck * 1.13 + dive.crouch * 0.79)
+        upper.rotation.z -= 0.48 * bend + dive.pitch * (front ? 1.05 : 0.64)
+        lower.rotation.z += bend
+        upper.position.y += 0.046 * dive.crouch
+      }
     }
   }
 }
@@ -570,18 +608,21 @@ export function wildlife(scene: Scene, shadow: Vector4, hareShade: Vector3) {
   return (t: number, dt: number, viewer: Vector3, weather?: Weather, mark?: MarkAnimal, viewerSpeed = 0) => {
     wander(t, dt, viewer, weather, mark, viewerSpeed)
     hop(t, dt, viewer, shadow, weather, mark, viewerSpeed)
-    visit(t, dt, viewer)
     const roost = Math.max(smoothstep(weather?.cover ?? 0, 0.55, 0.96), weather?.light.midnight ?? 0)
+    visit(t, dt, viewer, roost, viewerSpeed)
     retreat += (roost - retreat) * (1 - Math.exp(-0.051 * dt))
     flock.forEach(({ bird, wings }, i) => {
       const a = t * 0.145 - 0.19 - i * 0.042
-      const r = 29 + Math.sin(i * 3.69) * 2.8
+      const r = 29 + Math.sin(i * 3.69) * 2.8 + 5.3 * Math.sin(0.076 * t - i * 0.156)
+      const drift = (weather?.travel ?? t) * 0.24
+      const glide = 0.78 * Math.sin(drift + i * 0.61)
       bird.position.set(
         -5 + r * Math.sin(a),
-        8.1 + Math.cos(1.21 * i + t * 0.61) * 1.13,
+        8.6 + Math.cos(1.21 * i + t * 0.61) * 1.13 + glide,
         -13 - r * Math.cos(a) - retreat * 108,
       )
-      bird.rotation.y = -a
+      bird.rotation.y = -a + 0.088 * Math.cos(0.076 * t - i * 0.156)
+      bird.rotation.x = 0.117 + 0.11 * glide
       bird.rotation.z = 0.087 * Math.sin(t * 0.65 + i)
       const cycle = t * (13.4 + 0.24 * i) + i * 2.67
       const flap = clamp(1.76 * Math.sin(t * 1.19 + i * 0.64), 0, 1)
@@ -684,6 +725,7 @@ function hare(scene: Scene, shadow: Vector3) {
   const hops = Math.ceil(path.getLength() / 0.76)
   let phase = 0,
     index = 0,
+    listen = 0,
     rest = 9.84
   const random = sequence(3547)
   root.position.copy(path.getPointAt(0))
@@ -697,9 +739,9 @@ function hare(scene: Scene, shadow: Vector3) {
     viewerSpeed = 0,
   ) => {
     const gust = smoothstep(weather?.wind ?? 0, 0.95, 2.3)
+    const range = Math.hypot(viewer.x - root.position.x, viewer.z - root.position.z)
     const alert =
-      Math.hypot(viewer.x - root.position.x, viewer.z - root.position.z) <
-        2.41 + smoothstep(viewerSpeed, 1.25, 3.8) * 2.6 ||
+      range < 2.41 + smoothstep(viewerSpeed, 1.25, 3.8) * 2.6 ||
       Math.hypot(fox.x - root.position.x, fox.y - root.position.z) < 2.62
     if (alert) rest = 0
     if (rest > 0) rest -= dt
@@ -715,6 +757,8 @@ function hare(scene: Scene, shadow: Vector3) {
     }
     const leap = clamp((phase - 0.104) / 0.772, 0, 1)
     const arc = 4 * leap * (1 - leap)
+    const attention = rest > 0 ? 1 - smoothstep(range, 2.46, 6.35) : 0
+    listen += (attention - listen) * -Math.expm1(-dt * 6)
     const d = (index + leap) / hops
     const q = path.getPointAt(d),
       dir = path.getTangentAt(d)
@@ -727,9 +771,12 @@ function hare(scene: Scene, shadow: Vector3) {
       0.14 +
       0.003 * Math.sin(t * 4.16) -
       0.027 * Math.max(0, Math.sin(phase * tau + 1.2)) * Math.min(1, phase * 8)
-    torso.rotation.z = 0.31 * Math.sin(leap * tau)
-    head.rotation.y = Math.sin(t * 1.72) * 0.41 * (1 - arc)
-    head.rotation.z = rest > 0 ? -0.18 - 0.81 * Math.max(0, Math.sin(t * 1.86)) ** 4 : -0.09
+    torso.rotation.z = 0.31 * Math.sin(leap * tau) + 0.18 * listen
+    const bearing = Math.atan2(q.z - viewer.z, viewer.x - q.x) - root.rotation.y
+    const look = clamp(Math.atan2(Math.sin(bearing), Math.cos(bearing)), -0.95, 0.95)
+    head.rotation.y = Math.sin(t * 1.72) * 0.41 * (1 - arc) * (1 - listen) + look * listen
+    head.rotation.z =
+      rest > 0 ? -0.18 + 0.2 * listen - 0.81 * (1 - listen) * Math.max(0, Math.sin(t * 1.86)) ** 4 : -0.09
     for (const { ear, front, back, sign } of limbs) {
       ear.rotation.z =
         0.14 + 0.115 * sign + 0.117 * Math.sin(t * 2.38 + sign) + arc * 1.05 + gust * 0.54 * (1 - arc)
@@ -790,12 +837,18 @@ function bullfinch(scene: Scene) {
   ])
   let progress = 0,
     dir = 1,
+    sleep = 0,
     wait = 14.3
   bird.position.copy(start)
-  return (t: number, dt: number, viewer: Vector3) => {
+  return (t: number, dt: number, viewer: Vector3, roost: number, viewerSpeed: number) => {
+    const near = bird.position.distanceTo(viewer) < 1.59 + smoothstep(viewerSpeed, 1.25, 4) * 1.18
+    // The wood store offers a sheltered perch. A running visitor wakes
+    // the bird even in the middle of the night.
+    const safe = progress === 1 && !near
+    sleep += ((safe ? roost : 0) - sleep) * -Math.expm1(-dt * (near ? 11 : 1.8))
     if (wait > 0) {
-      wait -= dt
-      if (bird.position.distanceTo(viewer) < 1.59) wait = 0
+      if (!safe || roost < 0.65) wait -= dt
+      if (near || (progress === 0 && roost > 0.7)) wait = 0
     } else {
       progress += dir * dt * 0.534
       if (progress <= 0 || progress >= 1) {
@@ -808,10 +861,16 @@ function bullfinch(scene: Scene) {
     const fly = Math.min(1, Math.min(progress, 1 - progress) * 10)
     const facing = path.getTangentAt(u)
     bird.position.copy(path.getPointAt(u))
-    bird.rotation.y = Math.atan2(-facing.z * dir, facing.x * dir) + (1 - fly) * 0.47
+    const target = Math.atan2(-facing.z * dir, facing.x * dir) + (1 - fly) * 0.47
+    const turn = target - bird.rotation.y
+    bird.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * -Math.expm1(-dt * 10)
     body.rotation.z = 0.14 + 0.21 * Math.sin(t * 4) * Math.pow(Math.max(0, Math.sin(t * 2)), 3)
     head.rotation.y = 0.72 * Math.sin(2.66 * t) + 0.37 * Math.cos(6.51 * t)
     head.rotation.z = 0.29 * Math.sin(2.46 * t)
+    body.scale.set(1, 1 + 0.14 * sleep, 1 + 0.24 * sleep)
+    head.rotation.y = head.rotation.y * (1 - sleep) + 2.42 * sleep
+    head.rotation.z -= 0.24 * sleep
+    body.rotation.z *= 1 - 0.94 * sleep
     for (const [i, w] of wings.entries()) {
       w.rotation.y = (i ? 1 : -1) * 1.38 * fly
       w.rotation.x = (i ? 1 : -1) * fly * Math.sin(t * 49) * 0.94

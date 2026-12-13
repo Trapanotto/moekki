@@ -25,7 +25,6 @@ import {
   Sprite,
   SpriteMaterial,
   Texture,
-  TextureLoader,
   Vector2,
   Vector3,
   mergeGeometries,
@@ -39,33 +38,43 @@ export function sequence(seed: number) {
 export const tau = Math.PI * 2
 export const half = Math.PI / 2
 export const random = sequence(21913)
-export async function textures() {
-  const loader = new TextureLoader()
+const wideGrain = new WeakSet<Texture>()
+export function textures() {
+  // Mesh construction only needs stable texture references and material
+  // properties. Let downloads and image decoding overlap CPU and GL work.
+  const jobs: Promise<void>[] = []
   const embedded: Record<string, string> = JSON.parse(
     document.getElementById('embedded-maps')?.textContent || '{}',
   )
-  const [timber, tree, sky, aspen, smoke, slate, towel, branch, bark, snow, yarn, leather, fingertip] =
-    await Promise.all(
-      [
-        'honka',
-        'kuusi',
-        'taivas',
-        'haapa',
-        'savu',
-        'vuolukivi',
-        'frotee',
-        'havu',
-        'kaarna',
-        'hanki',
-        'villa',
-        'nahka',
-        'sormet',
-      ].map(async (key) => {
-        const map = await loader.loadAsync(embedded[key] ?? import.meta.env.BASE_URL + key + '.webp')
-        map.colorSpace = SRGBColorSpace
-        return map
+  const [timber, tree, sky, aspen, smoke, slate, towel, branch, bark, snow, yarn, leather, fingertip] = [
+    'honka',
+    'kuusi',
+    'taivas',
+    'haapa',
+    'savu',
+    'vuolukivi',
+    'frotee',
+    'havu',
+    'kaarna',
+    'hanki',
+    'villa',
+    'nahka',
+    'sormet',
+  ].map((key) => {
+    const image = new Image()
+    const map = new Texture(image)
+    image.decoding = 'async'
+    image.src = embedded[key] ?? import.meta.env.BASE_URL + key + '.webp'
+    jobs.push(
+      image.decode().then(() => {
+        map.width = image.naturalWidth
+        map.height = image.naturalHeight
       }),
     )
+    map.colorSpace = SRGBColorSpace
+    return map
+  })
+  wideGrain.add(smoke)
   timber.wrapS = timber.wrapT = RepeatWrapping
   timber.anisotropy = 8
   sky.wrapS = MirroredRepeatWrapping
@@ -77,7 +86,23 @@ export async function textures() {
   woodFinish(timber, wear, 0.36, 0.19, 0.17)
   woodFinish(smoke, wear, 0.1, 0.078, 0.34)
   woodFinish(aspen, wear, 0.854, 0.131, 0.14)
-  return { timber, tree, sky, aspen, smoke, slate, towel, branch, bark, snow, wear, yarn, leather, fingertip }
+  return {
+    timber,
+    tree,
+    sky,
+    aspen,
+    smoke,
+    slate,
+    towel,
+    branch,
+    bark,
+    snow,
+    wear,
+    yarn,
+    leather,
+    fingertip,
+    ready: Promise.allSettled(jobs),
+  }
 }
 export type Maps = Awaited<ReturnType<typeof textures>>
 
@@ -95,13 +120,13 @@ export function grainMap() {
     const pix = ctx.createImageData(512, 512)
     const data = pix.data
     for (let i = 0; i < data.length; i += 4) {
-      data[i] = data[i + 1] = data[i + 2] = 212 + random() * 43
+      data[i] = 212 + random() * 43
       data[i + 3] = 255
     }
     ctx.putImageData(pix, 0, 0)
     for (let i = 0; i < 7000; i++) {
       const r = 1 + random() ** 3 * 32
-      ctx.fillStyle = 'rgba(108,122,133,.018)'
+      ctx.fillStyle = 'rgba(108,0,0,.018)'
       const x = random() * 512,
         y = random() * 512
       for (const dx of [0, x > 256 ? -512 : 512])
@@ -110,6 +135,37 @@ export function grainMap() {
           ctx.ellipse(x + dx, y + dy, r, 0.52 * r, -0.24, 0, tau)
           ctx.fill()
         }
+    }
+    // Red remains the metal height field. Finger grease (green) and
+    // broad wiping marks (blue) only disturb the reflected highlight.
+    const rng = sequence(8460)
+    ctx.globalCompositeOperation = 'lighter'
+    for (let i = 0; i < 13; i++) {
+      ctx.save()
+      ctx.translate(45 + 422 * rng(), 59 + 394 * rng())
+      ctx.rotate(1.4 * (rng() - 0.5))
+      ctx.scale(0.66 + 0.21 * rng(), 1)
+      const smear = ctx.createRadialGradient(0, 0, 1, 2, 3, 45)
+      smear.addColorStop(0, '#0000d0')
+      smear.addColorStop(1, '#000000')
+      ctx.fillStyle = smear
+      ctx.fillRect(-45, -45, 90, 90)
+      const lean = 0.08 + 0.35 * rng()
+      for (let ring = 1; ring < 16; ring++) {
+        ctx.beginPath()
+        for (let k = 0; k < 48; k++) {
+          const a = (k / 48) * tau
+          const r = ring * 2.35 + 0.7 * Math.sin(a * 3 + 0.18 * ring) + 0.3 * rng()
+          const y = r * Math.sin(a)
+          const x = r * Math.cos(a) + lean * y - 0.009 * y * y
+          if (k === 0 || rng() < 0.066) ctx.moveTo(x, y)
+          else ctx.lineTo(x, y)
+        }
+        ctx.lineWidth = 0.96 + rng() * 0.5
+        ctx.strokeStyle = 'rgba(0,255,0,' + (1 - (ring / 16) ** 3) + ')'
+        ctx.stroke()
+      }
+      ctx.restore()
     }
   })
   noise.wrapS = noise.wrapT = RepeatWrapping
@@ -170,6 +226,41 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
   lumber.add(map)
   finishes.set(map, (s) => {
     s.uniforms.woodWear = { value: wear }
+    s.uniforms.seam ??= { value: new Vector2(0, 1) }
+    s.uniforms.checks ??= s.uniforms.woodWear
+    s.uniforms.cladding ??= { value: 0 }
+    // Structural lumber, exterior siding and panel seams share one program.
+    s.fragmentShader =
+      'uniform vec2 seam;uniform sampler2D checks;uniform int cladding;\n' +
+      s.fragmentShader
+        .replace(
+          '/*pigment*/',
+          `
+      if(cladding>0){
+        vec3 fibres=texture(checks,st*vec2(1.184,1.073)).rgb;
+        diffuseColor.rgb*=mix(vec3(1.),fibres*1.43,.78);
+        if(cladding==2){
+          float streak=texture(map,worldSurface.xz*vec2(1.7,1.31)+vec2(.019,.037)*worldSurface.y).g;
+          float splash=(1.-smoothstep(.5,1.23,worldSurface.y))*smoothstep(.15,.68,streak);
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.51,.59,.66),splash);
+          diffuseColor.rgb+=vec3(.084,.046,.012)*smoothstep(.76,.98,fibres.r);
+        }
+      }`,
+        )
+        .replace(
+          '/*response*/',
+          `
+      if(cladding==1){
+        float joint=abs(fract((worldSurface.y-seam.x)/seam.y+.5)-.5)*seam.y;
+        float recess=1.-smoothstep(.0012,.0068,joint);
+        float lip=smoothstep(.04,.64,abs(worldNormal.y));
+        float shadow=1.-recess*(.56+.37*lip);
+        lightSum.indirectDiffuse*=shadow;
+        lightSum.directDiffuse*=shadow;
+        lightSum.indirectSpecular*=shadow*shadow;
+        lightSum.directSpecular*=shadow*shadow;
+      }`,
+        )
     s.uniforms.woodCut = { value: new Vector3(centre, span, polish) }
     s.vertexShader =
       'layout(location=12) in vec4 cutFace; layout(location=13) in float cutTag; out vec4 plank; flat out float sawn;\n' +
@@ -213,14 +304,19 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
       diffuseColor.rgb*=1.+.193*fibre-.147*latewood-.159*sanding-.34*porous-.36*hairline;
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.27+vec3(.073,.051,.034),splinter*(1.-.79*hairline));
       grain=clamp(mix(grain,roughness,.26)+.085*openPore+.116*scuff-.085*fibre-lustre-.067*rim+.13*porous+.109*(stain-.5),.273,.89);
+      float waterBeads=0.;
       #ifdef ROOM_VAPOUR
       vec3 water=worldSurface-saunaOrigin;
       vec3 oak=worldSurface-cabinOrigin;
       if(all(lessThan(abs(water.xz),vec2(2.15,1.76))) && water.y<2.35){
         float soak=smoothstep(.19,.74,.68*wear.r+.32*fine.r+.153*openPore);
-        float film=mistFilm*(.31+.65*soak)*(.65+.35*up);
+        // Moisture collects along cut edges and embedded splinters.
+        // Preserve a fine sheen where water clings to the sanded bench.
+        float rimWet=1.-smoothstep(.003,.029,border);
+        waterBeads=mistFilm*nearCut*smoothstep(.21,.76,fine.g+.39*wear.g+.38*rimWet*milled);
+        float film=min(1.,mistFilm*(.31+.65*soak)*(.65+.35*up)+.31*waterBeads);
         diffuseColor.rgb*=vec3(1.)-film*vec3(.32,.44,.51);
-        grain=max(.23,grain-.36*film);
+        grain=max(.178,grain-.36*film-.112*waterBeads);
       }else if(all(lessThan(abs(oak.xz),vec2(3.14,2.74))) && oak.y<2.88){
         // Wear is continuous across adjacent boards, but hard grain and
         // recessed seams keep their finish. The door threshold and the
@@ -231,13 +327,20 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
         float exposed=floorPolish*(1.-.71*hairline)*(.44+.54*sanding);
         diffuseColor.rgb*=vec3(1.)+exposed*vec3(.25,.18,.094);
         grain=max(.248,grain-.13*exposed);
+        // A small irregular patch of meltwater at the threshold. The
+        // warm floor near a lit stove retains far less surface water.
+        vec2 sill=(oak.xz-vec2(0.,2.64))*vec2(1.46,1.28);
+        float damp=1.-smoothstep(.27,.69,dot(sill,sill)+.39*wear.r-.18*openPore);
+        damp*=up*(1.-smoothstep(.01,.085,abs(oak.y)))*(1.-fireLight.z);
+        diffuseColor.rgb*=vec3(1.)-damp*vec3(.31,.42,.48);
+        grain=max(.192,grain-.295*damp);
         // Soot accumulates above the flue and fades into the ceiling.
         vec2 flue=oak.xz-vec2(-2.04,-1.78);
         float charred=smoothstep(.8,2.69,oak.y)*(1.-smoothstep(.08,1.74,dot(flue,flue)+.19*wear.r));
         diffuseColor.rgb*=1.-.32*charred;
       }
       #endif
-      float emboss=nearCut*(.00098*wear.g+.00053*fine.g-.00183*scuff-.0013*hairline-.00062*porous+.00041*rim);
+      float emboss=nearCut*(.00098*wear.g+.00053*fine.g-.00183*scuff-.0013*hairline-.00062*porous+.00041*rim)+.00084*waterBeads;
       surfaceNormal=raisedNormal(surfaceNormal,vec2(dFdx(emboss),dFdy(emboss)),.147);
       `,
       )
@@ -304,10 +407,17 @@ export function palette(m: Maps) {
           '/*finish*/',
           `
         vec3 abrasions=texture(metalWear,st*vec2(1.39,1.78)).rgb;
+        // Keep contact prints in local coordinates when a prop is lifted.
+        // Suppress oversized marks on broad panels with metre-scale UVs.
+        vec2 uvDx=dFdx(st),uvDy=dFdy(st);
+        float uvArea=abs(uvDx.x*uvDy.y-uvDx.y*uvDy.x);
+        float area=length(cross(dFdx(worldSurface),dFdy(worldSurface)));
+        float detail=smoothstep(1.8,11.,uvArea/max(area,1.e-10))*(1.-smoothstep(.68,2.9,length(vViewPosition)));
+        vec2 mark=texture(relief,st*vec2(2.13,1.19)).gb*detail;
         float oxide=smoothstep(.31,.91,abrasions.r);
         float scratch=abrasions.b+.29*abrasions.g;
-        grain=clamp(grain-.035+.125*oxide+.135*scratch,.161,.68);
-        diffuseColor.rgb*=1.-.13*oxide;
+        grain=clamp(grain-.035+.125*oxide+.135*scratch+.16*mark.x+.073*mark.y,.161,.68);
+        diffuseColor.rgb*=1.-.13*oxide-.047*mark.x;
         diffuseColor.rgb+=vec3(.027,.024,.019)*scratch;
         // The narrow rim of an abrasion catches a reflected source even
         // on blackened iron. Screen derivatives filter receding scratches.
@@ -416,13 +526,7 @@ export class Batch {
       pos = g.attributes.position
     const u = cuts() * 3,
       v = cuts() * 3
-    const scale =
-      m instanceof SurfaceMaterial &&
-      m.map &&
-      m.map.image instanceof HTMLImageElement &&
-      m.map.image.width > m.map.image.height
-        ? 2.4
-        : 1.55
+    const scale = m instanceof SurfaceMaterial && m.map && wideGrain.has(m.map) ? 2.4 : 1.55
     for (let i = 0; i < uv.count; i++) {
       const a = pos.getX(i),
         b = pos.getY(i),

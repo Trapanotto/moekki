@@ -801,7 +801,14 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     const rise = Math.sin(tau * breathing)
     const angle = Math.atan2(-dz, dx) - yaw
     const look = clamp(Math.atan2(Math.sin(angle), Math.cos(angle)), -1.35, 1.35)
-    gaze += (look * attention * (1 - walk * 0.64) - gaze) * (1 - Math.exp(-dt * 3.4))
+    // During a quiet stop the calf checks the cow's position. The cow
+    // occasionally looks back, interrupting this when a walker approaches.
+    const companion = animals[calf ? 0 : 1]
+    const bearing = Math.atan2(z - companion.z, companion.x - x) - yaw
+    const turnToHerd = clamp(Math.atan2(Math.sin(bearing), Math.cos(bearing)), -1.18, 1.18)
+    const glance = smoothstep(Math.sin(time * (calf ? 0.72 : 0.43)), 0.16, 0.88) * (calf ? 0.89 : 0.56)
+    const watch = look * attention + turnToHerd * (1 - attention) * glance * (1 - graze) * (1 - resting)
+    gaze += (watch * (1 - walk * 0.64) - gaze) * (1 - Math.exp(-dt * 3.4))
     const feed = smoothstep(pause, 0.57, 2.1) * (1 - smoothstep(pause, calf ? 8 : 6, calf ? 10 : 8))
     graze += (feed * (1 - smoothstep(attention, 0.18, 0.43)) - graze) * (1 - Math.exp(-dt * 3.4))
     const scrape = graze * smoothstep(pause, 3.9, 4.33) * (1 - smoothstep(pause, 5.7, 6.24))
@@ -845,10 +852,11 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     jaw.rotation.z = -0.005 - 0.043 * Math.max(graze, 0.36) * (0.5 + 0.5 * Math.sin(time * 8.16))
     for (const { ear, s } of ears) {
       const flick = Math.max(0, Math.sin(time * (s === 1 ? 1.83 : 1.53) + s)) ** 32
+      const fold = smoothstep(wind, 0.91, 2.45) * (0.86 + 0.14 * s)
       ear.rotation.set(
-        s * (1.215 - 0.18 * attention + 0.19 * flick),
-        s * (-0.09 + 0.36 * flick),
-        0.37 + 0.21 * flick,
+        s * (1.215 - 0.18 * attention + 0.19 * flick + 0.14 * fold),
+        s * (-0.09 + 0.36 * flick - 0.25 * fold) + 0.21 * gaze,
+        0.37 + 0.21 * flick - 0.14 * resting,
       )
     }
     // A four-beat walk. During stance the hoof keeps the position on the

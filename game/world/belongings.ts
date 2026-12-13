@@ -7,7 +7,10 @@ import { Batch, type Palette, plain, light, sequence } from './kit.ts'
 import { coffee, bucket, firewood } from './carry.ts'
 import { stormlight } from './stormlight.ts'
 import { vapor } from './hearth.ts'
-import { modelLift } from '../physics.ts'
+import { modelLift, modelOrigin } from '../physics.ts'
+import { gloveRack, gloveTarget } from './gloves.ts'
+import { trackedSnow } from './thaw.ts'
+import { spills } from './spills.ts'
 import { Liquid } from '../liquid.ts'
 import type { Grip } from '../grasp.ts'
 import { forestCabin } from '../region.ts'
@@ -17,6 +20,9 @@ import { wilderness, cabinBedTarget, cabinDoorTarget } from './wilderness.ts'
 import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
 
 export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, world: Grounds) {
+  const rack = gloveRack(scene, p, camera)
+  const boots = trackedSnow(scene)
+  const wet = spills(scene)
   const reach = reachingHand(camera, p)
   const liquids = { coffee: new Liquid('coffee'), water: new Liquid('water') }
   const room = keepsakes(scene, p, world)
@@ -26,6 +32,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     ...points,
     { id: 'drawer', pos: drawerTarget, half: [0.34, 0.116, 0.114] },
     { id: 'cupboard', pos: cupboardTarget, half: [0.24, 0.35, 0.1] },
+    { id: 'gloves', pos: gloveTarget, half: [0.082, 0.059, 0.155], range: 1.9 },
     entrance,
     { id: 'refuge', pos: cabinBedTarget, half: [0.51, 0.242, 1.13] },
   ]
@@ -77,6 +84,13 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   }
   const pot = cookware.finish(scene)
   pot.position.set(2.182, 1.548, -1.623)
+  const ladle = new Batch()
+  ladle.oval(p.ash, 0, 0, 0, 0.021, 0.032, 0.006, 14)
+  ladle.stick(p.ash, [0, 0.021, 0], [0.07, 0.251, 0.142], 0.007)
+  ladle.stick(p.smoked, [0.065, 0.232, 0.13], [0.067, 0.238, 0.134], 0.008)
+  const spoon = ladle.finish(pot, false)
+  let flow = 0,
+    swirl = 0
   const recipes = [0, 1].map((fish) => {
     const soup = new Batch(),
       rnd = sequence(958),
@@ -257,10 +271,30 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     grasp?: Grip,
     alpha = 1,
   ) => {
+    wet(stay, alpha)
+    boots(stay.boots)
+    rack(stay.glovesOff, grasp?.fixture === 'gloves' ? grasp.progress : undefined, photo)
     const handles = room.update(dt, stay.drawer, stay.cupboard)
     const angle = forest.update(dt, stay.door)
     reach()
-    if (grasp?.fixture && view && !photo) {
+    // Circle the spoon below the rim only after the hand reaches the handle.
+    const stirring = grasp?.fixture === 'stir'
+    const phase = stirring ? clamp((grasp.progress - 0.4) / 0.34, 0, 1) : 0
+    const spin = phase * phase * (3 - 2 * phase) * Math.PI * 2
+    spoon.visible = stay.dish >= 0
+    if (spoon.visible) {
+      const x = 0.058 * Math.sin(spin),
+        z = 0.058 * Math.cos(spin)
+      spoon.position.set(x, 0.082 + 0.008 * Math.sin(2 * spin), z)
+      if (stirring && view && !photo)
+        reach([2.182 + x, 1.548 + spoon.position.y, -1.623 + z], grasp.progress, 'spoon')
+      flow += (Math.sin(phase * Math.PI) * 4.4 - flow) * (1 - Math.exp(-dt * 2.9))
+      swirl += dt * flow
+    } else {
+      flow = 0
+      swirl = 0
+    }
+    if (grasp?.fixture && grasp.fixture !== 'gloves' && grasp.fixture !== 'stir' && view && !photo) {
       const f = grasp.fixture
       if (f === 'door') {
         const vx = forestCabin.x + 0.65,
@@ -298,12 +332,12 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       const taking = grasp?.slot === key && view && !photo
       const near = taking ? grasp!.near : 0
       const size = 1 + (restScale(key) - 1) * near
-      const [x, y, z] = m.pos
+      const [x, y, z] = modelOrigin(key, m)
       const baseY = y + modelLift(key, m) + (key === 'wood' ? 0.057 : key === 'coffee' ? 0.055 : 0)
       let yaw = m.yaw
       o.position.set(x, baseY, z)
       if (near > 0 && view) {
-        const from = restPose(key, camera)
+        const from = restPose(key, camera, m.quantity)
         o.position.set(
           x + (from[0] - x) * near,
           baseY + (from[1] - baseY) * near + 0.074 * near * (1 - near),
@@ -317,7 +351,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       if (near > 0) o.quaternion.slerpQuaternions(o.quaternion, restRotation(key, camera), near)
       if (taking && grasp.released) {
         const release = grasp.released
-        const [x, y, z] = release.pos,
+        const [x, y, z] = modelOrigin(key, release),
           [vx, vy, vz] = release.velocity
         const follow =
           Math.min(0.052, 0.086 / (0.01 + Math.hypot(vx, vy, vz))) *
@@ -331,6 +365,8 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
           1,
           release.pitch,
           release.roll,
+          undefined,
+          release.quantity,
         )
       } else if (taking)
         reach(
@@ -342,11 +378,13 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
           m.pitch * (1 - near),
           m.roll * (1 - near),
           o.quaternion,
+          m.quantity,
         )
       if (key === 'water' || key === 'coffee') {
         const wave = liquids[key]
         wave.update(m, dt)
         const surface = key === 'water' ? pail.surface : cup.surface
+        surface.visible = m.quantity > 0
         surface.rotation.set(wave.xAngle, 0, wave.zAngle)
         surface.scale.set(1 / Math.cos(wave.zAngle), 1, 1 / Math.cos(wave.xAngle))
       }
@@ -368,6 +406,8 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     recipes.forEach((food, i) => {
       food.visible = i === stay.dish
       food.position.y = 0.002 * Math.sin(t * 3)
+      food.rotation.y = swirl
+      food.rotation.x = flow * 0.005 * Math.sin(t * 6)
     })
     steam(t, stay.dish < 0 ? 0 : Math.min(0.59, stay.simmer * 0.05, s.fuel.hearth * 0.15))
     sweater.visible =

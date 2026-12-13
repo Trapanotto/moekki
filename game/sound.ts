@@ -1,3 +1,4 @@
+import { propagation, resonance } from './acoustics.ts'
 import { Radio } from './radio.ts'
 import { inHome, shore, targets, clamp, type Point } from './grounds.ts'
 import { forestCabin } from './region.ts'
@@ -252,11 +253,21 @@ export class Soundscape {
     source.start(when, start + length * offset)
     source.stop(end)
   }
-  step(wood: boolean, effort: number, left: boolean, mode: TravelMode = 'foot', x = 0, z = 0, depth = 0) {
+  step(
+    wood: boolean,
+    effort: number,
+    left: boolean,
+    mode: TravelMode = 'foot',
+    x = 0,
+    z = 0,
+    depth = 0,
+    wet = 0,
+  ) {
     if (this.muted) return
     const weight = (0.42 + effort * 0.64) * variation(0.115)
     const pan = left ? -0.115 : 0.115
     const rate = (0.84 + 0.135 * effort) * variation(0.09)
+    if (wet > 0.07) this.play('wet', 0.084 * wet * weight, 1.26 * rate, 0.048, pan, 3300, 0.32)
     // Wet shore crust, packed paths and open powder all react differently.
     const bank = clamp((z - shore(x)) / 6, 0, 1)
     const patch = Math.sin(x * 1.76 + z * 0.74) * Math.cos(0.84 * z - 0.26 * x)
@@ -322,15 +333,47 @@ export class Soundscape {
   // A sharp material transient and a quieter body resonance. The impulse
   // has already been resolved by physics, so the onset has no fixed delay.
   private lastContact: Partial<Record<Slot, number>> = {}
-  contact(k: Slot, surface: 'wood' | 'snow' | 'wall' | 'item', speed: number, pos: Point, v: View) {
+  contact(
+    k: Slot,
+    surface: 'wood' | 'snow' | 'wall' | 'item',
+    speed: number,
+    pos: Point,
+    v: View,
+    quantity = 1,
+    open: Evening['door'] = { cabin: false, sauna: false },
+  ) {
     if (this.muted || speed < 0.075 || this.ctx.currentTime - (this.lastContact[k] ?? -1) < 0.082) return
     this.lastContact[k] = this.ctx.currentTime
     const dx = pos[0] - v.x,
       dz = pos[2] - v.z
     const dist = Math.hypot(dx, pos[1] - v.y, dz)
     const pan = clamp((dx * Math.cos(v.yaw) - dz * Math.sin(v.yaw)) / Math.max(0.25, dist), -0.87, 0.87)
-    const gain = Math.min(0.45, 0.13 + 0.18 * Math.sqrt(speed)) / (1 + dist * dist * 0.19)
+    const path = propagation(v.x, v.z, pos, open)
+    const gain = (path.amplitude * Math.min(0.45, 0.13 + 0.18 * Math.sqrt(speed))) / (1 + dist * dist * 0.19)
     const dull = surface === 'snow'
+    if (gain > 0.024 && speed > 0.135) {
+      const c = this.ctx,
+        start = c.currentTime + Math.min(0.045, dist / 338)
+      const output = c.createStereoPanner()
+      output.pan.value = pan
+      output.connect(this.effects)
+      const partials = resonance(k, quantity, dull)
+      for (const { pitch, seconds, gain: level } of partials) {
+        const osc = c.createOscillator()
+        const envelope = c.createGain()
+        osc.frequency.value = pitch * variation(0.009)
+        envelope.gain.setValueAtTime(0, start)
+        envelope.gain.linearRampToValueAtTime(gain * level * Math.min(1, path.cutoff / pitch), start + 0.0015)
+        envelope.gain.exponentialRampToValueAtTime(0.00001, start + seconds + 0.004)
+        osc.connect(envelope).connect(output)
+        osc.start(start)
+        osc.stop(start + seconds + 0.005)
+        osc.onended = () => {
+          osc.disconnect()
+          envelope.disconnect()
+        }
+      }
+    }
     const rate = variation(0.044)
     if (dull) this.play('snow2', gain * 0.86, 0.88 * rate, 0, pan, 3900, 0.66)
     else this.play(surface === 'wall' ? 'plank1' : 'logs', gain * 0.52, 1.16 * rate, 0, pan, 3700, 0.31)
@@ -340,12 +383,28 @@ export class Soundscape {
       rate * (k === 'lamp' ? 1.11 : k === 'water' ? 0.79 : k === 'wood' ? 0.89 : 1.05),
       0.002,
       pan,
-      dull ? 1810 : 8500,
+      Math.min(path.cutoff, dull ? 1810 : 8500),
       k === 'wood' ? 0.56 : 0.92,
     )
-    if (k === 'water' || k === 'coffee')
-      this.play('swirl', gain * (k === 'water' ? 0.57 : 0.23), rate * 1.32, 0.054, pan, 3700, 0.43)
+    if (quantity > 0 && (k === 'water' || k === 'coffee'))
+      this.play(
+        'swirl',
+        gain * (k === 'water' ? 0.57 : 0.23) * (0.34 + 0.22 * quantity),
+        rate * 1.32,
+        0.054,
+        pan,
+        Math.min(path.cutoff, 3700),
+        0.43,
+      )
     if (k === 'lamp') this.play('clink', gain * 0.29, 0.93 * rate, 0.084, pan, 6100, 0.47)
+  }
+  spill(vessel: 'water' | 'coffee', pos: Point, view: View) {
+    const water = vessel === 'water',
+      pan = clamp(side(view, pos), -1, 1)
+    const d = Math.hypot(view.x - pos[0], view.y - pos[1], view.z - pos[2])
+    const gain = (water ? 0.39 : 0.238) / (1 + 0.24 * d * d)
+    this.play('pour', gain, variation() * (water ? 1.12 : 1.49), 0, pan, 6400, water ? 0.44 : 0.21)
+    this.play('water', gain * 0.61, variation() * 1.44, 0.075, pan * 0.92, water ? 4800 : 3200, 0.34)
   }
   detail(id: string, item?: Slot | boolean) {
     if (this.muted) return
@@ -383,6 +442,17 @@ export class Soundscape {
         play('snow1', 0.35, 0.174, 0.79, 5700, 0.65, -0.1)
         play('grate', 0.115, 0.194, 1.26, 2500, 0.51)
         play('snow2', 0.27, 0.521, 1.15, 8500, 0.8, 0.46)
+        break
+      case 'gloves':
+        play('puff', 0.16, 0, 0.73, 2250, 0.53, -0.16)
+        play('puff', 0.125, 0.19, 1.03, 3550, 0.41, 0.2)
+        if (item) play('plank2', 0.072, 0.23, 1.31, 1650, 0.27)
+        break
+      case 'stir':
+        play('swirl', 0.114, 0, 1.18, 3200, 0.58, -0.09)
+        play('cup', 0.078, 0.225, 0.95, 4850, 0.5, 0.08)
+        play('swirl', 0.112, 0.313, 0.91, 2400, 0.46, 0.12)
+        play('clink', 0.062, 0.61, 1.32, 5600, 0.43, -0.04)
         break
       case 'cook':
         play('clink', 0.152, 0, 0.87, 7500)
@@ -696,7 +766,14 @@ export class Soundscape {
       adjust(eq.frequency, cutoff, c, 0.14)
       adjust(pan.pan, angle, c, 0.05)
     }
-    const reflection = 1 - 0.37 * doorway
+    // Near the wall, more of the diffuse return arrives before absorption.
+    const edge =
+      room === 'sauna'
+        ? Math.min(2.2 - Math.abs(x + 2.2), 1.8 - Math.abs(z + 6.1))
+        : room === 'cabin'
+          ? Math.min(3.2 - Math.abs(x - 4), 2.8 - Math.abs(z))
+          : 2
+    const reflection = (1 - 0.37 * doorway) * (1 + 0.26 * clamp(1 - edge, 0, 1))
     adjust(
       this.rooms.cabin.send.gain,
       room === 'cabin' ? 0.28 * reflection : room === 'refuge' ? 0.226 * reflection : 0,
@@ -729,15 +806,16 @@ export class Soundscape {
     for (const key of ['pit', 'hearth', 'kiuas'] as const) {
       const point = targets[key]!,
         dist = Math.hypot(x - point[0], z - point[2])
-      const building = key === 'pit' ? undefined : key === 'hearth' ? 'cabin' : 'sauna'
-      const same = room === building
-      const clarity = same ? 1 : leak * (building ? (s.door[building] ? 0.45 : 0.11) : 1)
+      const path = propagation(x, z, point, s.door)
+      const clarity = path.amplitude * (room === 'refuge' ? leak : 1)
+      const direct = side(v, point)
+      const indirect = path.portal ? side(v, targets[path.portal]!) : direct
       const gain = (Math.min(1, s.fuel[key] / 10) * clarity) / (1 + 0.14 * dist ** 1.64)
       move(
         this.fires[key],
         gain * (key === 'pit' ? 1.54 : 1.21),
-        clamp((16000 * clarity) / (1 + 0.16 * dist), 540, 16000),
-        side(v, point) * 0.79,
+        clamp(path.cutoff / (1 + 0.16 * dist), 480, 16000),
+        (direct + (indirect - direct) * path.blend) * 0.79,
       )
     }
     const phase = Math.floor((time * 3.7 - 0.81) / (Math.PI * 2))

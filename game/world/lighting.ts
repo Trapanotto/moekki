@@ -126,6 +126,17 @@ struct WindowRay {
  float reach;
  float mask;
 };
+// Z points towards the front of the building. The hinge moves the centre
+// as the opening widens. Use this exact frustum for both dust and surfaces.
+WindowRay doorway(vec3 p,float width,float amount){
+ float w=max(.012,width*amount);
+ vec3 delta=vec3(width-w,2.4,1.73)-p;
+ float t=clamp(-p.z/delta.z,0.,1.);
+ vec2 hit=p.xy+delta.xy*t-vec2(width-w,1.086);
+ float mask=opening(hit,vec2(w,1.042),.025+.29*t,false);
+ float dist=length(delta);
+ return WindowRay(delta/dist,t*dist,mask*amount*1.48/(1.+.19*p.z*p.z));
+}
 WindowRay porchRay(vec3 p,bool sauna){
  vec3 source=sauna?vec3(2.,2.115,3.03):vec3(-2.75,2.527,4.03);
  vec3 pane=sauna?vec3(1.35,1.512,1.853):vec3(-1.87,1.505,2.853);
@@ -239,13 +250,10 @@ vec3 entryLight(vec3 p,vec3 n,float openDoor,float halfWidth,vec3 sky){
   float seam=exp(-8.2*abs(p.z)-10.7*abs(p.y))*(1.-smoothstep(halfWidth-.07,halfWidth+.08,abs(p.x)));
   if(openDoor<.007)return vec3(.46,.34,.19)*seam;
   float w=max(.012,openDoor*halfWidth);
+  WindowRay beam=doorway(vec3(p.xy,-p.z),halfWidth,openDoor);
   p.x-=halfWidth-w;
-  vec3 lamp=vec3(.0,2.4,-1.73);
-  float t=max(.0,p.z)/(1.73+max(.0,p.z));
-  vec2 hit=mix(p.xy,lamp.xy,t)-vec2(0.,1.086);
-  float mask=opening(hit,vec2(w,1.042),.025+.29*t,false);
-  float angle=max(0.,dot(n,normalize(lamp-p)));
-  vec3 over=sky*(.13+angle)*mask*openDoor*1.48/(1.+.19*p.z*p.z);
+  float angle=max(0.,dot(vec3(n.xy,-n.z),beam.axis));
+  vec3 over=sky*(.13+angle)*beam.mask;
   vec3 under=sky*windowFill(p-vec3(.0,.43,-.09),n,vec2(w,.43));
   return over+under*.97+vec3(.46,.34,.19)*seam*(1.-openDoor);
 }
@@ -354,10 +362,14 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
   vec3 fromFire=stove-p;
   float facing=.36+.64*max(0.,dot(n,normalize(fromFire)));
   c+=vec3(1.,.341,.082)*facing*(sauna?fireLight.y:fireLight.z)/(1.+dot(fromFire,fromFire)*.91);
-  // Amber light reflected by the floor in front of each firebox.
-  vec3 ember=p-stove-vec3(0.,-.5,.68);
-  c+=vec3(1.48,.412,.077)*exp(-dot(ember,ember)*.87)*
-     (sauna?fireLight.y:fireLight.z)*(.33+.67*max(.0,n.y));
+  // Diffuse return from the moving pool of firelight on the hearth.
+  // Project its area onto the walls and undersides of nearby furniture.
+  vec3 ember=p-stove-vec3(.08*fireLight.w,-.5,.71+.10*fireLight.w);
+  float fireView=max(0.,-dot(n,ember)*inversesqrt(.12+dot(ember,ember)));
+  float pool=dot(ember*vec3(1.37,.65,.77),ember);
+  float ground=max(0.,n.y)*exp(-pool);
+  c+=vec3(1.57,.449,.079)*(sauna?fireLight.y:fireLight.z)*
+     (ground+(.155+.74*fireView)/(1.+pool*1.34));
   return c;
 }
 `
@@ -491,10 +503,15 @@ if(refuge) {
     vec3 delta=cell-(saunaRoom?vec3(-1.34,.51,-.434):vec3(-2.04,.51,-1.314));
     float d=max(0.,-delta.z/reflected.z);
     vec2 hit=delta.xy+reflected.xy*d;
-    hit.y-=.03*fireLight.w;
+    hit.y-=.024*fireLight.w;
     float radius=.033+.31*d*surfaceRoughness*surfaceRoughness;
     float slit=opening(hit,vec2(.21,.187),radius,false);
-    lightSum.indirectSpecular+=vec3(3.56,1.12,.23)*fire*fresnel*slit*smoothstep(.01,.31,delta.z)/(1.+1.91*radius);
+    // Keep an incandescent core above the dimmer bed of coals. Broaden
+    // both zones together on rough finishes and at longer distances.
+    vec2 tongue=hit-vec2(.047*fireLight.w+.24*hit.y,-.042);
+    float core=1.-smoothstep(.012,.156+radius,length(tongue*vec2(1.21,.73)));
+    vec3 hot=mix(vec3(2.8,.61,.086),vec3(7.9,3.7,.97),core/(1.+radius*4.));
+    lightSum.indirectSpecular+=hot*fire*fresnel*slit*smoothstep(.01,.31,delta.z)/(1.+1.91*radius);
   }
 }`
 const yardLighting = `

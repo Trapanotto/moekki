@@ -68,8 +68,10 @@ test('mapped, flat and instanced planks share one lighting fragment stage', () =
   const a = source(plain, basic, scene)
   const b = source(new InstancedMesh(plane, mapped, 2), mapped, scene)
   assert.equal(a.fragmentShader, b.fragmentShader)
-  assert.notEqual(a.vertexShader, b.vertexShader)
-  assert.match(b.vertexShader, /#define INSTANCED/)
+  assert.equal(a.vertexShader,b.vertexShader)
+  assert.equal(a.uniforms.drawInstances.value,false)
+  assert.equal(b.uniforms.drawInstances.value,true)
+  assert.match(b.vertexShader,/if\(drawInstances\)model\*=instanceMatrix/)
 })
 
 test('shadow specialization preserves cutouts and wind, omitting surface-only inputs', () => {

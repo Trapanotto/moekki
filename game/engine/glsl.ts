@@ -50,6 +50,24 @@ vec3 displayColor(vec3 rgb){
   return mix(1.055*pow(x,vec3(1./2.4))-.055,12.92*x,lessThan(x,vec3(.0031308)));
 }
 `
+// WebGL links an entire lighting program for every vertex variant. Select
+// the per-draw transform without recompiling the fragment stage for tints,
+// plain meshes and instances. Depth and unlit shaders remain specialized.
+const litTransform = `
+ if(tintVertices)vColor*=color;
+ if(drawInstances)model*=instanceMatrix;
+ if(tintInstances)vColor*=instanceColor;
+`
+const basicTransform = `
+ #ifdef TINT
+ vColor*=color;
+ #endif
+ #ifdef INSTANCED
+ model*=instanceMatrix;
+ #endif
+ #ifdef COLORED_INSTANCES
+ vColor*=instanceColor;
+ #endif`
 const vertex = `
 out vec3 worldSurface,worldNormal,vColor;
 out vec2 st;
@@ -59,15 +77,7 @@ void main(){
  /*deform*/
  mat4 model=modelMatrix;
  vColor=vec3(1.);
- #ifdef TINT
- vColor*=color;
- #endif
- #ifdef INSTANCED
- model*=instanceMatrix;
- #endif
- #ifdef COLORED_INSTANCES
- vColor*=instanceColor;
- #endif
+ /*transform*/
  st=uv;
  worldSurface=(model*vec4(transformed,1.)).xyz;
  worldNormal=vec3(0.,1.,0.);
@@ -293,7 +303,7 @@ export function source(o: Mesh, m: Material, scene: Scene, shadow = false, scree
   const shader: Shader = custom
     ? { vertexShader: m.vertexShader, fragmentShader: m.fragmentShader, uniforms: m.uniforms }
     : {
-        vertexShader: vertex,
+        vertexShader: vertex.replace('/*transform*/', lit ? litTransform : basicTransform),
         fragmentShader: shadow
           ? depth
           : fragment
@@ -302,6 +312,14 @@ export function source(o: Mesh, m: Material, scene: Scene, shadow = false, scree
               .replace('/*room*/', illumination),
         uniforms: {},
       }
+  if (lit) {
+    Object.assign(shader.uniforms, {
+      tintVertices: { value: m.vertexColors },
+      drawInstances: { value: o instanceof InstancedMesh },
+      tintInstances: { value: o instanceof InstancedMesh && !!o.instanceColor },
+    })
+    shader.vertexShader = 'uniform bool tintVertices,drawInstances,tintInstances;\n' + shader.vertexShader
+  }
   m.customize(shader)
   // Surface-only pigment hooks may prepend samplers to the depth pass.
   // Keep the matching vertex deformation, but share the small cutout shader.

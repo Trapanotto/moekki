@@ -4,7 +4,14 @@ import type { Placement } from './physics.ts'
 import type { Slot } from './evening.ts'
 import { type Point, clamp } from './grounds.ts'
 
-export type Fixture = 'drawer' | 'cupboard' | 'door'
+export type Fixture = 'drawer' | 'cupboard' | 'door' | 'gloves' | 'stir'
+const fixtureTime: Record<Fixture, number> = {
+  drawer: 0.77,
+  cupboard: 0.88,
+  door: 1.035,
+  gloves: 1.52,
+  stir: 2.1,
+}
 type Device = 'keyboard' | 'mouse'
 type Interaction = 'move' | 'stow' | 'set' | 'fixture' | 'withdraw'
 export type Grip = {
@@ -26,7 +33,9 @@ export type Grip = {
   near: number
 }
 export type TouchSound = (id: string, item?: Slot | boolean) => void
-const thickness = { lamp: 0.16, coffee: 0.058, wood: 0.055, water: 0.15 }
+// Aim through the upper chimney. Aiming through the flame held the bail
+// above eye level and hid the glove whenever the lamp came close.
+const thickness = { lamp: 0.446, coffee: 0.058, wood: 0.055, water: 0.187 }
 function curve(v: number) {
   const t = clamp(v, 0, 1)
   return t * t * t * (10 + t * (-15 + t * 6))
@@ -42,9 +51,10 @@ export class Grasp {
   sample(alpha: number) {
     const a = this.active
     if (!a || a !== this.previous || alpha >= 1) return a
+    const progress = this.progress + (a.progress - this.progress) * alpha
     return {
       ...a,
-      progress: this.progress + (a.progress - this.progress) * alpha,
+      progress: a.fixture && a.touched ? Math.max(0.4, progress) : progress,
       near: this.near + (a.near - this.near) * alpha,
     }
   }
@@ -151,10 +161,10 @@ export class Grasp {
   }
   // A short impulse on the object in the hand. Heavy items are deliberately
   // harder to push. There is no impulse on a normal release.
-  nudge(stay: Stay, p: Player) {
+  nudge(stay: Stay, p: Player, force = false) {
     const a = this.active
     if (!stay.holding || !a || a.kind !== 'move') return
-    const strength = { lamp: 0.86, water: 1.85, wood: 1.2, coffee: 0.38 }[stay.holding]
+    const strength = { lamp: 0.86, water: 1.85, wood: 1.2, coffee: 0.38 }[stay.holding] * (force ? 2.6 : 1)
     const { yaw } = p.view
     this.drop(stay, p, a, [-strength * Math.sin(yaw), 0.09 * strength, -strength * Math.cos(yaw)])
   }
@@ -183,9 +193,9 @@ export class Grasp {
     const t = (a.elapsed += dt)
     if (a.fixture) {
       const id = a.fixture
-      a.progress = Math.min(1, t / (id === 'drawer' ? 0.77 : id === 'cupboard' ? 0.88 : 1.035))
+      a.progress = Math.min(1, t / fixtureTime[id])
       if (a.progress >= 0.4 && !a.touched) {
-        const handle = p.world.focusExtra?.(p.s).find((target) => target.id === id)
+        const handle = p.world.focusExtra?.(p.s).find((target) => target.id === (id === 'stir' ? 'cook' : id))
         if (handle) {
           const [x, y, z] = handle.pos
           if (Math.hypot(x - p.view.x, y - p.view.y, z - p.view.z) > (handle.range ?? 2.9) + 0.35) {
@@ -194,9 +204,17 @@ export class Grasp {
           }
         }
         a.touched = true
-        stay[id] = !stay[id]
-        if (id === 'drawer') stay.remember('drawer')
-        this.sound(id, stay[id])
+        if (id === 'gloves') {
+          stay.glovesOff = !stay.glovesOff
+          this.sound(id, stay.glovesOff)
+        } else if (id === 'stir') {
+          this.notify(stay.stir(p.s))
+          this.sound(id)
+        } else {
+          stay[id] = !stay[id]
+          if (id === 'drawer') stay.remember('drawer')
+          this.sound(id, stay[id])
+        }
         this.save()
       }
       if (a.progress >= 1) this.active = undefined
@@ -257,7 +275,8 @@ export class Grasp {
       }
       const [x, y, z] = a.target
       const lift = 1 - curve((t - 0.166) / 0.219)
-      stay.drag(p, [x, y + 0.012 + lift * 0.135, z], p.view.yaw)
+      const clearance = slot === 'water' || slot === 'lamp' ? 0.078 : 0.135
+      stay.drag(p, [x, y + 0.012 + lift * clearance, z], p.view.yaw)
       if (t > 0.535 && !a.pressed) this.drop(stay, p, a)
     } else {
       const aim = this.aim(p, a)

@@ -124,16 +124,26 @@ export class Player {
   private phase = 0.5
   private lastPhase = 0.5
   private vertical = new CameraSpring(27)
-  private lateral = new CameraSpring(19)
+  private lateralX = new CameraSpring(19)
+  private lateralZ = new CameraSpring(19)
+  private focusWeight = new CameraSpring(28)
+  private groundLead = new CameraSpring(15)
+  private sampleTime = 0
   private lift = 0
-  private swaySide = 0
+  private swayX = 0
+  private swayZ = 0
   private left = false
   private previous = {
     x: this.view.x,
     y: this.view.y,
     z: this.view.z,
     lift: 0,
-    side: 0,
+    swayX: 0,
+    swayZ: 0,
+    liftRate: 0,
+    swayRateX: 0,
+    swayRateZ: 0,
+    rise: 0,
     vx: 0,
     vz: 0,
     turnRate: 0,
@@ -169,9 +179,13 @@ export class Player {
     this.keys.clear()
     this.rise = this.turn = this.tilt = 0
     this.ax = this.az = this.yawInput = this.turnRate = 0
-    this.vx = this.vz = this.lift = this.swaySide = this.incline = 0
+    this.vx = this.vz = this.lift = this.swayX = this.swayZ = this.incline = 0
+    this.sampleTime = 0
     this.vertical.reset()
-    this.lateral.reset()
+    this.lateralX.reset()
+    this.lateralZ.reset()
+    this.focusWeight.reset()
+    this.groundLead.reset()
     if (this.view.mode === 'walk') this.view.speed = 0
     this.rememberPose()
   }
@@ -184,7 +198,12 @@ export class Player {
       y,
       z,
       lift: this.lift,
-      side: this.swaySide,
+      swayX: this.swayX,
+      swayZ: this.swayZ,
+      liftRate: this.vertical.speed,
+      swayRateX: this.lateralX.speed,
+      swayRateZ: this.lateralZ.speed,
+      rise: this.rise,
       vx: this.vx,
       vz: this.vz,
       turnRate: this.turnRate,
@@ -196,7 +215,22 @@ export class Player {
     const v = this.view
     const prev = this.previous
     const blend = (a: number, b: number) => a + (b - a) * alpha
-    const side = this.photo ? 0 : blend(prev.side, this.swaySide)
+    // Hermite tangents are actual spring velocities. Preserve the slope
+    // through tick boundaries at 90/144/240 Hz, even during a heel strike.
+    const head = (a: number, b: number, va: number, vb: number) => {
+      if (this.photo || !this.sampleTime) return 0
+      const u = alpha * (1 - alpha),
+        d = b - a
+      return blend(a, b) + u * ((1 - alpha) * (va * this.sampleTime - d) - alpha * (vb * this.sampleTime - d))
+    }
+    // Ease the travelled segment through starts and turns as well. At a
+    // collision discard the incoming tangent so the lens cannot overshoot
+    // into the wall. With motion disabled keep exact linear interpolation.
+    const path = (a: number, b: number, va: number, vb: number) => {
+      if (this.photo || !this.sampleTime || a === b) return blend(a, b)
+      const d = (b - a) / this.sampleTime
+      return head(a, b, d * clamp(va / d, 0, 2), d * clamp(vb / d, 0, 2))
+    }
     const yaw = v.yaw + (1 - alpha) * this.turn
     const cycle = this.phase + Number(this.left)
     const view: View = {
@@ -207,9 +241,21 @@ export class Player {
       stride: Math.PI * blend(this.lastPhase, cycle + (cycle < this.lastPhase ? 2 : 0)),
       yaw,
       pitch: v.pitch + (1 - alpha) * this.tilt,
-      x: blend(prev.x, v.x) + side * Math.cos(yaw),
-      y: blend(prev.y, v.y) + (this.photo ? 0 : blend(prev.lift, this.lift)),
-      z: blend(prev.z, v.z) - side * Math.sin(yaw),
+      x:
+        path(prev.x, v.x, prev.vx, this.vx) +
+        head(prev.swayX, this.swayX, prev.swayRateX, this.lateralX.speed),
+      y:
+        this.sampleTime && !this.photo
+          ? head(
+              prev.y + prev.lift,
+              v.y + this.lift,
+              prev.rise + prev.liftRate,
+              this.rise + this.vertical.speed,
+            )
+          : blend(prev.y, v.y),
+      z:
+        path(prev.z, v.z, prev.vz, this.vz) +
+        head(prev.swayZ, this.swayZ, prev.swayRateZ, this.lateralZ.speed),
     }
     if (v.mode === 'walk') {
       view.speed = Math.hypot(view.vx!, view.vz!)
@@ -459,7 +505,7 @@ export class Player {
       }
     }
   }
-  update(dt: number, motion: boolean | number) {
+  update(dt: number, motion: boolean | number, gripping = false) {
     const sway = Number(motion)
     this.rememberPose()
     if (this.transfer) {
@@ -476,7 +522,11 @@ export class Player {
     this.aim = clamp(this.aim + (this.fishing.active ? dt / 0.65 : -dt / 0.67), 0, 1)
     this.lower = clamp(this.lower + (this.fishing.phase === 'release' ? dt / 0.75 : -dt / 0.71), 0, 1)
     if (this.fishing.active) this.turn = this.tilt = 0
+    const oldPitch = v.pitch
     this.look(this.turn, this.tilt)
+    // Interpolate only the rotation that survived the pitch limit.
+    // A held arrow key must not replay a clipped delta every frame.
+    this.tilt = oldPitch - v.pitch
     // The shoulders and wrists respond to this signal. Mouse aim is immediate.
     this.turnRate = approach(this.turnRate, clamp(this.yawInput / Math.max(dt, 1e-5), -9, 9), 18, dt)
     this.yawInput = 0
@@ -528,7 +578,7 @@ export class Player {
     // damped glide continues, with active counter-steering for braking.
     const planting = this.pending && this.action?.id !== 'sip'
     const glide = planting ? 37 : 6.5 + 2.3 * this.incline
-    const frequency = skiing ? (!len ? glide : reverse ? 15 : 9) : !len ? 57 : reverse ? 34 : fast ? 22 : 26
+    const frequency = skiing ? (!len ? glide : reverse ? 15 : 9) : !len ? 55.5 : reverse ? 30 : fast ? 22 : 24
     const easing = Math.exp(-frequency * dt)
     const dx = this.vx - targetX,
       dz = this.vz - targetZ
@@ -571,34 +621,63 @@ export class Player {
     const walk = clamp(effort / walkSpeed, 0, 1)
     const run = clamp((effort - walkSpeed) / (runSpeed - walkSpeed), 0, 1)
     // One phase per footfall. Distance, not the key state, drives heel strikes.
-    const transverse = Math.abs(c * this.vx - s * this.vz) / Math.max(0.01, v.speed)
+    const along = -(s * this.vx + c * this.vz),
+      across = c * this.vx - s * this.vz
+    const transverse = Math.abs(across) / Math.max(0.01, v.speed)
+    const reverseShare = clamp(-along / Math.max(0.01, v.speed), 0, 1)
     const stride = skiing ? 1.7 + 1.31 * walk + 1.55 * run : 0.77 + 0.34 * walk + 0.45 * run
-    const stepLength = stride * (1 - 0.115 * transverse * transverse)
-    this.phase += dist / stepLength
+    const stepLength =
+      stride *
+      (1 -
+        (skiing ? 0.115 : 0.153) * transverse * transverse -
+        (skiing ? 0 : 0.109 * reverseShare * reverseShare))
+    const advance = dist / stepLength
+    this.phase += advance
     if (this.phase >= 1) {
       this.phase -= 1
       this.left = !this.left
-      const toe = Math.atan2(
-        -(c * this.vx - s * this.vz),
-        Math.max(0.01, Math.abs(s * this.vx + c * this.vz)),
+      // A heel can land between simulation samples. Place the print on
+      // the travelled segment, on the surface actually under that heel.
+      const post = clamp(this.phase / advance, 0, 1)
+      const footX = v.x + (x - v.x) * post,
+        footZ = v.z + (z - v.z) * post
+      const toe = Math.atan2(-across, Math.max(0.01, Math.abs(along)))
+      const bearing =
+        v.yaw + this.turn * post + (0.31 - 0.13 * reverseShare) * toe + (this.left ? 0.074 : -0.074)
+      this.step(
+        footX,
+        footZ,
+        bearing,
+        this.left,
+        deckHeight(footX, footZ) !== undefined,
+        0.8 * walk + 0.2 * run,
       )
-      const bearing = v.yaw + 0.32 * toe + (this.left ? 0.074 : -0.074)
-      this.step(v.x, v.z, bearing, this.left, deckHeight(v.x, v.z) !== undefined, 0.8 * walk + 0.2 * run)
     }
     if (this.photo || !sway) {
       this.vertical.reset()
-      this.lateral.reset()
-      this.previous.lift = this.previous.side = this.lift = this.swaySide = 0
+      this.lateralX.reset()
+      this.lateralZ.reset()
+      this.focusWeight.reset()
+      this.sampleTime = this.lift = this.swayX = this.swayZ = 0
     } else {
       // The head follows weight transfer across the stance foot. Its vertical
       // motion lags the hips, reaching the low point shortly after contact.
       // Both settle from their current velocity when a step ends mid-stride.
       const angle = Math.PI * (this.phase + Number(this.left))
-      const load = sway * walk
-      const compression = -Math.cos(2 * angle + 0.52) + 0.045 * Math.sin(angle)
-      this.lift = this.vertical.follow(compression * (0.0138 + 0.007 * run) * load * (skiing ? 0.4 : 1), dt)
-      const shift = Math.sin(angle + 0.61) * (1 - 0.64 * transverse * transverse)
-      this.swaySide = this.lateral.follow(shift * (0.0145 + 0.004 * run) * load * (skiing ? 1.31 : 1), dt)
+      this.sampleTime = dt
+      const steady = this.focusWeight.follow(Number(gripping || !!this.action), dt)
+      const load = sway * smooth(0, 1, walk) * (1 - 0.8 * steady) * (1 - 0.16 * reverseShare)
+      const heel = angle * 2 + 0.75
+      const compression =
+        -0.904 * Math.cos(heel) - 0.096 * Math.cos(2 * heel - 0.24) + 0.031 * Math.sin(angle)
+      this.lift = this.vertical.track(compression * (0.0138 + 0.005 * run) * load * (skiing ? 0.36 : 1), dt)
+      const shift =
+        (Math.sin(angle + 0.674) + 0.05 * Math.sin(3 * angle + 0.2)) * (1 - 0.72 * transverse * transverse)
+      const offset = shift * (0.0134 + 0.003 * run) * load * (skiing ? 1.22 : 1)
+      // Move the weight in world space. A sudden free-look turn must
+      // rotate the gaze without pivoting the head around a planted foot.
+      this.swayX = this.lateralX.track(offset * c, dt)
+      this.swayZ = this.lateralZ.track(-offset * s, dt)
     }
     // A wider support area keeps frozen ripples out of the camera. A damped
     // spring then follows real changes in height without a kick at the first tread.
@@ -612,12 +691,15 @@ export class Player {
     // At ski speeds the usual spring lag can put the eye almost a metre
     // below the intended height on a climb. Feed the local rate of ascent
     // into the spring, filtering out the small ripples in the snow.
-    const ascent = skiing ? ((east - west) * this.vx + (south - north) * this.vz) / 0.96 : 0
+    const ascent = ((east - west) * this.vx + (south - north) * this.vz) / 0.96
     const slope = clamp(ascent / Math.max(1, v.speed), -0.54, 0.83)
     const hill = Math.sign(slope) * Math.max(0, Math.abs(slope) - 0.21)
     this.incline = skiing ? approach(this.incline, hill, 6, dt) : 0
-    const frequencyY = 10 + (skiing ? 1.47 * v.speed : 0)
-    const lead = clamp((1.67 * ascent) / frequencyY, -0.71, 0.71)
+    const frequencyY = 10 + (skiing ? 1.47 * v.speed : 0.79 * Math.max(0, v.speed - walkSpeed))
+    // Dampen the anticipation of a change in grade. A single stair or
+    // ripple cannot kick the eye up like a sustained climbing slope.
+    const anticipation = this.groundLead.track(clamp((0.72 * ascent) / frequencyY, -0.096, 0.123), dt)
+    const lead = skiing ? clamp((1.67 * ascent) / frequencyY, -0.71, 0.71) : anticipation
     const target = eye + support(v.x, v.z) * 0.32 + area * 0.68 + lead
     const delta = v.y - target,
       decay = Math.exp(-frequencyY * dt),

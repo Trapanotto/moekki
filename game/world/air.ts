@@ -81,19 +81,24 @@ void main(){
  bool yard=all(lessThan(abs(origin.xz)-range,vec2(29.)));
  bool refuge=all(lessThan(abs(origin.xz-vec2(-26.,91.))-range,vec2(2.5,2.)));
  if(!yard&&!refuge){pixel=vec4(0.,0.,0.,stop);return;}
- int steps=int(clamp(ceil(march*5.92),16.,28.));
- float stepSize=march/float(steps);
+ // Keep samples anchored to the viewer as the hit depth changes. The
+ // fractional last stratum ends at the surface rather than behind it.
+ float budget=clamp(march*5.92,16.,28.);
+ int steps=int(ceil(budget));
+ float stepSize=march/budget;
  float jitter=.09+.82*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
  vec3 start=origin+ray*(stepSize*jitter);
  vec3 stepRay=ray*stepSize;
  vec3 shadow=(shadowMatrix[0]*vec4(start,1.)).xyz*.5+.5;
  vec3 ds=mat3(shadowMatrix[0])*stepRay*.5;
  float cold=0.,warm=0.,ice=0.,amber=0.;
- float localMist=0.;
+ float localMist=0.,emberDust=0.;
  vec3 co=abs(origin-cabinOrigin),so=abs(origin-saunaOrigin);
  float outdoors=smoothstep(-.19,.24,min(max(co.x-3.2,co.z-2.8),max(so.x-2.2,so.z-1.8)));
  for(int i=0;i<steps;i++){
-   vec3 p=start+stepRay*float(i);
+   float fraction=min(1.,budget-float(i));
+   float offset=float(i)-jitter*(1.-fraction);
+   vec3 p=start+stepRay*offset;
    if(p.y>8.&&ray.y>0.) break;
    vec3 c=p-cabinOrigin,s=p-saunaOrigin;
    bool cabin=abs(c.x)<3.2 && abs(c.z)<2.8 && c.y<2.88;
@@ -104,13 +109,14 @@ void main(){
      float reach=(hut.z+2.)/max(.001,-sunAxis.z);
      vec2 h=(hut+sunAxis*reach).xy-vec2(0.,1.06);
      float opening=(1.-smoothstep(.53,.66,abs(h.x)))*(1.-smoothstep(.98,1.07,abs(h.y)));
-     cold+=window*.89+opening*doorLight.z;
+     cold+=(window*.89+opening*doorLight.z)*fraction;
      vec3 lamp=hut-vec3(-.377,1.28,1.119);
      vec3 ember=hut-vec3(1.834,.57,.706);
-     amber+=1.06/(1.+dot(lamp,lamp)*8.)+(.49+.09*fireLight.w)/(1.+dot(ember,ember)*8.);
+     amber+=fraction*1.06/(1.+dot(lamp,lamp)*8.);
+     emberDust+=fraction*(.49+.09*fireLight.w)/(1.+dot(ember,ember)*8.);
    }else if(cabin||bath){
      float humidity=bath?mistFilm:0.;
-     localMist+=humidity;
+     localMist+=humidity*fraction;
      vec3 cell=bath?s:c;
      float beam=moonMask(cell,sunAxis,bath);
      if(beam>.001){
@@ -119,7 +125,17 @@ void main(){
                               passage(cabinField,cell,sunAxis,reach);
        // Multiply illuminated path length by aerosol density. The wet
        // sauna holds more vapour than the cabin after a ladle of water.
-       cold+=beam*transmission*(1.26+humidity*1.65);
+       cold+=fraction*beam*transmission*(1.39+humidity*1.65);
+     }
+     float amount=bath?doorLight.y:doorLight.x;
+     if(amount>.007){
+       WindowRay entry=doorway(cell-vec3(0.,0.,bath?1.8:2.8),.58,amount);
+       if(entry.mask>.001){
+         float visible=bath?passage(saunaField,cell,entry.axis,entry.reach):
+                            passage(cabinField,cell,entry.axis,entry.reach);
+         float forward=max(0.,dot(ray,entry.axis));
+         cold+=fraction*entry.mask*visible*(.59+forward*forward)*(.81+humidity);
+       }
      }
      // The warm column fans out from the smaller near light. Its
      // penumbra widens across the room along the same rays as the rug.
@@ -128,33 +144,35 @@ void main(){
        float transmission=bath?passage(saunaField,cell,porch.axis,porch.reach):
                               passage(cabinField,cell,porch.axis,porch.reach);
        float forward=max(0.,dot(ray,porch.axis));
-       amber+=transmission*porch.mask*(.61+.82*forward*forward)*(1.+humidity);
+       amber+=fraction*transmission*porch.mask*(.69+.92*forward*forward)*(1.+humidity);
      }
      // Suspended particles catch the firebox glow above the glass,
      // confined to the room and bounded by the opaque depth buffer.
      vec3 ember=cell-(bath?vec3(-1.34,.54,-.411):vec3(-2.04,.54,-1.291));
+     ember.xy-=vec2(.04,.074)*fireLight.w;
      float stream=dot(ember.xz,ember.xz)+.63*ember.y*ember.y;
-     amber+=(bath?fireLight.y:fireLight.z)*3.4*smoothstep(-.15,.14,ember.z)/(1.+9.*stream);
+     emberDust+=fraction*(bath?fireLight.y:fireLight.z)*(3.53+humidity)*
+                smoothstep(-.15,.14,ember.z)/(1.+9.*stream);
      if(!bath){
-       amber+=westWindow(cell)*.27;
+       amber+=fraction*westWindow(cell)*.27;
        vec3 toFlame=p-vec3(5.84,1.69,.15);
-       amber+=doorLight.w*.78/(1.+dot(toFlame,toFlame)*27.);
+       amber+=fraction*doorLight.w*.78/(1.+dot(toFlame,toFlame)*27.);
      }
      // Dust picks up light close to the moving lantern, bounded by the
      // eye ray's nearest opaque hit and the room shell.
      if(anyObjects&&objects[3].y>-.5){
        vec3 lamp=p-objects[3].xyz-vec3(0.,.155,0.);
-       amber+=1.54/(1.+dot(lamp,lamp)*22.);
+       amber+=fraction*1.54/(1.+dot(lamp,lamp)*22.);
      }
    }else if(yard){
      if(p.y<3.35&&abs(p.x)<11.6&&abs(p.z)<12.6)
-       warm+=warmLight(c,s);
-     vec3 at=shadow+float(i)*ds;
+       warm+=fraction*warmLight(c,s);
+     vec3 at=shadow+offset*ds;
      vec3 edge=abs(at-.5);
      if(all(lessThan(edge,vec3(.5)))){
        float visible=texture(sunDepth,vec4(at.xy,0.,at.z-.0001));
        float fade=1.-smoothstep(.38,.50,max(edge.x,max(edge.y,edge.z)));
-       ice+=visible*fade*(1.-smoothstep(2.,8.,p.y));
+       ice+=fraction*visible*fade*(1.-smoothstep(2.,8.,p.y));
      }
    }
  }
@@ -162,7 +180,7 @@ void main(){
  vec3 scatter=sunTint*(cold*(.0045+.0069*pow(phase,6.))
          +ice*(.000083+.0017*pow(phase,10.))*density*mix(.42,1.,outdoors));
  scatter+=vec3(1.,.53,.19)*warm*.079*density*mix(.15,1.,outdoors);
- scatter+=vec3(1.,.583,.26)*amber*.016*mix(1.,.42,outdoors);
+ scatter+=(vec3(1.,.583,.26)*amber+vec3(1.41,.49,.103)*emberDust)*.016*mix(1.,.42,outdoors);
  scatter+=vec3(.0044,.0046,.0051)*localMist;
  pixel=vec4(scatter*stepSize,stop);
 }

@@ -63,7 +63,13 @@ export class Geometry {
   }
   setIndex(index: ArrayLike<number>) {
     this.index = new BufferAttribute(
-      this.attributes.position.count > 65535 ? new Uint32Array(index) : new Uint16Array(index),
+      this.attributes.position.count > 65535
+        ? index instanceof Uint32Array
+          ? index
+          : new Uint32Array(index)
+        : index instanceof Uint16Array
+          ? index
+          : new Uint16Array(index),
       1,
     )
     return this
@@ -105,7 +111,9 @@ export class Geometry {
         w = ids ? ids[i + 2] : i + 2
       a.fromBufferAttribute(p, u)
       b.fromBufferAttribute(p, v).sub(a).cross(c.fromBufferAttribute(p, w).sub(a))
-      for (const j of [3 * u, 3 * v, 3 * w]) {
+      // No per-triangle arrays while building the forest and the snow mesh.
+      for (let k = 0; k < 3; k++) {
+        const j = 3 * (k === 0 ? u : k === 1 ? v : w)
         out[j] += b.x
         out[j + 1] += b.y
         out[j + 2] += b.z

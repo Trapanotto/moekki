@@ -2,6 +2,7 @@ import {
   CylinderGeometry,
   DoubleSide,
   Group,
+  Mesh,
   SurfaceMaterial,
   PlaneGeometry,
   TorusGeometry,
@@ -10,6 +11,10 @@ import { Batch, glow, half, light, sequence, tau, type Palette, plain, luminous 
 import { drape, folded } from './textiles.ts'
 import { downlight } from './lighting.ts'
 import { mineral } from './mineral.ts'
+import { billet } from './hearth.ts'
+import { firewood } from './carry.ts'
+import { smooth, envelope, type Gesture } from '../gesture.ts'
+import type { Evening } from '../evening.ts'
 
 function vihta(b: Batch, p: Palette, x: number, y: number, z: number) {
   const rand = sequence(13329)
@@ -202,18 +207,13 @@ export function saunaFurniture(root: Group, p: Palette) {
       )
   }
   b.add(new TorusGeometry(0.227, 0.006, 6, 42, Math.PI), p.graphite, -0.33, 1.246, -1.21, -0.89)
-  b.pole(
-    new SurfaceMaterial({ color: '#37494b', roughness: 0.077, metalness: 0.5 }),
-    -0.33,
-    1.259,
-    -1.21,
-    0.19,
-    0.009,
-    0,
-    0,
-    0.19,
-    64,
+  b.pole(p.smoked, -0.33, 1.006, -1.21, 0.192, 0.023, 0, 0, 0.192, 40)
+  const pail = new Mesh(
+    new CylinderGeometry(0.19, 0.19, 0.012, 52),
+    new SurfaceMaterial({ color: '#364c4f', roughness: 0.09, metalness: 0.53 }),
   )
+  pail.position.set(-0.33, 1.259, -1.21)
+  root.add(pail)
   b.board(p.graphite, -1.904, 0.014, 0.25, 0.233, 0.019, 1.36)
   for (let j = 0; j < 46; j++) b.box(p.nickel, -1.904, 0.027, -0.405 + j * 0.029, 0.222, 0.007, 0.014)
   // Hidden downlights create local pools of light, with a much cooler window side.
@@ -223,28 +223,31 @@ export function saunaFurniture(root: Group, p: Palette) {
   light(root, 0.084, 1.68, 0.29, 0.87, 3.88, 0xffc290)
   light(root, 0.996, 0.461, 0.4, 0.36, 1.66, 0xffad51)
   b.finish(root)
-  return whisk
+  return { whisk, pail }
 }
 export function stove(b: Batch, p: Palette, sx: number, sz: number, sauna: boolean) {
   b.board(p.slate, sx, 0.031, sz, 1.167, 0.074, 1.12, 0.018)
-  b.board(p.graphite, sx, 0.529, sz, 0.804, 0.874, 0.725, 0.048)
+  // The iron shell must stay hollow when the door swings outwards.
+  b.board(p.graphite, sx, 0.529, sz - 0.23, 0.804, 0.874, 0.265, 0.038)
+  b.board(p.graphite, sx, 0.159, sz + 0.122, 0.804, 0.152, 0.499, 0.018)
+  b.board(p.graphite, sx, 0.849, sz + 0.122, 0.804, 0.194, 0.499, 0.018)
+  b.box(p.black, sx, 0.495, sz - 0.088, 0.64, 0.53, 0.024)
   for (const dir of [-1, 1]) {
+    b.board(p.graphite, sx + dir * 0.351, 0.494, sz + 0.129, 0.102, 0.566, 0.504, 0.012)
     for (let j = 0; j < 10; j++)
       b.board(p.iron, sx + dir * 0.401, 0.203 + 0.077 * j, sz, 0.035, 0.037, 0.564, 0.008)
     b.board(p.iron, sx + dir * 0.377, 0.517, sz + 0.344, 0.064, 0.794, 0.082, 0.018)
   }
-  b.board(p.iron, sx, 0.498, sz + 0.384, 0.72, 0.715, 0.075, 0.037)
-  b.board(p.black, sx, 0.499, sz + 0.431, 0.624, 0.542, 0.026, 0.013)
   b.board(p.graphite, sx, 0.161, sz + 0.38, 0.682, 0.099, 0.135, 0.015)
   for (let i = 0; i < 13; i++)
     b.board(p.black, sx - 0.173 + i * 0.029, 0.161, sz + 0.449, 0.014, 0.045, 0.006, 0.003)
   for (const dir of [-1, 1]) {
-    b.board(p.nickel, sx + 0.35, 0.503 + dir * 0.121, sz + 0.452, 0.022, 0.021, 0.119)
-    b.pole(p.graphite, sx - 0.347, 0.518 + 0.189 * dir, sz + 0.401, 0.028, 0.097)
+    b.pole(p.graphite, sx - 0.347, 0.518 + 0.189 * dir, sz + 0.428, 0.028, 0.097)
   }
-  b.pole(p.ash, sx + 0.35, 0.503, sz + 0.505, 0.024, 0.254, 0, 0, 0.024, 20)
-  for (let j = 0; j < 7; j++) b.pole(p.iron, sx - 0.245 + j * 0.082, 0.311, sz + 0.489, 0.012, 0.182)
+  for (let j = 0; j < 7; j++) b.pole(p.iron, sx - 0.245 + j * 0.082, 0.311, sz + 0.353, 0.012, 0.182)
+  b.board(p.iron, sx, 0.281, sz + 0.353, 0.612, 0.023, 0.026, 0.006)
   b.board(p.graphite, sx, 0.963, sz, 0.873, 0.082, 0.782, 0.025)
+  const stones = [p.rock.clone(), p.fieldstone.clone()]
   if (sauna) {
     const rand = sequence(4855)
     for (let j = 0; j < 68; j++) {
@@ -255,7 +258,7 @@ export function stove(b: Batch, p: Palette, sx: number, sz: number, sauna: boole
       if (Math.hypot(x, z + 0.148) < 0.139) continue
       mineral(
         b,
-        j % 3 ? p.fieldstone : p.rock,
+        stones[j % 3 ? 1 : 0],
         sx + x,
         1.172 - 0.152 * (j / 68) + rand() * 0.052,
         sz + z,
@@ -269,4 +272,94 @@ export function stove(b: Batch, p: Palette, sx: number, sz: number, sauna: boole
     for (let j = 0; j < 3; j++)
       b.add(new TorusGeometry(0.422, 0.009, 6, 44).scale(1, 0.89, 1), p.graphite, sx, 1 + j * 0.041, sz, half)
   }
+  const dry = stones.map((m) => ({ tint: m.color.clone(), roughness: m.roughness }))
+  return (wet: number) => {
+    for (let i = 0; i < stones.length; i++) {
+      const rock = stones[i]
+      const weight = wet * (i ? 0.88 : 1)
+      rock.color.set(dry[i].tint).multiplyScalar(1 - weight * 0.49)
+      rock.roughness = dry[i].roughness * (1 - weight * 0.705)
+    }
+  }
+}
+
+export function hatchPose(u: number) {
+  return envelope((u - 0.17) / 0.793, 0.285, 0.744)
+}
+
+// The view rig owns the split until its orientation, position and scale
+// agree with the full-size log. Both renderers use the same boundary.
+export const logTransfer = 0.782
+export function pailLevel(water: number, elapsed: number, committed = false) {
+  const dip = elapsed <= 1.68 && !committed ? smooth(0.12, 0.37, elapsed) : 0
+  return 1.016 + 0.079 * Math.max(0, water - dip)
+}
+
+export function firebox(root: Group, p: Palette, sx: number, sz: number, sauna: boolean) {
+  const door = new Batch()
+  for (const side of [-1, 1]) {
+    door.board(p.iron, 0.347, side * 0.256, 0, 0.704, 0.063, 0.065, 0.012)
+    door.board(p.iron, 0.347 + side * 0.317, 0, 0, 0.072, 0.474, 0.065, 0.013)
+    door.board(p.nickel, 0.668, side * 0.121, 0.066, 0.022, 0.021, 0.119)
+    door.pole(p.nickel, 0.668, side * 0.128, 0.119, 0.027, 0.019)
+    door.pole(p.graphite, 0, side * 0.174, 0, 0.032, 0.042)
+  }
+  door.pole(p.ash, 0.668, 0, 0.119, 0.025, 0.25, 0, 0, 0.025, 20)
+  const pane = new SurfaceMaterial({
+    color: '#4b4142',
+    roughness: 0.19,
+    metalness: 0.46,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.153,
+    side: DoubleSide,
+  })
+  door.add(new PlaneGeometry(0.572, 0.462), pane, 0.347, 0, 0)
+  const hinge = door.finish(root, false)
+  hinge.position.set(sx - 0.347, 0.498, sz + 0.428)
+  const rack = new Batch()
+  for (const dir of [-1, 1]) billet(rack, p, dir * 0.139, 0.307, 0.131, 0.071, 0.347)
+  billet(rack, p, 0, 0.335, 0.158, 0.073, 0.352)
+  const logs = rack.finish(root, false)
+  logs.position.set(sx, 0, sz)
+  const landing = new Group()
+  landing.position.set(sx, 0.464, sz + 0.216)
+  root.add(landing)
+  const split = firewood(landing, p)
+  const timber: SurfaceMaterial[] = []
+  for (const part of [logs, split])
+    part.traverse((node) => {
+      if (node instanceof Mesh && node.material instanceof SurfaceMaterial) {
+        const mat = node.material.clone()
+        mat.emissive.set(mat.map === p.bark.map ? '#572e16' : '#e39a59')
+        node.material = mat
+        timber.push(mat)
+      }
+    })
+  const source = sauna ? 'kiuas' : 'hearth'
+  let angle = 0
+  function update(s: Evening, dt: number, action?: Gesture) {
+    const u = action?.id === source ? action.progress : 0
+    // Dampen a cancelled motion. Normal opening and closure follow the
+    // same contact phase as the hand reaching for the ash handle.
+    angle = u ? hatchPose(u) : angle * Math.exp(-dt * 15)
+    hinge.rotation.y = -1.49 * angle
+    const heat = Math.min(1, s.fuel[source] / 11)
+    logs.visible = s.laid[source] || heat > 0
+    const burn = s.laid[source] ? 1 : smooth(0, 36, s.fuel[source])
+    split.visible =
+      logs.visible &&
+      burn > 0.02 &&
+      !(u > 0 && u < logTransfer && action?.variant !== 'ignite' && action?.committed)
+    split.position.y = 0.229 * (burn - 1)
+    split.scale.set(1, burn, 1)
+    logs.scale.y = 0.44 + 0.56 * burn
+    logs.position.y = 0.235 * (1 - logs.scale.y)
+    pane.opacity = 0.17 - 0.082 * heat
+    const lit = action?.id === source && action.variant === 'ignite' ? smooth(0.696, 0.97, u) : 1
+    const match = action?.id === source && action.variant === 'ignite' ? smooth(0.33, 0.72, u) : 0
+    for (const m of timber) m.emissiveIntensity = 0.018 + 0.026 * angle + 0.18 * match + 0.145 * heat * lit
+    return heat * lit * (1 + 0.23 * angle)
+  }
+  return { hinge, update, split: landing }
 }

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arrive, slots } from '../game/evening.ts'
+import { arrive, slots, restore, encode } from '../game/evening.ts'
 import { floor, eye, Grounds } from '../game/grounds.ts'
 import { Player } from '../game/player.ts'
 import { Stay } from '../game/life.ts'
-import { weight, modelLift } from '../game/physics.ts'
+import { weight, modelLift, modelOrigin, inertia, bounds } from '../game/physics.ts'
+import { Scene } from '../game/engine/index.ts'
+import { spills } from '../game/world/spills.ts'
 
 function visit(x = -6, z = 8, yaw = 0, pitch = -0.76) {
   const p = new Player(
@@ -27,6 +29,163 @@ function visit(x = -6, z = 8, yaw = 0, pitch = -0.76) {
   return { p, stay, frame, sounds, equip }
 }
 const save = (s) => JSON.parse(JSON.stringify(s.serialize()))
+
+function strike(slot, force, contactHeight, quantity = 3, yaw = 0) {
+  const { p, frame } = visit(4, 1.38)
+  const s = Stay.restore({ placed: { [slot]: { pos: [4, 0.54, 0], quantity, yaw } } }, p.s)
+  frame(2, s)
+  const m = s.placed[slot]
+  s.push(slot, [force, 0, 0], [4, 0.54 + contactHeight, 0])
+  return { s, p, m, run: (n) => frame(n, s) }
+}
+
+test('an impulse at the rim has more leverage than a low impulse, with a fill-dependent inertia tensor', () => {
+  const low = strike('coffee', 0.48, 0.018),
+    high = strike('coffee', 0.48, 0.11)
+  assert.ok(Math.abs(high.m.angular[2]) > 5 * Math.abs(low.m.angular[2]))
+  assert.equal(high.m.velocity[0], low.m.velocity[0])
+  assert.ok(inertia('water', 3)[0] > inertia('water', 1)[0])
+  assert.ok(inertia('wood', 1)[0] < inertia('wood', 1)[2])
+  low.run(220)
+  high.run(220)
+  assert.equal(low.m.roll, 0)
+  assert.ok(Math.abs(high.m.roll + Math.PI / 2) < 0.003)
+  assert.deepEqual(high.m.angular, [0, 0, 0])
+  assert.equal(high.m.quantity, 0)
+  assert.equal(high.s.spills.length, 3)
+  assert.equal(low.m.quantity, 3)
+  assert.equal(low.s.spills.length, 0)
+})
+
+test('a moderate tilt loses a single portion and a reload keeps exactly the remainder', () => {
+  for (const [k, force, h] of [
+    ['coffee', 0.31, 0.11],
+    ['water', 4.35, 0.185],
+  ]) {
+    const { s, p, run, m } = strike(k, force, h)
+    run(220)
+    assert.equal(m.quantity, 2)
+    assert.equal(s.spills.length, 1)
+    assert.equal(s.spills[0].vessel, k)
+    assert.ok(s.spills[0].origin[1] >= s.spills[0].floor)
+    const copy = Stay.restore(save(s), p.s)
+    assert.equal(copy.placed[k].quantity, 2)
+    copy.pickup(k + '-placed', p)
+    copy.pickup(k + '-placed', p)
+    assert.equal(p.s[k], 2)
+    assert.equal(p.s.held, k)
+    assert.deepEqual(restore(encode(p.s)), p.s)
+  }
+})
+
+test('an empty overturned vessel remains movable and cannot create contents on Q, save or pickup', () => {
+  const { p, run, s } = strike('coffee', 0.48, 0.11)
+  run(220)
+  const copy = Stay.restore(save(s), p.s)
+  assert.equal(copy.placed.coffee.quantity, 0)
+  assert.match(copy.label('coffee-placed'), /leer/)
+  assert.equal(copy.startHold(p, 'coffee-placed'), undefined)
+  copy.drag(p, [4, 1.3, 0.8])
+  copy.physics(p, 0.2)
+  copy.cancelHold(p)
+  assert.equal(copy.placed.coffee.quantity, 0)
+  assert.match(copy.pickup('coffee-placed', p), /Leere Tasse/)
+  assert.equal(copy.placed.coffee, undefined)
+  assert.equal(p.s.coffee, 0)
+  assert.equal(p.s.held, null)
+  assert.deepEqual(restore(encode(p.s)), p.s)
+  for (const slot of ['wood', 'lamp']) {
+    const invalid = { placed: { [slot]: { pos: [4, 0.54, 0], quantity: 0, yaw: 0 } } }
+    assert.equal(Stay.restore(invalid, p.s).placed[slot], undefined)
+  }
+})
+
+test('rotational velocity survives a mid-air save and releases drain only after the vessel tilts', () => {
+  const { stay, p, equip, frame } = visit()
+  equip('water', 3)
+  stay.startHold(p)
+  stay.release(p, [4.8, 0.4, 0])
+  assert.ok(stay.placed.water.angular[2] < -6)
+  assert.equal(stay.placed.water.quantity, 3)
+  const copy = Stay.restore(save(stay), p.s)
+  assert.deepEqual(copy.placed.water.angular, stay.placed.water.angular)
+  frame(220, copy)
+  assert.equal(copy.placed.water.quantity, 0)
+  assert.equal(copy.spills.length, 3)
+  const m = copy.placed.water
+  const origin = modelOrigin('water', m)
+  assert.ok(Math.hypot(origin[0] - m.pos[0], origin[2] - m.pos[2]) > 0.07)
+  assert.ok(modelLift('water', m) > 0.08)
+  assert.ok(bounds('water', m)[1] < 0.15)
+})
+
+test('a wet patch and its droplets use bounded batches and decay even after the empty cup has been removed', () => {
+  const { p, s, run } = strike('coffee', 0.48, 0.11)
+  const scene = new Scene(),
+    draw = spills(scene)
+  draw(s, 1)
+  assert.equal(scene.children.filter((mesh) => mesh.visible).length, 0)
+  run(26)
+  draw(s, 1)
+  const wet = scene.children.find((mesh) => mesh.visible)
+  assert.ok(wet.count > 0 && wet.count <= 54)
+  assert.ok(wet.instanceMatrix.array.every(Number.isFinite))
+  const initial = wet.instanceMatrix.array.slice()
+  run(66)
+  draw(s, 1)
+  assert.ok(wet.instanceMatrix.array.some((v, i) => initial[i] !== v))
+  s.pickup('coffee-placed', p)
+  run(60 * 28)
+  draw(s, 1)
+  assert.equal(s.spills.length, 0)
+  assert.equal(
+    scene.children.some((mesh) => mesh.visible),
+    false,
+  )
+})
+
+test('120 Hz contact substeps give consistent trajectories and spilled quantities at 30 and 60 Hz', () => {
+  const a = strike('coffee', 0.41, 0.11),
+    b = strike('coffee', 0.41, 0.11)
+  for (let i = 0; i < 65; i++) {
+    a.s.physics(a.p, 1 / 30)
+    b.run(2)
+    assert.deepEqual(a.m, b.m)
+    assert.equal(a.s.spills.length, b.s.spills.length)
+  }
+})
+
+test('interacting objects reach finite rest poses after several simultaneous off-centre impacts', () => {
+  let seed = 333
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  for (let i = 0; i < 9; i++) {
+    const { p, frame } = visit(3, 1)
+    const s = Stay.restore(
+      {
+        placed: {
+          water: { pos: [3.23, 0.54, -0.6], yaw: 0, quantity: 1 },
+          lamp: { pos: [3.23, 0.54, 0.33], yaw: 0, quantity: 1 },
+          coffee: { pos: [4.37, 0.54, 0.03], yaw: 0, quantity: 1 },
+          wood: { pos: [3.8, 0.54, -0.6], yaw: 0, quantity: 1 },
+        },
+      },
+      p.s,
+    )
+    frame(1, s)
+    for (const [k, m] of Object.entries(s.placed)) {
+      const impulse = [random() * 3 - 1.5, random() * 2, random() * 3 - 1.5]
+      s.push(k, impulse, [m.pos[0] + (random() - 0.5) * 0.1, m.pos[1] + 0.1, m.pos[2]])
+    }
+    frame(330, s)
+    for (const [k, m] of Object.entries(s.placed)) {
+      assert.ok([...m.pos, m.yaw, m.pitch, m.roll].every(Number.isFinite), k)
+      assert.ok(Math.hypot(...m.velocity) < 0.001, k)
+      assert.ok(Math.hypot(...m.angular) < 0.01, k)
+      assert.ok(m.quantity >= 0 && m.quantity <= 1)
+    }
+    assert.equal(s.placed.water.quantity + s.placed.coffee.quantity + s.spills.length, 2)
+  }
+})
 
 test('a high-refresh display interpolates the pose without changing contact, inventory or saves', () => {
   const { p, stay, frame, equip } = visit()

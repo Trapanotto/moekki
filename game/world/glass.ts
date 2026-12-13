@@ -1,5 +1,32 @@
 import { BackSide, type Texture, UnlitMaterial, Vector2 } from '../engine/index.ts'
+import type { Door, Evening } from '../evening.ts'
 import { painted, sequence } from './kit.ts'
+
+// Ice reacts to the slowly changing temperature of the glass. Condensation
+// reacts to the last ladle or a simmering pot, and runs off much faster.
+export function paneClimate(room: Door) {
+  const sauna = room === 'sauna'
+  const state = { frost: 0, moisture: 0, runoff: 0 }
+  let fresh = true
+  return (s: Evening, dt: number, outside: number, simmer = 0) => {
+    const vent = s.door[room] ? 1 : 0
+    const cold = Math.min(1, Math.max(0, (-outside - 4) / 15))
+    const heat = sauna ? Math.max(0, (s.heat - 12) / 76) : Math.min(1, s.fuel.hearth / 11)
+    const ice = Math.max(0, Math.min(1, 0.26 + 0.82 * cold - 0.78 * heat + 0.13 * vent))
+    const plume = sauna
+      ? Math.min(1, s.steam / 5) * Math.min(1, Math.max(0, (8.16 - s.steam) * 1.6))
+      : Math.min(1, simmer / 10) * heat * 0.68
+    const vapour = plume * (0.74 + 0.26 * cold) * (1 - 0.64 * vent)
+    const drying = 0.083 + 0.063 * heat + 0.29 * vent
+    const wetRate = vapour > state.moisture ? (sauna ? 3.75 : 0.39) : drying
+    state.moisture += (vapour - state.moisture) * (fresh ? 1 : 1 - Math.exp(-dt * wetRate))
+    const thaw = ice < state.frost
+    state.frost += (ice - state.frost) * (fresh ? 1 : 1 - Math.exp(-dt * (thaw ? 0.114 : 0.033)))
+    state.runoff += dt * Math.max(0, state.moisture - 0.14)
+    fresh = false
+    return state
+  }
+}
 
 // Ice grows from the frame along a curved spine with short secondary branches.
 // Share the pattern between the panes. Keep the centre clear for the lake view.
@@ -86,7 +113,7 @@ function rime() {
 
 const frosting = `
 uniform sampler2D frostMap;
-uniform float humidity, rainTime;
+uniform float humidity,rainTime,iceCover;
 uniform vec2 lampHeat;
 float iceHash(vec2 cell){
  return fract(723.8*sin(dot(cell,vec2(24.46,8.51))));
@@ -95,20 +122,24 @@ float iceHash(vec2 cell){
 // The changing highlight follows the reflected light rather than the view.
 vec3 dew(vec2 uv,vec2 light){
  vec2 grid=uv*vec2(83.,62.);
+ // Warp the drainage paths slightly before indexing. A staggered vertical
+ // phase and independent placement break up regular rows of droplets.
+ grid.x+=.21*sin(.69*grid.y+grid.x*.41)+.126*sin(grid.y*.23-grid.x*.46);
  float footprint=max(fwidth(grid.x),fwidth(grid.y));
  float seed=iceHash(vec2(floor(grid.x),.3));
- grid.y+=rainTime*.57*smoothstep(.72,1.,seed);
+ grid.y+=seed*9.71+rainTime*.57*smoothstep(.72,1.,seed);
  vec2 cell=floor(grid);
  float noise=iceHash(cell);
- vec2 q=(fract(grid)-.5)+.37*vec2(noise-.5,iceHash(cell+2.)-.5);
- q.y*=.79;
- float radius=.061+.149*noise*noise;
- float visible=step(.49,noise)*(1.-smoothstep(.23,.86,footprint));
+ float radius=(.069+.128*noise*noise)*(.74+.52*humidity);
+ vec2 jitter=vec2(iceHash(cell+1.73),iceHash(cell+3.36))-.5;
+ vec2 q=(fract(grid)-.5)+(1.-vec2(2.14,2.6)*radius)*jitter;
+ q.y*=.81;
+ float visible=smoothstep(.32,.74,iceHash(cell-3.1))*(1.-smoothstep(.23,.86,footprint));
  float bead=1.-smoothstep(.4*radius,radius+.36*footprint,length(q));
  float shine=1.-smoothstep(.0,.44*radius+.32*footprint,length(q-light*radius*.53));
  float track=smoothstep(.02,.16,q.y)*(1.-smoothstep(.16,.38,q.y))
             *(1.-smoothstep(.01,.078,abs(q.x)))*smoothstep(.72,.9,seed);
- return vec3(bead,shine,track)*visible;
+ return vec3(bead,shine*(.39+.72*noise),track)*visible;
 }
 // Evaluate a slightly blurred image of the pendant reflected in the glass.
 // The two lobes are the bulb and the softer glow of the opaque shade.
@@ -119,7 +150,7 @@ float glimmer(vec3 toBulb,vec3 reflected){
  return smoothstep(.08,.6,along)*(.69*exp(-d*86.)+.31*exp(-d*6.));
 }
 `
-export function glassSurface(pane: UnlitMaterial) {
+export function glassSurface(pane: UnlitMaterial, room: Door) {
   const glass = new UnlitMaterial({
     transparent: true,
     opacity: 0.034,
@@ -128,13 +159,16 @@ export function glassSurface(pane: UnlitMaterial) {
     depthWrite: false,
   })
   const frostMap = { value: (crystals ??= rime()) }
+  const climate = paneClimate(room)
   const humidity = { value: 0 },
+    iceCover = { value: 0 },
     lampHeat = { value: new Vector2() },
     rainTime = { value: 0 }
   for (const material of [pane, glass]) {
     material.customize = (s) => {
       s.uniforms.frostMap = frostMap
       s.uniforms.humidity = humidity
+      s.uniforms.iceCover = iceCover
       s.uniforms.lampHeat = lampHeat
       s.uniforms.rainTime = rainTime
       s.fragmentShader =
@@ -144,7 +178,6 @@ export function glassSurface(pane: UnlitMaterial) {
           `
        vec2 border=min(st,1.-st);
        float frame=min(border.x,border.y);
-       float cold=1.-smoothstep(.018,.17,frame);
        vec3 direction=normalize(vViewPosition);
        // Unlit panes have no lighting normal. Recover the plane on both
        // sides, including the side walls rotated by a quarter turn.
@@ -156,12 +189,21 @@ export function glassSurface(pane: UnlitMaterial) {
        vec2 uv=st;
        if(plane.x+plane.z<0.)uv.x=1.-uv.x;
        vec3 deposit=texture(frostMap,uv).rgb;
-       float dendrite=deposit.r;
-       float rime=texture(frostMap,vec2(1.-uv.y,uv.x),1.67).r;
-       float frost=clamp(dendrite*1.73+.56*rime,0.,1.);
+       // Thaw starts at the centre. Crystals recede along their original
+       // branches while the lower corners stay cold above the snow sill.
+       vec3 coarse=texture(frostMap,vec2(1.-uv.y,uv.x),1.67).rgb;
+       float bank=iceCover*(.73+.36*(1.-uv.y))+.081*deposit.b+.19*coarse.r;
+       float cold=1.-smoothstep(.006,.038+.21*bank,frame);
+       float crystal=1.-smoothstep(.003+.053*bank,.028+.181*bank,frame);
+       float frost=clamp((deposit.r*1.96+.65*coarse.r)*crystal*(.33+bank),0.,1.);
        vec2 lamp=normalize(vec2(.45+reflected.x*.55,.58+reflected.y*.38));
-       vec3 beads=dew(st,lamp);
-       float moisture=humidity*(.21+.64*cold+.29*beads.x-.19*beads.z);
+       vec3 beads=dew(uv,lamp);
+       // The warm vapour reaches the upper pane first. Gravity clears
+       // narrow tracks through the film behind coalescing droplets.
+       float veil=smoothstep(.17,.93,humidity+.31*cold+.22*uv.y);
+       float moisture=humidity*(.041+.28*veil+.54*cold+.38*beads.x);
+       moisture*=1.-.81*max(beads.z,deposit.b);
+       cold*=.19+.81*iceCover;
        float dust=deposit.g*(.21+.62*cold);
        float streak=deposit.b*(.10+.39*cold+.67*humidity);
        vec3 ice=vec3(.32,.49,.64);
@@ -189,7 +231,7 @@ export function glassSurface(pane: UnlitMaterial) {
          diffuseColor.rgb+=vec3(1.43,.69,.186)*sheen+vec3(1.7,.492,.071)*amber;
          diffuseColor.a=clamp(.029+.15*cold+.62*frost+.27*grazing+.49*moisture+.29*sheen+.27*amber,.0,.79);
        }
-       float glint=beads.y*(.093*cold+humidity);
+       float glint=beads.y*(.093*cold+humidity)*(1.+.51*lampHeat.x);
        diffuseColor.rgb+=vec3(1.17,.97,.73)*(glint+streak*(.34+.73*grazing));
        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.167,.146),dust);
        diffuseColor.a=min(.995,diffuseColor.a+.34*glint+.49*streak+.48*dust);
@@ -199,17 +241,16 @@ export function glassSurface(pane: UnlitMaterial) {
   }
   return {
     glass,
-    update(time: number, steam: number, fire = 0, candle = false) {
-      const dt = Math.min(0.2, Math.max(0, time - rainTime.value))
-      rainTime.value = time
+    update(time: number, dt: number, s: Evening, outside: number, simmer: number) {
+      const state = climate(s, dt, outside, simmer)
+      const fire = room === 'sauna' ? s.fuel.kiuas : s.fuel.hearth
+      rainTime.value = state.runoff
+      humidity.value = state.moisture
+      iceCover.value = state.frost
       lampHeat.value.set(
         Math.min(1, fire / 11) * (1 + 0.064 * Math.sin(time * 7.83) + 0.042 * Math.sin(time * 12.22)),
-        candle ? 1 : 0,
+        room === 'cabin' && s.candle ? 1 : 0,
       )
-      const elapsed = 9 - steam
-      const target = steam > 0 && elapsed > 0.84 ? Math.min(1, steam / 5) : 0
-      const wet = target * Math.min(1, Math.max(0, (elapsed - 0.84) * 1.6))
-      humidity.value += (wet - humidity.value) * (1 - Math.exp(-dt * (wet > humidity.value ? 3.75 : 0.18)))
     },
   }
 }

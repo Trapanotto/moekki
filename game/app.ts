@@ -2,7 +2,7 @@ import './ui.css'
 import { Grasp } from './grasp.ts'
 import { Stay, memories, dishes } from './life.ts'
 import { winter } from './almanac.ts'
-import { monitor, Resolution } from './budget.ts'
+import { monitor, Resolution, FrameClock } from './budget.ts'
 import { factoryOptics, type Optics } from './camera.ts'
 import './pack.css'
 import { controls } from './controls.ts'
@@ -28,6 +28,7 @@ const prompt = get('prompt'),
   label = prompt.querySelector('span')!
 const volume = get<HTMLInputElement>('volume'),
   sense = get<HTMLInputElement>('sense')
+const clockRate = get<HTMLSelectElement>('clockRate')
 const forecast = get<HTMLSelectElement>('forecast')
 const weather = new Weather()
 const pace = get<HTMLInputElement>('pace')
@@ -41,11 +42,13 @@ const diagnostics = get<HTMLInputElement>('diagnostics')
 const vertical = get<HTMLInputElement>('vertical')
 const angle = get<HTMLInputElement>('angle')
 const adaptive = new Resolution()
+const clock = new FrameClock()
 const gameKey = 'inari.evening.1',
   optionsKey = 'inari.options.1'
 const defaults = {
   volume: 65,
   pace: 100,
+  clockRate: '1',
   forecast: 'cycle',
   sense: 100,
   snow: 72,
@@ -90,6 +93,7 @@ function configure() {
       'snow',
       'hints',
       'muted',
+      'clockRate',
       'forecast',
       'quality',
       'vertical',
@@ -106,6 +110,7 @@ function configure() {
   }
   volume.value = String(defaults.volume)
   pace.value = String(defaults.pace)
+  clockRate.value = ['1', '0.5', '0.25'].includes(defaults.clockRate) ? defaults.clockRate : '1'
   forecast.value = skies.includes(defaults.forecast as Sky) ? defaults.forecast : 'cycle'
   snow.value = String(defaults.snow)
   sense.value = String(defaults.sense)
@@ -187,7 +192,8 @@ async function run() {
     saved = !!state
   const previous = state ? JSON.parse(raw!) : {}
   let stay = Stay.restore(previous.stay, state ?? arrive())
-  if (previous.tracks) world.restoreTracks(previous.tracks, 0)
+  weather.restore(previous.weather, state ? stay.time(state) : 0, forecast.value as Sky)
+  if (previous.tracks) world.restoreTracks(previous.tracks, weather.depth, previous.snowCover)
   if (Number.isFinite(previous.time) && previous.time >= 0 && previous.time < 1e9) visualTime = previous.time
   const makePlayer = () =>
     new Player(
@@ -195,7 +201,8 @@ async function run() {
       world.grounds,
       (x, z, yaw, left, wood, effort) => {
         if (!wood) world.stamp(x, z, yaw, left, player.travel)
-        audio?.step(wood, effort, left, player.travel, x, z, weather.depth)
+        const wet = stay.boots.step(x, z, yaw, left, wood, weather.depth)
+        audio?.step(wood, effort, left, player.travel, x, z, weather.depth, wet)
         if (player.travel !== 'foot' && ++stay.walk > 9) stay.remember(player.travel)
       },
       (key, variant) => audio?.effect(key, player.s, player.view, variant),
@@ -211,7 +218,7 @@ async function run() {
   let player: Player = makePlayer()
   const grasp = new Grasp(toast, save, (id, item) => audio?.detail(id, item))
   const contact: import('./physics.ts').Contact = (slot, surface, speed, pos) =>
-    audio?.contact(slot, surface, speed, pos, player.view)
+    audio?.contact(slot, surface, speed, pos, player.view, stay.placed[slot]?.quantity ?? 0, player.s.door)
   player.travelMode = stay.gear
   const bindings = controls(() => player.stop())
   let minimal = false
@@ -297,6 +304,8 @@ async function run() {
         ...JSON.parse(encode(player.s)),
         stay: stay.serialize(),
         tracks: world.exportTracks(),
+        weather: weather.snapshot(),
+        snowCover: world.snowCover,
         time: visualTime,
       }),
     )
@@ -341,6 +350,7 @@ async function run() {
         volume: volume.valueAsNumber,
         sense: sense.valueAsNumber,
         pace: pace.valueAsNumber,
+        clockRate: clockRate.value,
         forecast: forecast.value,
         snow: snow.valueAsNumber,
         camera: optics,
@@ -422,7 +432,7 @@ async function run() {
       for (const b of document.querySelectorAll<HTMLButtonElement>('[data-tool]'))
         b.setAttribute('aria-pressed', String(b.dataset.tool === (stay.shovel ? 'shovel' : stay.gear)))
     if (id === 'diary') {
-      const sky = winter(player.s.seconds)
+      const sky = winter(stay.time(player.s))
       get('dayInfo').textContent = 'Tag ' + sky.day + ' · ' + sky.clock + ' · ' + sky.frost + ' °C'
       if (Math.abs(player.view.x) > 15 || Math.abs(player.view.z) > 16) survey(map, player.view)
       else chart(map, player.view)
@@ -461,6 +471,7 @@ async function run() {
     }
     if (!player.photo) player.view.fov = angle.valueAsNumber
     player.pace = pace.valueAsNumber * 0.01
+    clock.reset()
     playing = true
     fromGame = false
     showPanel('')
@@ -542,12 +553,14 @@ async function run() {
     fade.style.opacity = String(Math.min(1, stay.black / 0.82, (2.8 - stay.black) / 0.74))
     if (!stay.wake && stay.black < 1.54) {
       stay.wake = true
+      const embers = player.s.fuel.pit
       const elapsed = stay.sleep(player.s, rest, destination)
+      world.snowCover.overnight(weather, embers, elapsed)
       player.s.candle = true
       player.stop()
       visualTime += elapsed
       weather.depth += weather.density * elapsed * 0.00041
-      weather.advance(visualTime, 6, forecast.value as Sky, snow.valueAsNumber / 100, player.s.seconds)
+      weather.advance(visualTime, 6, forecast.value as Sky, snow.valueAsNumber / 100, stay.time(player.s))
       get('toast').textContent = ''
       fade.firstElementChild!.textContent = destination === 9 ? 'Hyvää huomenta' : 'Hyvää iltaa'
       audio?.detail('wake')
@@ -565,11 +578,15 @@ async function run() {
       } else if (id === 'sleep' || id === 'refuge') {
         rest = id
         get('bedtime').textContent =
-          winter(player.s.seconds).clock + ' Uhr · Deine Sachen bleiben, wo du sie hingelegt hast.'
+          winter(stay.time(player.s)).clock + ' Uhr · Deine Sachen bleiben, wo du sie hingelegt hast.'
         pause('sleep')
         return
       } else if (id === 'cook') {
         if (stay.dish >= 0) {
+          if (stay.simmer < 22 && player.s.fuel.hearth) {
+            grasp.fixture('stir')
+            return
+          }
           toast(stay.eat(player.s))
           if (stay.dish < 0) audio?.detail('eat')
         } else if (!player.s.fuel.hearth) toast('Zünde zuerst das Feuer im Kamin an.')
@@ -581,7 +598,7 @@ async function run() {
           pause('supper')
           return
         }
-      } else if (id === 'drawer' || id === 'cupboard' || id === 'door') {
+      } else if (id === 'drawer' || id === 'cupboard' || id === 'door' || id === 'gloves') {
         const v = player.view
         if (id === 'door' && Math.abs(v.x + 26) < 0.8 && v.z > 87.6 && v.z < 89.29) {
           toast('Tritt einen Schritt aus dem Türbogen.')
@@ -659,7 +676,7 @@ async function run() {
     grasp.active = undefined
     stay = new Stay()
     visualTime = 0
-    weather.depth = 0
+    weather.restore(null)
     toastEnd = 0
     minimal = false
     get('sleepFade').hidden = true
@@ -676,6 +693,7 @@ async function run() {
   for (const el of [
     volume,
     pace,
+    clockRate,
     forecast,
     sense,
     snow,
@@ -768,7 +786,7 @@ async function run() {
     }
     if (grasp.active) {
       if (code === 'KeyQ') grasp.cancel(stay, player)
-      if (code === 'KeyE') grasp.nudge(stay, player)
+      if (code === 'KeyE') grasp.nudge(stay, player, e.shiftKey)
       if (
         [
           'KeyW',
@@ -894,7 +912,7 @@ async function run() {
       return
     }
     if (e.button === 0 && grasp.active) {
-      grasp.nudge(stay, player)
+      grasp.nudge(stay, player, e.shiftKey)
       return
     }
     if (locked && e.button === 0) use()
@@ -952,7 +970,7 @@ async function run() {
     const hint =
       moving && hints.checked
         ? bindings.text(
-            'Loslassen zum Absetzen   ·   Mausrad Abstand   ·   Umschalt + Mausrad drehen   ·   Q zurück',
+            'Mausrad Abstand   ·   Umschalt + Mausrad drehen   ·   Umschalt + E kräftig anstoßen   ·   Q zurück',
           )
         : !hints.checked || angling || s.seconds < toastEnd
           ? ''
@@ -977,7 +995,8 @@ async function run() {
     redraw = true
   const step = 1 / 60
   function draw(now: number) {
-    const dt = Math.min(0.16, Math.max(0, (now - frameTime) * 0.001))
+    const elapsed = Math.min(0.16, Math.max(0, (now - frameTime) * 0.001))
+    const dt = playing ? clock.advance(elapsed) : elapsed
     frameTime = now
     if (!document.hidden && panel === 'pack') backpack.draw(now * 0.001, dt)
     if (!document.hidden && (playing || !entered || (panel !== 'pack' && now - lastPaint > 140) || redraw)) {
@@ -986,12 +1005,19 @@ async function run() {
       if (playing) {
         accumulator += dt
         while (accumulator >= step) {
-          stay.advance(player.s, step)
+          stay.advance(player.s, step, Number(clockRate.value))
           advanceStay(step)
           grasp.tick(stay, player, step)
+          const lastSpill = stay.spills.at(-1)
           stay.physics(player, step, contact)
+          const spill = stay.spills.at(-1)
+          if (spill && spill !== lastSpill) {
+            audio?.spill(spill.vessel, spill.origin, player.view)
+            if (hints.checked) toast(spill.vessel === 'coffee' ? 'Kaffee verschüttet' : 'Wasser verschüttet')
+            save()
+          }
           tick(player.s, step, weather.wind)
-          player.update(step, optics.movement * 0.01)
+          player.update(step, optics.movement * 0.01, !!grasp.active)
           accumulator -= step
         }
         if (player.s.seconds - lastSave >= 6) save()
@@ -1009,13 +1035,13 @@ async function run() {
       }
       if (playing || !entered) {
         visualTime += dt
-        weather.advance(visualTime, dt, forecast.value as Sky, snow.valueAsNumber * 0.01, player.s.seconds)
+        weather.advance(visualTime, dt, forecast.value as Sky, snow.valueAsNumber * 0.01, stay.time(player.s))
       }
       player.fishing.conditions(weather.light.local, weather.cover, weather.wind)
       const conditions = weather.light.clock + ' · ' + weather.light.frost + ' °C'
       if (!playing && get('conditions').textContent !== conditions) get('conditions').textContent = conditions
       stats.hidden = !diagnostics.checked || !playing || player.photo || minimal
-      if (playing && !player.photo && quality.value === 'adaptive' && adaptive.sample(dt)) resize()
+      if (playing && !player.photo && quality.value === 'adaptive' && adaptive.sample(elapsed)) resize()
       timing.begin()
       const nearby = world.render(
         player.s,
@@ -1031,7 +1057,7 @@ async function run() {
         grasp.sample(accumulator / step),
         accumulator / step,
       )
-      timing.end(dt)
+      timing.end(elapsed)
       if (playing && player.observeSky(Math.max(weather.light.blue, weather.cover), dt)) {
         save()
         if (!player.photo && hints.checked) toast('Im Tagebuch · Nordlicht über dem Steg')

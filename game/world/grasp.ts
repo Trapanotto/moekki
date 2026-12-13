@@ -3,8 +3,20 @@ import { clamp, type Point } from '../grounds.ts'
 import { smooth } from '../gesture.ts'
 import type { Slot } from '../evening.ts'
 
-export type ReachKind = Slot | 'knob' | 'lever' | 'press'
+export type ReachKind = Slot | 'spoon' | 'knob' | 'lever' | 'press'
 export const mugGrip = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -0.27)
+// The straight lower part of the bail, clear of the top band of the pail.
+export const brace: Point = [-0.126, 0.228, 0.003]
+export function loaded(quantity: number) {
+  return quantity >= 3
+}
+export function braceRotation(attitude: Quaternion) {
+  const along = new Vector3(0.209, 0.978, 0).applyQuaternion(attitude)
+  return alignGrip(along, -0.22)
+}
+export function lampRotation(attitude: Quaternion) {
+  return alignGrip(new Vector3(1, 0, 0).applyQuaternion(attitude), -1.54)
+}
 // Offsets are in the object's own frame and metres. Refer to this table
 // both during the handoff and while holding the prop in front of the lens.
 export const grips: Record<ReachKind, Point> = {
@@ -12,6 +24,7 @@ export const grips: Record<ReachKind, Point> = {
   water: [0, 0.3, 0],
   lamp: [0, 0.526, 0],
   wood: [0.11, -0.028, 0.044],
+  spoon: [0.056, 0.205, 0.1136],
   knob: [0, 0, 0],
   lever: [0, 0, 0],
   press: [0, 0, 0],
@@ -27,7 +40,7 @@ export function contactPoint(
   roll = 0,
   attitude?: Quaternion,
 ) {
-  const [u, h, v] = grips[kind]
+  const [u, h, v] = kind === 'water' && side < 0 ? brace : grips[kind]
   const x = kind === 'wood' ? u * side : u
   const rotation = attitude ?? new Quaternion().fromEuler(new Euler(pitch, yaw, roll, 'YXZ'))
   return new Vector3(x, h, v)

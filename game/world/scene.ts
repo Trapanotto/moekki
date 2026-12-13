@@ -28,6 +28,7 @@ import { motes } from './motes.ts'
 import { film } from './film.ts'
 import { understory } from './understory.ts'
 import { wildlife } from './wildlife.ts'
+import { terrainLoad } from './terrainLoad.ts'
 import { grove } from './grove.ts'
 import { factoryOptics, sensorFov, shoulderCamera } from '../camera.ts'
 import { heavens, lunarAxis } from './polar.ts'
@@ -59,7 +60,8 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     await new Promise<void>((resolve) => setTimeout(resolve, 12))
   }
   phase?.('Texturen werden geladen')
-  const loading = textures()
+  const field = terrainLoad()
+  const maps = textures()
   const masks = staticFields()
   const renderer = new Renderer({
     canvas,
@@ -103,7 +105,6 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   const night = new Color(0x365575),
     whiteout = new Color(0x6685a4)
   scene.add(ambient, moon)
-  const maps = await loading
   await stage('Materialien werden vorbereitet')
   const materials = palette(maps)
   // The close-up models already use the costly wood, brass, fabric and
@@ -114,7 +115,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   const grounds = new Grounds()
   camera.layers.enable(1)
   const sky = heavens(scene, maps.sky)
-  const tracks = grove(scene, grounds, maps, materials)
+  const tracks = grove(scene, grounds, maps, materials, await field)
   renderer.queue(scene, !lens.hdr)
   await stage('Tiere kommen ans Ufer')
   const grass = understory(scene, materials, tracks.surface)
@@ -138,6 +139,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   scene.add(camera)
   renderer.queue(scene, !lens.hdr)
   await stage('Schatten werden vorbereitet')
+  for (const job of await maps.ready) if (job.status === 'rejected') throw job.reason
   const bounce = lightRooms(scene, house, steamHouse, yard.structures, await masks)
   const cast = propLights(scene)
   let oldDoors = '',
@@ -181,11 +183,16 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
       pitch,
     }
     camera.position.set(pos.x, pos.y, pos.z)
-    const motion = shoulder(view, dt, photo || fishing.active ? 0 : optics.movement * 0.01)
+    const motion = shoulder(
+      view,
+      dt,
+      photo || fishing.active ? 0 : optics.movement * 0.01,
+      !!grip || !!action,
+    )
     camera.rotation.set(pos.pitch + motion.pitch, pos.yaw, motion.roll, 'YXZ')
     // A short, eased glance keeps the bowl and the receiving surface in
     // the same frame. Never alter the aim used for interactions.
-    if (action && view && !photo) {
+    if (action && view && !photo && optics.movement > 0) {
       const { id, progress } = action
       const move = envelope(progress, 0.29, 0.69)
       const target =
@@ -202,7 +209,8 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
         const angle = Math.atan2(dx, dz) - pos.yaw
         const offset = Math.atan2(Math.sin(angle), Math.cos(angle))
         const tilt = Math.atan2(target[1] - pos.y, Math.hypot(dx, dz)) - pos.pitch
-        const follow = move * clamp((1.6 - Math.hypot(tilt, offset)) * 2, 0, 1)
+        const follow =
+          move * Math.min(1, optics.movement * 0.01) * clamp((1.6 - Math.hypot(tilt, offset)) * 2, 0, 1)
         camera.rotation.x += follow * tilt
         camera.rotation.y += follow * offset
       }
@@ -257,7 +265,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     animals(t, dt, camera.position, weather, tracks.markAnimal, view?.speed ?? 0)
     const nearby = herd(t, dt, camera.position, weather.wind, weather, tracks.markAnimal, view?.speed ?? 0)
     receiver(s.radio, t, dt)
-    tracks.animate(t, weather, pos.x, pos.z)
+    tracks.animate(t, weather, pos.x, pos.z, s.fuel.pit, dt)
     grass(t, weather.wind)
     const veil = weather.cover ** 2
     const aurora = (0.5 + 0.32 * Math.sin(0.065 * t) + 0.18 * Math.sin(0.17 * t)) * (1 - veil)
@@ -277,8 +285,8 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
       scene.fog.color.multiplyScalar(1 - 0.31 * midnight)
       scene.fog.density += 0.003 * peach
     }
-    house(s, t, dt, weather.wind, action)
-    steamHouse(s, t, dt, weather.wind, action)
+    house(s, t, dt, weather.wind, action, weather.light.frost, stay.dish >= 0 ? stay.simmer : 0, stay.time(s))
+    steamHouse(s, t, dt, weather.wind, action, weather.light.frost)
     yard.update(s, t, weather.wind, action)
     yard.boat(...(view?.boat ?? ([-10.25, -12.74, 0] as Point)), t, view?.mode === 'float' ? view.speed : 0)
     sky.disturbances.update(
@@ -312,7 +320,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     renderer.info.reset()
     adaptation += (Number(indoor) - adaptation) * (1 - Math.exp(-dt * (indoor ? 2.4 : 4)))
     renderer.toneMappingExposure =
-      (0.88 + 0.163 * (lens.available && !optics.autoExposure ? 0 : adaptation)) *
+      (0.88 + 0.163 * (!optics.autoExposure ? 0 : adaptation)) *
       2 ** (optics.exposure + (photo ? lens.ev : 0))
     screen.render(
       scene,
@@ -333,8 +341,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     materials,
     fields: import.meta.env.DEV ? scene.lighting.uniforms : undefined,
     prepare: async () => {
-      await screen.prepare(scene)
-      renderer.preload(camera)
+      await Promise.all([screen.prepare(scene), renderer.preload(scene)])
       await stage('Erstes Bild entsteht')
     },
     render,

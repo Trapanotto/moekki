@@ -75,21 +75,7 @@ export function timber(source: SurfaceMaterial, outside = false) {
   wood.vertexColors = outside
   wood.customize = (s) => {
     s.uniforms.checks = { value: grain }
-    s.fragmentShader =
-      'uniform sampler2D checks;\n' +
-      s.fragmentShader.replace(
-        '/*pigment*/',
-        `
-      vec3 fibres=texture(checks,st*vec2(1.184,1.073)).rgb;
-      diffuseColor.rgb*=mix(vec3(1.),fibres*1.43,.78);
-      #ifdef TINT
-        float streak=texture(map,worldSurface.xz*vec2(1.7,1.31)+vec2(.019,.037)*worldSurface.y).g;
-        float splash=(1.-smoothstep(.5,1.23,worldSurface.y))*smoothstep(.15,.68,streak);
-        diffuseColor.rgb*=mix(vec3(1.),vec3(.51,.59,.66),splash);
-        diffuseColor.rgb+=vec3(.084,.046,.012)*smoothstep(.76,.98,fibres.r);
-      #endif
-    `,
-      )
+    s.uniforms.cladding = { value: outside ? 2 : 1 }
   }
   return wood
 }

@@ -4,7 +4,9 @@ import { floor, eye, type Point, type FocusTarget } from './grounds.ts'
 import { radius } from './region.ts'
 import { until } from './almanac.ts'
 import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
+import { BootSnow } from './thaw.ts'
 export const memories = {
+  stir: 'Am Herd den Kochlöffel geschwungen',
   sleep: 'Morgendämmerung am See',
   drawer: 'Eine Fotografie aus der Schublade',
   dinner: 'Fischsuppe auf dem Holzofen',
@@ -29,6 +31,12 @@ export const points: FocusTarget[] = [
   { id: 'cook', pos: [2.182, 1.616, -1.623], half: [0.159, 0.09, 0.15] },
 ]
 export class Stay {
+  readonly boots = new BootSnow()
+  glovesOff = false
+  private lag = 0
+  time(s: Evening) {
+    return Math.max(0, s.seconds - this.lag)
+  }
   drawer = false
   cupboard = false
   door = false
@@ -36,6 +44,7 @@ export class Stay {
   anchor?: Anchor
   private props = new Props()
   readonly placed = this.props.placed
+  readonly spills = this.props.spills
   renderPose(slot: Slot, alpha: number) {
     return this.props.sample(slot, alpha)
   }
@@ -55,14 +64,15 @@ export class Stay {
     if (!this.notes.includes(k)) this.notes.push(k)
   }
   serialize() {
-    const { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes } = this
-    return { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes }
+    const { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes, glovesOff, lag } = this
+    return { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes, glovesOff, lag }
   }
   static restore(raw: unknown, s: Evening) {
     const a = new Stay()
     if (!raw || typeof raw !== 'object') return a
     const x = raw as Record<string, unknown>
-    for (const k of ['drawer', 'cupboard', 'door'] as const) a[k] = x[k] === true
+    for (const k of ['drawer', 'cupboard', 'door', 'glovesOff'] as const) a[k] = x[k] === true
+    if (valid(x.lag, s.seconds) && x.lag > 0) a.lag = x.lag
     if (x.gear === 'ski' || x.gear === 'shoe') a.gear = x.gear
     if (Array.isArray(x.notes))
       for (const v of x.notes) if (typeof v === 'string' && Object.hasOwn(memories, v)) a.remember(v as Note)
@@ -82,7 +92,7 @@ export class Stay {
         !m.pos.every((n) => valid(n, radius)) ||
         !valid(m.yaw, 1e7) ||
         !Number.isInteger(m.quantity) ||
-        m.quantity < 1 ||
+        m.quantity < (slot === 'coffee' || slot === 'water' ? 0 : 1) ||
         m.quantity > (slot === 'wood' || slot === 'lamp' ? 1 : 3)
       )
         continue
@@ -116,7 +126,20 @@ export class Stay {
     }
   }
   label(id: string) {
-    if (id.endsWith('-placed')) return titles[id.split('-')[0] as Slot] + ' aufnehmen'
+    if (id.endsWith('-placed')) {
+      const slot = slotOf(id)
+      if (!slot) return ''
+      const m = this.placed[slot]
+      return (
+        titles[slot] +
+        ' aufnehmen' +
+        (m && (slot === 'coffee' || slot === 'water')
+          ? m.quantity
+            ? ' · ' + m.quantity + ' / 3'
+            : ' · leer'
+          : '')
+      )
+    }
     switch (id) {
       case 'sleep':
       case 'refuge':
@@ -127,11 +150,13 @@ export class Stay {
         return this.cupboard ? 'Schrank schließen' : 'Schrank öffnen'
       case 'door':
         return this.door ? 'Kaarna schließen' : 'Kaarna betreten'
+      case 'gloves':
+        return this.glovesOff ? 'Handschuhe anziehen' : 'Handschuhe ablegen'
       case 'cook':
         return this.dish < 0
           ? 'Auf dem Holzofen kochen'
           : dishes[this.dish] +
-              (this.simmer >= 22 ? ' · Essen' : ' · Noch ' + Math.ceil(22 - this.simmer) + ' s')
+              (this.simmer >= 22 ? ' · Essen' : ' · Umrühren · ' + Math.ceil(22 - this.simmer) + ' s')
       default:
         return ''
     }
@@ -169,10 +194,14 @@ export class Stay {
     } else {
       s[k] += m.quantity
       s.lamp = false
-      s.held = k
+      s.held = s[k] ? k : null
     }
     delete this.placed[k]
     this.rebuild()
+    if (!m.quantity)
+      return k === 'coffee'
+        ? 'Leere Tasse eingepackt · Kaffee gibt es am Feuer.'
+        : 'Leeren Eimer eingepackt · Fülle ihn am Steg.'
     return titles[k] + ' aufgenommen'
   }
   destination(p: Player, slot: Slot) {
@@ -206,7 +235,7 @@ export class Stay {
     if (id && !this.placed[k]) return 'Hier liegt kein Gegenstand.'
     if (!id && this.placed[k]) return 'Diesen Gegenstand hast du bereits abgestellt.'
     const count = this.placed[k]?.quantity ?? this.portion(k, p.s)
-    if (!count || !this.props.grasp(p, k, count, initial))
+    if ((!count && !id) || !this.props.grasp(p, k, count, initial))
       return 'Tritt etwas näher heran und lass Platz vor dir.'
     if (!id) this.remove(k, p.s)
     this.rebuild()
@@ -214,14 +243,16 @@ export class Stay {
   drag(p: Player, pos: Point, yaw?: number) {
     this.props.aim(p, pos, yaw)
   }
-  release(_p: Player, impulse?: Point, mode: 'free' | 'set' = 'free') {
-    this.props.release(impulse, mode)
+  release(_p: Player, impulse?: Point, mode: 'free' | 'set' = 'free', point?: Point) {
+    this.props.release(impulse, mode, point)
     this.rebuild()
   }
   cancelHold(p: Player) {
     const hand = this.props.hand
     if (!hand) return false
     if (hand.previous) {
+      // Q may restore a pose, never a portion that has already left the rim.
+      hand.previous.quantity = this.placed[hand.slot]?.quantity ?? hand.previous.quantity
       this.props.restore(hand.slot, hand.previous)
       this.props.hand = undefined
     } else {
@@ -247,6 +278,18 @@ export class Stay {
     this.simmer = 0
     return dishes[this.dish] + ' · Der Topf steht auf dem Feuer.'
   }
+  stir(s: Evening) {
+    if (this.dish < 0) return 'Der Topf ist leer.'
+    if (this.simmer >= 22) return 'Fertig zum Essen.'
+    if (!s.fuel.hearth) return 'Lege Holz im Kamin nach.'
+    this.simmer = Math.min(22, this.simmer + 2.4)
+    this.remember('stir')
+    return this.simmer >= 22
+      ? 'Fertig zum Essen.'
+      : this.dish
+        ? 'Es duftet nach Dill und frischem Fisch.'
+        : 'Der Haferbrei wird cremig.'
+  }
   eat(s: Evening) {
     if (this.simmer < 22) return s.fuel.hearth ? 'Lass es noch etwas köcheln.' : 'Lege Holz im Kamin nach.'
     this.remember(this.dish === 1 ? 'dinner' : 'porridge')
@@ -254,14 +297,18 @@ export class Stay {
     this.simmer = 0
     return 'Hyvää ruokahalua · Guten Appetit'
   }
-  advance(s: Evening, dt: number) {
+  advance(s: Evening, dt: number, clockRate = 1) {
+    this.lag += dt * (1 - clockRate)
+    this.boots.advance(dt, s.fuel)
     if (this.dish >= 0) this.simmer = Math.min(22, this.simmer + Math.min(s.fuel.hearth, dt))
   }
   sleep(s: Evening, place: 'sleep' | 'refuge', to: number) {
-    const elapsed = until(s.seconds, to)
+    const elapsed = until(this.time(s), to)
     this.advance(s, elapsed)
     tick(s, elapsed)
     s.radio = 0
+    this.spills.length = 0
+    this.boots.reset()
     s.lamp = false
     this.remember(place)
     return elapsed

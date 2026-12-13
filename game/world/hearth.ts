@@ -128,7 +128,7 @@ export function vapor(scene: Node3D, at: Point, size: number, drift: number, sha
     scene.add(s)
     return s
   })
-  return (t: number, strength: number, wind = gust(t)) => {
+  return (t: number, strength: number, wind = gust(t), age = Infinity) => {
     for (let i = 0; i < fog.length; i++) {
       const f = fog[i],
         k = (t / (size * 2.8) + i / fog.length) % 1
@@ -142,8 +142,12 @@ export function vapor(scene: Node3D, at: Point, size: number, drift: number, sha
         at[2] + 0.19 * size * k * Math.cos(i * 4 + t),
       )
       f.scale.setScalar(size * (0.3 + k * 0.99))
+      if (Number.isFinite(age)) {
+        f.position.x += (0.041 + k * 0.157) * Math.sin(i * 2.399 + 2.8 * t)
+        f.position.z += (0.024 + k * 0.106) * Math.cos(i * 2.399 + 2.5 * t)
+      }
       f.material.rotation = 0.3 * t + 3.5 * i
-      f.material.opacity = (1 - k) * 0.255 * strength
+      f.material.opacity = (1 - k) * 0.255 * strength * Math.min(1, Math.max(0, (age - k * size * 1.63) * 4))
     }
   }
 }
@@ -173,7 +177,7 @@ export function flames(parent: Node3D, at: Point, size: number, power: number) {
     parent,
     at[0],
     at[1] + size * 0.44,
-    at[2] + (boxed ? 0.156 : 0.073),
+    at[2] + (boxed ? 0.301 : 0.073),
     power,
     boxed ? 2.84 : 4.9,
     0xff7621,
@@ -271,7 +275,7 @@ export function flames(parent: Node3D, at: Point, size: number, power: number) {
     fire.scale.setScalar(size * (0.78 + 0.22 * amount))
     const rise = boxed ? 0 : 0.096 * Math.cos(5.33 * t) + 0.061 * Math.cos(t * 8.87)
     volume.scale.x = (boxed ? 1.075 : 1.23) + rise
-    volume.scale.z = (boxed ? 0.064 : 1.17) - rise * 0.63
+    volume.scale.z = (boxed ? 0.345 : 1.17) - rise * 0.63
     if (boxed) return
     for (let i = 0; i < 26; i++) {
       const u = (t * 0.54 + i / 26) % 1

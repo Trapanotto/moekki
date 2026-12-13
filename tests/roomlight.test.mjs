@@ -1,9 +1,81 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Group, Scene, Vector4 } from '../game/engine/index.ts'
+import { Group, PerspectiveCamera, Scene, Vector4 } from '../game/engine/index.ts'
+import { factoryOptics } from '../game/camera.ts'
+import { film } from '../game/world/film.ts'
+import { meter } from '../game/world/optics.ts'
 import { air } from '../game/world/air.ts'
 import { lightRooms, roomShader } from '../game/world/lighting.ts'
 import { propLights } from '../game/world/propLight.ts'
+import { hatchPose, logTransfer, pailLevel } from '../game/world/steamroom.ts'
+import { duration, contact } from '../game/gesture.ts'
+
+test('both stove hatches are clear on contact, then close after the log handoff', () => {
+  for (const id of ['hearth', 'kiuas']) {
+    for (const variant of [undefined, 'ignite']) {
+      const intent = { id, variant }
+      const at = contact(intent) / duration(intent)
+      assert.equal(hatchPose(0), 0)
+      assert.equal(hatchPose(at), 1)
+      assert.ok(at < logTransfer && hatchPose(logTransfer) > 0.95)
+      assert.equal(hatchPose(1), 0)
+    }
+  }
+})
+
+test('water in the raised ladle is deducted exactly once as the pour commits', () => {
+  const at = contact({ id: 'ladle' })
+  for (let water = 3; water > 0; water--) {
+    const before = pailLevel(water, at - 0.01)
+    const after = pailLevel(water - 1, at, true)
+    assert.equal(before, after)
+    assert.equal(after, pailLevel(water - 1, 2))
+    assert.ok(before < pailLevel(water, 0))
+  }
+})
+
+test('meter retains its history across quality changes while manual EV bypasses adaptation', () => {
+  let target, report, pyramid, source
+  const history = []
+  const renderer = {
+    device: { targets: { hdr: true, mipmaps: (t) => (pyramid = t.texture) } },
+    setRenderTarget: (t) => (target = t),
+    getDrawingBufferSize: (size) => size.set(960, 540),
+    render() {
+      source = target.texture
+    },
+    screen({ material }) {
+      const u = material.uniforms
+      if (material.fragmentShader === meter) {
+        assert.notEqual(target.texture, u.previous.value)
+        assert.equal(u.source.value, source)
+        assert.equal(u.metering.value, pyramid ?? source)
+        if (report) assert.equal(u.previous.value, report)
+        report = target.texture
+        history.push([u.elapsed.value, u.glare.value, u.autoExposure.value])
+      }
+      if (!target) assert.equal(u.measurements.value, report)
+    },
+  }
+  const screen = film(renderer, new PerspectiveCamera())
+  function frame(high, autoExposure, dt) {
+    pyramid = undefined
+    screen.resize(high)
+    screen.render(new Scene(), 0, 0, 0, 0, { ...factoryOptics, autoExposure }, false, 1, dt)
+  }
+  frame(true, true, 0.01)
+  frame(false, true, 0.02)
+  frame(false, false, 0.03)
+  frame(true, true, 0.04)
+  frame(true, true, 0)
+  assert.deepEqual(history, [
+    [-1, true, true],
+    [0.02, false, true],
+    [-1, false, false],
+    [-1, true, true],
+    [0, true, true],
+  ])
+})
 
 test('moving lanterns illuminate from their displayed pose and shadow anchors stay below cup and log', () => {
   const scene = new Scene()

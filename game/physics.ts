@@ -2,6 +2,7 @@ import { slots, type Slot } from './evening.ts'
 import { clamp, deckHeight, floor, homes, inHome, type Point } from './grounds.ts'
 import { forestCabin } from './region.ts'
 import type { Player } from './player.ts'
+import { escaped, type Spill } from './liquid.ts'
 
 // The public origin is the bottom of the model, in metres above lake level.
 // YXZ rotations match the render transforms. Transient spring state is never
@@ -13,12 +14,16 @@ export type Placement = {
   pitch: number
   roll: number
   velocity: Point
+  angular?: Point
 }
 type Surface = 'wood' | 'snow' | 'wall' | 'item'
 export type Contact = (slot: Slot, surface: Surface, speed: number, pos: Point) => void
 type Motion = {
   rest: boolean
   tilt: number
+  bank: number
+  flow: number
+  splash: number
   spin: number
   cooldown: number
   grounded: boolean
@@ -39,10 +44,55 @@ const items = {
   water: { radius: 0.14, height: 0.316, mass: 0.74, fill: 0.84, bounce: 0.055, friction: 0.61 },
 }
 export const weight = (slot: Slot, quantity: number) => items[slot].mass + quantity * items[slot].fill
+// Effective radii and body heights exclude handles. Handles still take
+// part in collision detection, but carry little mass relative to the body.
+const shells = {
+  coffee: { radius: 0.057, height: 0.114 },
+  water: { radius: 0.111, height: 0.192 },
+  lamp: { radius: 0.096, height: 0.285 },
+  wood: { radius: 0.064, height: 0.086 },
+}
+export function inertia(slot: Slot, quantity: number): Point {
+  const mass = weight(slot, quantity)
+  const { radius: r, height: h } = shells[slot]
+  const across = (mass * (3 * r * r + h * h)) / 12
+  const axis = mass * r * r * 0.5
+  if (slot === 'wood') {
+    const end = (mass * (3 * r * r + 0.38 ** 2)) / 12
+    return [axis, end, end]
+  }
+  return [across, axis, across]
+}
+function upAxis(m: Placement): Point {
+  const x = -Math.sin(m.roll),
+    z = Math.sin(m.pitch) * Math.cos(m.roll)
+  const c = Math.cos(m.yaw),
+    s = Math.sin(m.yaw)
+  return [c * x + s * z, Math.cos(m.pitch) * Math.cos(m.roll), -s * x + c * z]
+}
+// The world position tracks the footprint centre, while these two meshes
+// pivot about their base. Keep their centres aligned as they tip over.
+export function modelOrigin(slot: Slot, m: Placement): Point {
+  if ((slot !== 'water' && slot !== 'lamp') || (!m.pitch && !m.roll)) return m.pos
+  const [x, , z] = upAxis(m),
+    half = shells[slot].height / 2
+  return [m.pos[0] - x * half, m.pos[1], m.pos[2] - z * half]
+}
+function span(slot: Slot, m: Placement) {
+  if (slot === 'wood') return items.wood.height
+  const c = Math.abs(Math.cos(m.pitch) * Math.cos(m.roll))
+  const tilted = 2 * shells[slot].radius
+  return items[slot].height * c + tilted * Math.sqrt(Math.max(0, 1 - c * c))
+}
 // The log is a circular segment, with its cut face 13 mm above the centre
 // of the bark. Its centre drops as the sawn face comes to rest underneath.
 export function modelLift(slot: Slot, m: Placement) {
-  if (slot !== 'wood') return 0
+  if (slot !== 'wood') {
+    const tilt = Math.cos(m.pitch) * Math.cos(m.roll)
+    const projection = shells[slot].radius * Math.sqrt(Math.max(0, 1 - tilt * tilt))
+    if (slot === 'coffee') return projection + 0.055 * (Math.abs(tilt) - 1)
+    return projection + shells[slot].height * Math.max(0, -tilt)
+  }
   const c = Math.cos(m.pitch)
   const bark = c >= -0.21 ? 0.064 : 0.063 * Math.abs(Math.sin(m.pitch)) - 0.013 * c
   return bark - 0.009 * c - 0.055
@@ -51,10 +101,15 @@ export function bounds(slot: Slot, m: Placement): Point {
   const { radius, height } = items[slot]
   if (slot === 'wood')
     return [0.074 + 0.125 * Math.abs(Math.cos(m.yaw)), height / 2, 0.074 + 0.125 * Math.abs(Math.sin(m.yaw))]
-  return [radius, height / 2, radius]
+  if (slot === 'water' || slot === 'lamp') {
+    const [x, , z] = upAxis(m)
+    const arm = height - shells[slot].height * 0.5
+    return [Math.max(radius, Math.abs(x) * arm), span(slot, m) * 0.5, Math.max(radius, Math.abs(z) * arm)]
+  }
+  return [radius, span(slot, m) / 2, radius]
 }
 export function body(pos: Point, yaw: number, quantity: number): Placement {
-  return { pos: [...pos], yaw, quantity, velocity: [0, 0, 0], pitch: 0, roll: 0 }
+  return { pos: [...pos], yaw, quantity, velocity: [0, 0, 0], pitch: 0, roll: 0, angular: [0, 0, 0] }
 }
 export const slotOf = (id: string) => slots.find((k) => id === k + '-placed' || id === k)
 const finite = (p: Point) => p.length === 3 && p.every(Number.isFinite)
@@ -64,6 +119,8 @@ const desk = { x: 5.84, z: 0.15, w: 0.697, d: 0.424, top: 1.417, bottom: 1.333 }
 const nearTable = (x: number, z: number) => Math.abs(x - desk.x) < 1.02 && Math.abs(z - desk.z) < 0.73
 const overlapsTop = (x: number, z: number, r: number) =>
   Math.abs(x - desk.x) < desk.w + r && Math.abs(z - desk.z) < desk.d + r
+export const wetFloor = (x: number, z: number, y: number) =>
+  overlapsTop(x, z, 0) && y >= desk.top ? desk.top : floor(x, z)
 // Rectangular and circular footprints of the bound journal, pencil, books,
 // tea service, candle and bottle already present in the cabin.
 const clutter = [
@@ -123,10 +180,10 @@ function support(k: Slot, x: number, y: number, z: number) {
   if (y >= desk.top - 1e-6 && overlapsTop(x, z, r)) return clutterHeight(x, z, r)
   return floor(x, z)
 }
-function intersects(k: Slot, a: Point, l: Slot, b: Point) {
+function intersects(k: Slot, a: Point, l: Slot, b: Point, ha = items[k].height, hb = items[l].height) {
   return (
-    a[1] + items[k].height > b[1] + 1e-6 &&
-    b[1] + items[l].height > a[1] + 1e-6 &&
+    a[1] + ha > b[1] + 1e-6 &&
+    b[1] + hb > a[1] + 1e-6 &&
     (a[0] - b[0]) ** 2 + (a[2] - b[2]) ** 2 < (items[k].radius + items[l].radius) ** 2
   )
 }
@@ -134,6 +191,9 @@ const idle = (): Motion => ({
   rest: false,
   grounded: false,
   tilt: 0,
+  bank: 0,
+  flow: 0,
+  splash: 0,
   spin: 0,
   cooldown: 0,
   gradeX: 0,
@@ -161,6 +221,7 @@ function grade(state: Motion, x: number, z: number) {
 
 export class Props {
   readonly placed: Partial<Record<Slot, Placement>> = {}
+  readonly spills: Spill[] = []
   hand?: Hand
   private motions: Record<Slot, Motion> = { coffee: idle(), lamp: idle(), wood: idle(), water: idle() }
   // Render the same instant as the interpolated camera. Keep these poses
@@ -190,6 +251,7 @@ export class Props {
     for (let i = 0; i < 3; i++) {
       q.pos[i] = a.pos[i] + (m.pos[i] - a.pos[i]) * t
       q.velocity[i] = m.velocity[i]
+      if (q.angular) q.angular[i] = m.angular?.[i] ?? 0
     }
     q.yaw = a.yaw + (m.yaw - a.yaw) * t
     const angle = m.pitch - a.pitch
@@ -207,16 +269,32 @@ export class Props {
     const b = body(m.pos, m.yaw, m.quantity)
     if (Array.isArray(m.velocity) && finite(m.velocity) && Math.hypot(...m.velocity) <= 9)
       b.velocity = [...m.velocity]
-    if (Number.isFinite(m.pitch))
-      b.pitch = k === 'wood' ? clamp(m.pitch, -64, 64) : clamp(m.pitch, -0.92, 0.92)
-    if (Number.isFinite(m.roll)) b.roll = clamp(m.roll, -0.92, 0.92)
+    if (Number.isFinite(m.pitch)) b.pitch = k === 'wood' ? clamp(m.pitch, -64, 64) : clamp(m.pitch, -2.4, 2.4)
+    if (Number.isFinite(m.roll)) b.roll = clamp(m.roll, -2.4, 2.4)
     this.placed[k] = b
     this.motions[k] = idle()
+    if (Array.isArray(m.angular) && finite(m.angular) && Math.hypot(...m.angular) <= 50) {
+      b.angular = [...m.angular]
+      ;[this.motions[k].tilt, this.motions[k].spin, this.motions[k].bank] = b.angular
+    }
     this.verify = true
   }
   private free(p: Player, k: Slot, a: Point) {
     if (blocked(p, k, ...a) || a[1] + items[k].height > ceiling(a[0], a[2])) return false
-    return !slots.some((l) => k !== l && this.placed[l] && intersects(k, a, l, this.placed[l]!.pos))
+    const m = this.placed[k]
+    return !slots.some(
+      (l) =>
+        k !== l &&
+        this.placed[l] &&
+        intersects(
+          k,
+          a,
+          l,
+          this.placed[l]!.pos,
+          m && a === m.pos ? span(k, m) : items[k].height,
+          span(l, this.placed[l]!),
+        ),
+    )
   }
   destination(p: Player, k: Slot): Point | string {
     const { x, y, z, pitch, yaw } = p.view
@@ -313,7 +391,12 @@ export class Props {
       slot: k,
       goal: [...target],
       yaw: previous?.yaw ?? yaw,
-      previous: previous && { ...previous, pos: [...previous.pos], velocity: [...previous.velocity] },
+      previous: previous && {
+        ...previous,
+        pos: [...previous.pos],
+        velocity: [...previous.velocity],
+        angular: previous.angular && [...previous.angular],
+      },
       velocity: [0, 0, 0],
       strain: 0,
     }
@@ -328,7 +411,7 @@ export class Props {
     this.hand.goal = [x + (goal[0] - x) * t, y + (goal[1] - y) * t, z + (goal[2] - z) * t]
     if (yaw !== undefined && Number.isFinite(yaw)) this.hand.yaw = yaw
   }
-  release(impulse?: Point, mode: 'free' | 'set' = 'free') {
+  release(impulse?: Point, mode: 'free' | 'set' = 'free', point?: Point) {
     if (!this.hand) return
     const { slot: k, velocity } = this.hand
     this.hand = undefined
@@ -346,7 +429,43 @@ export class Props {
             : v * 0.6
     }
     maxSpeed(m.velocity, 3.85 / Math.pow(weight(k, m.quantity), 0.14))
-    if (impulse) this.push(k, impulse)
+    if (impulse) {
+      const { height } = shells[k]
+      const rim: Point = [m.pos[0], m.pos[1] + height * 0.94, m.pos[2]]
+      const hard = Math.hypot(impulse[0], impulse[2]) > 1.25 * weight(k, m.quantity)
+      this.push(k, impulse, point ?? (hard ? rim : undefined))
+    }
+    this.syncAngular(k, m)
+  }
+  // Δω = I⁻¹ (r × J). Transform the world impulse into the body yaw
+  // frame. A grounded object initially pivots about its support edge, so
+  // the transverse inertia includes the parallel-axis contribution.
+  private torque(k: Slot, m: Placement, impulse: Point, point: Point, factor = 1) {
+    const runtime = this.motions[k]
+    const [ix, iy, iz] = inertia(k, m.quantity)
+    const { height: h, radius: r } = shells[k]
+    const c = Math.cos(m.yaw),
+      s = Math.sin(m.yaw)
+    const dx = clamp(point[0] - m.pos[0], -items[k].radius, items[k].radius)
+    const dz = clamp(point[2] - m.pos[2], -items[k].radius, items[k].radius)
+    const rx = c * dx - s * dz,
+      rz = s * dx + c * dz
+    const ry = clamp(point[1] - m.pos[1], 0, h) - (runtime.grounded ? 0 : h * 0.5)
+    const jx = (c * impulse[0] - s * impulse[2]) * factor
+    const jz = (s * impulse[0] + c * impulse[2]) * factor
+    const jy = impulse[1] * factor
+    const shift = runtime.grounded ? weight(k, m.quantity) * (r * r + h * h * 0.25) : 0
+    runtime.spin = clamp(runtime.spin + (rz * jx - rx * jz) / iy, -9, 9)
+    runtime.tilt = clamp(runtime.tilt + (ry * jz - rz * jy) / (ix + shift), -21, 21)
+    runtime.bank = clamp(runtime.bank + (rx * jy - ry * jx) / (iz + shift), -21, 21)
+    this.syncAngular(k, m)
+  }
+  private syncAngular(k: Slot, m: Placement) {
+    const state = this.motions[k]
+    const w = (m.angular ??= [0, 0, 0])
+    w[0] = state.tilt
+    w[1] = state.spin
+    w[2] = state.bank
   }
   push(k: Slot, impulse: Point, point?: Point) {
     const m = this.placed[k]
@@ -359,14 +478,43 @@ export class Props {
     maxSpeed(v, 7)
     const state = this.motions[k]
     state.rest = false
-    if (point) {
-      const r = items[k].radius
-      const armX = clamp(point[0] - m.pos[0], -r, r),
-        armZ = clamp(point[2] - m.pos[2], -r, r)
-      const torque = armZ * impulse[0] - armX * impulse[2]
-      state.spin = clamp(state.spin + torque / (0.5 * mass * r * r), -7, 7)
-    }
+    if (point) this.torque(k, m, impulse, point, Math.min(1, scale * mass))
     return true
+  }
+  private pour(k: 'water' | 'coffee', m: Placement, state: Motion, dt: number) {
+    if (!m.quantity) {
+      state.flow = state.splash = 0
+      return
+    }
+    const [x, y, z] = upAxis(m)
+    const excess = escaped(k, m.quantity, y)
+    state.flow = excess > 0 ? state.flow + dt * (0.28 + excess) : 0
+    if (state.flow < 0.073 && state.splash < 1) return
+    state.flow = 0
+    state.splash = 0
+    const { radius: r, height: h } = shells[k]
+    const len = Math.hypot(x, z)
+    const speed = Math.hypot(m.velocity[0], m.velocity[2])
+    const a = len > 0.01 ? x / len : speed > 0.01 ? m.velocity[0] / speed : 1
+    const b = len > 0.01 ? z / len : speed > 0.01 ? m.velocity[2] / speed : 0
+    const reach = len * h * 0.5 + r * Math.max(0, y)
+    const ox = m.pos[0] + reach * a,
+      oz = m.pos[2] + reach * b
+    const oy = m.pos[1] + Math.max(0.012, h * Math.max(0, y))
+    const landing = wetFloor(ox, oz, oy)
+    this.spills.push({
+      vessel: k,
+      age: 0,
+      floor: landing,
+      origin: [ox, oy, oz],
+      velocity: [
+        m.velocity[0] * 0.58 + 0.52 * a,
+        Math.max(-2.5, m.velocity[1] * 0.28) + 0.49,
+        m.velocity[2] * 0.58 + 0.52 * b,
+      ],
+    })
+    if (this.spills.length > 8) this.spills.shift()
+    m.quantity--
   }
   private repair(p: Player, k: Slot, m: Placement) {
     const [x, y, z] = m.pos
@@ -464,6 +612,14 @@ export class Props {
           else clear = q[i]
         }
         q[i] = clear
+        if (!hand && Math.abs(v[i]) > 1.1 && k !== 'wood') {
+          const impulse: Point = [0, 0, 0]
+          impulse[i] = -v[i] * weight(k, m.quantity) * (1 + def.bounce)
+          const contact: Point = [q[0], q[1] + shells[k].height * 0.8, q[2]]
+          contact[i] += Math.sign(v[i]) * shells[k].radius
+          this.torque(k, m, impulse, contact, 0.44)
+          if (Math.abs(v[i]) > 2.15) state.splash = 1
+        }
         this.contact(k, 'wall', Math.abs(v[i]), notify)
         v[i] *= hand || Math.abs(v[i]) < 0.45 ? 0 : -def.bounce
         if (hand) hand.velocity[i] = 0
@@ -471,24 +627,29 @@ export class Props {
     }
     const [x, y, z] = q
     let ground = support(k, x, y, z)
-    let top = ceiling(x, z) - def.height
+    const height = span(k, m)
+    let top = ceiling(x, z) - height
     let surface: Surface =
       (ground >= desk.top && overlapsTop(x, z, def.radius)) || deckHeight(x, z) !== undefined
         ? 'wood'
         : 'snow'
     if (y < desk.bottom && overlapsTop(x, z, def.radius))
-      top = Math.min(top, underTable(x, z, def.radius) - def.height)
+      top = Math.min(top, underTable(x, z, def.radius) - height)
+    const priorBase = state.base
     state.base = undefined
     for (const l of this.keys) {
       const b = this.placed[l]
       if (!b || l === k || Math.hypot(x - b.pos[0], z - b.pos[2]) >= def.radius + items[l].radius) continue
-      const otherTop = b.pos[1] + items[l].height
-      if (y >= otherTop - 1e-6 && otherTop > ground) {
+      const otherTop = b.pos[1] + span(l, b)
+      if (
+        (y >= otherTop - 1e-6 || (priorBase === l && Math.abs(y - otherTop) < 0.054)) &&
+        otherTop > ground
+      ) {
         ground = otherTop
         surface = 'item'
         state.base = l
       }
-      if (y + def.height <= b.pos[1] + 1e-6) top = Math.min(top, b.pos[1] - def.height)
+      if (y + height <= b.pos[1] + 1e-6) top = Math.min(top, b.pos[1] - height)
     }
     q[1] = Math.max(ground, Math.min(top, y + v[1] * dt))
     // Follow a continuous downhill contact patch. Losing and regaining
@@ -577,7 +738,8 @@ export class Props {
           v[0] = bx + along * c + across * s
           v[2] = bz + across * c - along * s
         }
-        if (speed > 0.5) state.tilt += Math.min(3.6, speed * 0.82)
+        if (speed > 0.5 && k === 'wood') state.tilt += Math.min(3.6, speed * 0.82)
+        if (k !== 'wood' && speed > 2.5 && Math.hypot(v[0], v[2]) > 1.56) state.splash = 1
       }
     }
     const forward = v[2] * c + v[0] * s,
@@ -588,13 +750,66 @@ export class Props {
     const restAngle = k === 'wood' ? Math.round((m.pitch - slopePitch) / Math.PI) * Math.PI : 0
     const pitch = restAngle + slopePitch + clamp(0.091 * forward, -0.096, 0.096)
     const roll = slopeRoll + clamp(-0.043 * lateral, -0.09, 0.09)
+    let settledPitch = restAngle + slopePitch,
+      settledRoll = slopeRoll
     if (rolling) {
       // No-slip angular speed on the round bark. Damp the transition back
       // onto the cut face rather than snapping the orientation on release.
       state.tilt += (clamp(forward / 0.064, -25, 25) - state.tilt) * (1 - Math.exp(-31 * dt))
-    } else state.tilt += dt * (155 * (pitch - m.pitch) - 14 * state.tilt)
+    } else if (k === 'wood' || hand) {
+      state.tilt += dt * (155 * (pitch - m.pitch) - 14 * state.tilt)
+      state.bank += dt * (165 * (roll - m.roll) - 16 * state.bank)
+    } else if (resting) {
+      // Gravity resolved about the active contact edge. Once the mass
+      // centre passes that edge the torque changes sign and the body
+      // settles on its side. Damping increases near either stable pose.
+      const { radius: r, height: h } = shells[k]
+      const mass = weight(k, m.quantity)
+      const d = h * 0.5
+      const pivot = mass * (r * r + d * d) + inertia(k, m.quantity)[0]
+      const ax = m.pitch - slopePitch,
+        az = m.roll - slopeRoll
+      const angle = Math.hypot(ax, az)
+      const nx = ax / Math.max(angle, 0.001),
+        nz = az / Math.max(angle, 0.001)
+      const side = angle > Math.atan2(r, d)
+      if (side) {
+        settledPitch += nx * Math.PI * 0.5
+        settledRoll += nz * Math.PI * 0.5
+      }
+      const lever = d * Math.sin(angle) - r * Math.cos(angle)
+      const force = (mass * gravity * lever) / pivot
+      const damp = Math.exp(-(angle < 0.17 || angle > 1.31 ? 15 : 3.9) * dt)
+      const swing = force * clamp(Math.min(angle, Math.PI / 2 - angle) / 0.14, 0, 1)
+      state.tilt = (state.tilt + nx * swing * dt) * damp
+      state.bank = (state.bank + nz * swing * dt) * damp
+      if (edge > 0.001) {
+        state.tilt += (dt * 32 * (edgeX * s + edgeZ * c)) / edge
+        state.bank -= (dt * 32 * (edgeX * c - edgeZ * s)) / edge
+      }
+    } else {
+      state.tilt *= Math.exp(-0.42 * dt)
+      state.bank *= Math.exp(-0.42 * dt)
+    }
+    if (rolling) state.bank *= Math.exp(-12 * dt)
     m.pitch += state.tilt * dt
-    m.roll += (roll - m.roll) * (1 - Math.exp(-14 * dt))
+    m.roll += state.bank * dt
+    if (k !== 'wood' && !hand) {
+      const ax = m.pitch - slopePitch,
+        az = m.roll - slopeRoll
+      const angle = Math.hypot(ax, az)
+      if (resting && angle > Math.PI * 0.5) {
+        const nx = ax / angle,
+          nz = az / angle
+        m.pitch = slopePitch + Math.PI * 0.5 * nx
+        m.roll = slopeRoll + Math.PI * 0.5 * nz
+        const outward = Math.max(0, state.tilt * nx + state.bank * nz)
+        this.contact(k, surface, outward * shells[k].height, notify)
+        state.tilt -= 1.1 * outward * nx
+        state.bank -= 1.1 * outward * nz
+      }
+      if (k === 'water' || k === 'coffee') this.pour(k, m, state, dt)
+    }
     if (hand) {
       const gain = 1 - Math.exp(-31 * dt)
       for (let i = 0; i < 3; i++) hand.velocity[i] += (v[i] - hand.velocity[i]) * gain
@@ -606,19 +821,22 @@ export class Props {
       edge <= 0.00001 &&
       Math.abs(state.spin) +
         Math.abs(state.tilt) +
-        Math.abs(m.pitch - restAngle - slopePitch) +
-        Math.abs(m.roll - slopeRoll) <
-        0.003
+        Math.abs(state.bank) +
+        Math.abs(m.pitch - settledPitch) +
+        Math.abs(m.roll - settledRoll) <
+        0.003 &&
+      state.flow === 0
     ) {
       v.fill(0)
-      m.pitch = (restAngle % (2 * Math.PI)) + slopePitch || 0
-      m.roll = slopeRoll || 0
-      state.spin = state.tilt = 0
+      m.pitch = settledPitch % (2 * Math.PI) || 0
+      m.roll = settledRoll || 0
+      state.spin = state.tilt = state.bank = 0
       state.rest = true
     }
+    this.syncAngular(k, m)
   }
   private pair(p: Player, a: Slot, b: Slot, u: Placement, v: Placement, notify?: Contact) {
-    if (!intersects(a, u.pos, b, v.pos)) return false
+    if (!intersects(a, u.pos, b, v.pos, span(a, u), span(b, v))) return false
     const dx = v.pos[0] - u.pos[0],
       dz = v.pos[2] - u.pos[2],
       d = Math.hypot(dx, dz)
@@ -649,6 +867,14 @@ export class Props {
       v.velocity[2] += nz * impulse * ib
       maxSpeed(u.velocity, 7)
       maxSpeed(v.velocity, 7)
+      const h = Math.min(u.pos[1] + span(a, u), v.pos[1] + span(b, v))
+      const point: Point = [
+        u.pos[0] + nx * items[a].radius,
+        0.5 * (Math.max(u.pos[1], v.pos[1]) + h),
+        u.pos[2] + nz * items[a].radius,
+      ]
+      if (this.hand?.slot !== a) this.torque(a, u, [-nx * impulse, 0, -nz * impulse], point, 0.57)
+      if (this.hand?.slot !== b) this.torque(b, v, [nx * impulse, 0, nz * impulse], point, 0.57)
       this.contact(a, 'item', dv, notify)
     }
     this.motions[a].rest = this.motions[b].rest = false
@@ -656,6 +882,8 @@ export class Props {
   }
   step(p: Player, dt: number, notify?: Contact) {
     if (!(dt > 0 && Number.isFinite(dt))) return false
+    for (let i = this.spills.length - 1; i >= 0; i--)
+      if ((this.spills[i].age += dt) > 27) this.spills.splice(i, 1)
     const keys = this.keys
     keys.length = 0
     for (const k of slots) if (this.placed[k]) keys.push(k)

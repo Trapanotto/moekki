@@ -12,7 +12,6 @@ import {
   UnlitMaterial,
   Vector3,
   type PerspectiveCamera,
-  type Shader,
   type Scene,
 } from '../engine/index.ts'
 import { waterContact, type Fishing, type Species } from '../fishing.ts'
@@ -595,23 +594,8 @@ function lakeFish(parent: Group, p: Palette, kind: Species) {
     const membrane = o.material === fins || o.material === fan
     const dorsal = o.material === fan
     o.material = o.material.clone()
-    o.material.customize = (shader: Shader) => {
-      shader.uniforms.beat = beat
-      if (membrane) glints(dorsal ? 'dorsal' : 'fin')(shader)
-      else if (o.material.bumpMap) glints('scales')(shader)
-      shader.vertexShader =
-        'uniform float beat;\n' +
-        shader.vertexShader.replace(
-          '/*deform*/',
-          `
-        float bend=smoothstep(-.04,.17,position.x);
-        float a=beat-position.x*16.;
-        transformed.z+=.039*bend*sin(a);
-        transformed.x-=.006*bend*sin(a)*sin(a);
-        transformed.y+=.006*bend*cos(a);
-      `,
-        )
-    }
+    const finish = membrane ? (dorsal ? 'dorsal' : 'fin') : o.material.bumpMap ? 'scales' : 'fish'
+    o.material.customize = glints(finish, beat)
   })
   return { fish, beat }
 }

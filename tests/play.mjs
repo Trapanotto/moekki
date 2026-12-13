@@ -1,3 +1,4 @@
+import { controls } from './cabin.mjs'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import assert from 'node:assert/strict'
@@ -15,6 +16,7 @@ try {
     args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
   })
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const { shot } = controls(page, server)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (e) => {
@@ -351,7 +353,9 @@ try {
   await page.waitForSelector('#hud')
   await page.waitForFunction(() => window.inspectGame.player.s.heat >= 60, undefined, { timeout: 45000 })
   await use('ladle')
+  await shot('talvi-pour', 835)
   await ready()
+  await shot('talvi-steam', 120)
   assert.equal((await state()).water, 2)
   await page.waitForFunction(() => window.inspectGame.player.s.heat >= 60)
   await walk([-1.8, -5.95])

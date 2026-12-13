@@ -19,13 +19,13 @@ import {
 } from '../engine/index.ts'
 import { Batch, glow, half, light, painted, random, sequence, tau, type Palette } from './kit.ts'
 import { corners, course, joinery, timber } from './joinery.ts'
-import { durations, envelope, type Gesture } from '../gesture.ts'
+import { durations, envelope, smooth, type Gesture } from '../gesture.ts'
 import { homes } from '../grounds.ts'
 import type { Door, Evening } from '../evening.ts'
 import { drift, entry } from './porch.ts'
 import { glassSurface } from './glass.ts'
 import { downlight } from './lighting.ts'
-import { saunaFurniture, stove } from './steamroom.ts'
+import { firebox, pailLevel, saunaFurniture, stove } from './steamroom.ts'
 import { curtain } from './textiles.ts'
 import { interior } from './cottage.ts'
 import { flames, lantern, vapor } from './hearth.ts'
@@ -105,26 +105,10 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     panel.customize = (shader) => {
       wood(shader)
       shader.uniforms.seam = seam
-      shader.fragmentShader =
-        'uniform vec2 seam;\n' +
-        shader.fragmentShader.replace(
-          '/*response*/',
-          `
-          float joint=abs(fract((worldSurface.y-seam.x)/seam.y+.5)-.5)*seam.y;
-          float recess=1.-smoothstep(.0012,.0068,joint);
-          float lip=smoothstep(.04,.64,abs(worldNormal.y));
-          float shadow=1.-recess*(.56+.37*lip);
-          lightSum.indirectDiffuse*=shadow;
-          lightSum.directDiffuse*=shadow;
-          lightSum.indirectSpecular*=shadow*shadow;
-          lightSum.directSpecular*=shadow*shadow;
-          /*response*/
-        `,
-        )
     }
   }
   const pane = glazing()
-  const condensation = glassSurface(pane)
+  const condensation = glassSurface(pane, id)
   const slope = 0.57,
     peak = h + slope * a
   // Each facade is built with actual openings for its glass and entrance.
@@ -365,16 +349,17 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
   const sx = sauna ? -1.34 : -2.04,
     sz = sauna ? -0.9 : -1.78
   const top = peak + 0.66
-  b.pole(p.iron, sx, top / 2 + 0.2, sz, 0.142, top - 0.4)
+  b.pole(p.iron, sx, top / 2 + 0.457, sz, 0.142, top - 0.914)
   b.pole(p.iron, sx, top - 0.54, sz, 0.204, 1.02)
   b.pole(p.iron, sx, top, sz, 0.274, 0.1, 0, 0, 0.207)
   b.oval(p.snow, sx, top + 0.077, sz, 0.252, 0.071, 0.26)
-  stove(b, p, sx, sz, sauna)
-  const fire = flames(base, [sx, 0.238, sz + 0.466], 0.526, 2.9)
+  const wetStones = stove(b, p, sx, sz, sauna)
+  const fire = flames(base, [sx, 0.267, sz + 0.284], 0.501, 2.9)
   const chimney = vapor(base, [sx, top + 0.16, sz], 1.72, 0.99)
-  const steam = sauna ? vapor(base, [sx, 1.18, sz], 0.86, 0.57, 0xffead8) : null
+  const steam = sauna ? vapor(base, [sx + 0.154, 1.205, sz + 0.205], 0.72, 0.32, 0xffead8) : null
   const contents = new Group()
   base.add(contents)
+  const doorStove = firebox(contents, p, sx, sz, sauna)
   const furnishing = new Batch()
   const needle = new Group(),
     ladle = new Group()
@@ -388,10 +373,12 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       transparent: true,
       opacity: 0.66,
     }),
-    96,
+    132,
   )
   let candle: ReturnType<typeof interior> | undefined
-  const vihta = sauna ? saunaFurniture(contents, p) : new Group()
+  const furniture = sauna ? saunaFurniture(contents, p) : undefined
+  const vihta = furniture?.whisk ?? new Group()
+  let waterHeight = -1
   if (sauna) {
     // The two-column heat shield overlaps the left window reveal. Its
     // mortar bed closes the 3 mm stone joints over that exposed strip.
@@ -463,47 +450,90 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
   b.finish(base)
   const source = sauna ? 'kiuas' : 'hearth'
   return Object.assign(
-    (s: Evening, t: number, dt: number, wind: number, action?: Gesture) => {
-      condensation.update(t, sauna ? s.steam : 0, s.fuel[source], !sauna && s.candle)
+    (
+      s: Evening,
+      t: number,
+      dt: number,
+      wind: number,
+      action?: Gesture,
+      outside = -14,
+      simmer = 0,
+      calendar = s.seconds,
+    ) => {
+      condensation.update(t, dt, s, outside, simmer)
       const amount = Math.min(1, s.fuel[source] / 11)
-      fire(t, amount)
+      fire(t, doorStove.update(s, dt, action))
       const doorAngle = s.door[id] ? -1.67 : 0
       hinge.rotation.y = firstFrame
         ? doorAngle
         : hinge.rotation.y + (doorAngle - hinge.rotation.y) * (1 - Math.exp(-dt * 10))
       firstFrame = false
       const reaching = action?.id === 'candle' && action.progress < 0.468
-      candle?.(reaching ? !s.candle : s.candle, t, s.seconds)
+      candle?.(reaching ? !s.candle : s.candle, t, calendar)
       chimney(t, amount, wind)
-      if (sauna) {
+      if (furniture) {
         needle.rotation.z = 2.1 - s.heat * 0.042
         // The dip and pour start before the first drop reaches the stones.
         // On reload only the lingering steam survives, never a phantom pour.
         const elapsed = action?.id === 'ladle' ? action.progress * durations.ladle : 2
-        const arc = envelope(elapsed / 1.49, 0.347, 0.604)
+        const impact = Math.max(0, 9 - s.steam)
+        const wet = Math.min(1, s.steam / 5) * smooth(0, 0.38, impact)
+        wetStones(wet)
+        // The ladle takes a measure out before the committed pour. If it
+        // returns unused, the surface rises to meet the bowl again.
+        const level = pailLevel(s.water, elapsed, action?.committed)
+        waterHeight = waterHeight < 0 ? level : waterHeight + (level - waterHeight) * (1 - Math.exp(-dt * 7))
+        const pail = furniture.pail
+        pail.position.y = waterHeight
+        pail.visible = waterHeight > 1.024
+        const wave = envelope(elapsed / 1.32, 0.25, 0.51)
+        pail.rotation.set(0.037 * wave * Math.sin(21 * elapsed), 0, 0.046 * wave * Math.cos(16 * elapsed))
+        const arc = envelope((elapsed - 0.225) / 1.265, 0.229, 0.539)
+        const liftBowl = envelope((elapsed - 0.153) / 1.337, 0.249, 0.63)
+        const dip = envelope(elapsed / 0.318, 0.361, 0.516)
         const tilt = envelope((elapsed - 0.292) / 0.785, 0.32, 0.713)
-        ladle.position.set(-0.316 - 0.885 * arc, 1.265 + 0.412 * arc, -1.27 + 0.65 * arc)
-        ladle.rotation.z = -0.196 * arc - 1.101 * tilt
+        ladle.position.set(
+          -0.316 - 0.885 * arc,
+          1.265 + 0.412 * liftBowl - (0.041 + 0.075 * (3 - s.water)) * dip,
+          -1.27 + 0.65 * arc,
+        )
+        ladle.rotation.z = 0.32 * dip - 0.196 * arc - 1.101 * tilt
         // A droplet's starting point is the lip at its release time. Keep the
         // bowl over the stones until the last of the water has cleared the rim.
-        fallingWater.visible = elapsed > 0.512 && elapsed < 1.13
+        fallingWater.visible = elapsed > 0.512 && elapsed < 1.38
         if (fallingWater.visible) {
-          for (let i = 0; i < fallingWater.count; i++) {
+          for (let i = 0; i < 96; i++) {
             const f = (elapsed - 0.512 - i * 0.00317) / 0.296
-            const m = waterMatrix.makeScale(1, 1.09 + f * 2.49, 1)
+            const m = waterMatrix.makeScale(1.14, 1.22 + f * 2.49, 1.14)
             if (f < 0 || f > 1) m.makeScale(0, 0, 0)
             fallingWater.setMatrixAt(
               i,
               m.setPosition(
-                -1.139 + 0.044 * f + Math.sin(i * 24) * (0.004 + 0.035 * f),
+                -1.139 - 0.044 * f + Math.sin(i * 24) * (0.004 + 0.016 * f),
                 1.602 - 0.444 * f * f,
-                -0.62 - 0.157 * f + (0.013 + 0.051 * f) * Math.cos(i * 7),
+                -0.62 - 0.157 * f + (0.006 + 0.027 * f) * Math.cos(i * 7),
+              ),
+            )
+          }
+          // Small droplets rebound from the crown of the first stones.
+          for (let i = 96; i < fallingWater.count; i++) {
+            const age = elapsed - 0.8 - (i - 96) * 0.0081
+            const a = i * 2.399
+            const vy = 0.57 + 0.46 * Math.sin(i * 3.8)
+            const scale = age > 0 && age < 0.264 ? 0.73 * (1 - smooth(0.11, 0.264, age)) : 0
+            const m = waterMatrix.makeScale(scale, scale * 1.2, scale)
+            fallingWater.setMatrixAt(
+              i,
+              m.setPosition(
+                -1.18 + age * 0.74 * Math.cos(a),
+                1.219 + age * (vy - 4.905 * age),
+                -0.782 + age * 0.74 * Math.sin(a),
               ),
             )
           }
           fallingWater.instanceMatrix.needsUpdate = true
         }
-        steam?.(t, Math.min(2, s.steam * 0.48))
+        steam?.(t, Math.min(0.79, s.steam * 0.187) * smooth(0, 0.27, impact), 0, impact)
         const u = action?.id === 'vihta' ? action.progress : 0
         const lift = envelope(u, 0.29, 0.77)
         const beat = envelope(u, 0.37, 0.718) * Math.sin((u * durations.vihta - 1.12) * 14.61)
@@ -515,6 +545,6 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
         vihta.rotation.set(-0.63 * lift - 0.51 * beat, 0.46 * lift, -1.023 * lift + 0.48 * beat)
       }
     },
-    { base, hinge, ladle, vihta },
+    { base, hinge, ladle, vihta, hatch: doorStove.hinge, split: doorStove.split },
   )
 }

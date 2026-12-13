@@ -1,4 +1,21 @@
 import type { Placement } from './physics.ts'
+import type { Point } from './grounds.ts'
+
+export type Spill = {
+  vessel: 'water' | 'coffee'
+  origin: Point
+  velocity: Point
+  age: number
+  floor: number
+}
+// Smallest sustainable tilt for the current fill. The rim of a nearly
+// empty vessel must point almost downwards before the last portion drains.
+const rims = { water: [Infinity, 1.01, 0.59, 0.238], coffee: [Infinity, 1.18, 0.74, 0.321] }
+export function escaped(vessel: 'water' | 'coffee', portions: number, vertical: number) {
+  if (!portions) return 0
+  const angle = Math.acos(Math.min(1, Math.max(-1, vertical)))
+  return Math.max(0, angle - rims[vessel][portions])
+}
 
 // Two damped gravity modes. A velocity change excites the free surface.
 // Separate states for each vessel avoid resetting the wave at release.
@@ -21,6 +38,11 @@ export class Liquid {
   private frequency: number
   private freeboard: number
   update(m: Placement, dt: number) {
+    if (!m.quantity) {
+      this.body = undefined
+      this.xAngle = this.zAngle = 0
+      return
+    }
     if (m !== this.body) {
       this.body = m
       this.vx = m.velocity[0]

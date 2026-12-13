@@ -29,6 +29,7 @@ import {
 } from '../grounds.ts'
 import {
   SnowMarks,
+  SnowCover,
   visibleFraction,
   type SnowPrint,
   type MarkAnimal,
@@ -40,56 +41,23 @@ import {
 import { boughs, clearance } from './branches.ts'
 import { berryBeds, willows } from './understory.ts'
 import { mineral } from './mineral.ts'
-import { banks, lakesidePath, settledSnow } from './snowbanks.ts'
+import { banks, lakesidePath } from './snowbanks.ts'
 import { Batch, sequence, random, type Maps, type Palette } from './kit.ts'
-import { pathDistance, island, northCoast, isleSnow, isleRadius } from '../region.ts'
+import { island, northCoast, isleSnow, isleRadius } from '../region.ts'
 import { backcountry } from './backcountry.ts'
 import { woodlandWind } from './wind.ts'
 
-export function trail(x: number, z: number) {
-  return Math.min(
-    Math.abs(x - (4 - Math.max(z - 3, 0) * 0.81 + Math.sin(z * 1.25) * 0.22)) + Math.max(2.7 - z, 0),
-    Math.abs(x - (-2.1 + Math.min(0, (z - 3) * 0.21 + 1.15))) + Math.max(-4.4 - z, z - 9, 0),
-    Math.abs(z - 0.78 * x - 1.16) + Math.max(x - 2, dockX - x, 0),
-  )
-}
-export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
-  // Preserve the fine snow mesh at the cottage. Samples fan out as the
-  // scale of the terrain changes beyond the first treeline.
-  const columns = 600
-  const geo = new PlaneGeometry(1, 1, columns, 456)
-  const field = sequence(20031)
-  const pos = geo.attributes.position,
-    uv = geo.attributes.uv
-  const colors = []
+export { trail } from './snowfield.ts'
+import { columns, track, terrain, type Snowfield } from './snowfield.ts'
+export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette, data: Snowfield) {
+  const geo = terrain(data),
+    pos = geo.attributes.position,
+    field = sequence(data.seed)
   const animal = { value: new Vector4() },
     bunny = { value: new Vector3() }
-  const track = (x: number, z: number) =>
-    Math.min(Math.hypot(x, z) < 14 ? trail(x, z) : 5, pathDistance(x, z))
-  for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i) * 2,
-      v = 0.5 - pos.getY(i)
-    const x = u * (43 + 89 * u ** 4)
-    const z = shore(x) - 0.9 + v * 62 + v ** 5 * 96
-    const { y, path, shade } = settledSnow(x, z, track(x, z), field())
-    pos.setXYZ(i, x, y, z)
-    uv.setXY(i, x * 0.42, z * 0.42)
-    const occlusion = Math.min(
-      Math.hypot(x - pitX, z - pitZ) - 0.45,
-      Math.max(Math.abs(x - 4) - 3.2, Math.abs(z - 0.6) - 3.46),
-      Math.max(Math.abs(x + 2.2) - 2.2, Math.abs(z + 5.52) - 2.48),
-    )
-    const a =
-      (0.59 + 0.41 * clamp(occlusion, 0, 1)) *
-      (0.97 + 0.05 * field() - path * (0.185 + 0.143 * field())) *
-      shade
-    colors.push(a * (1 - 0.08 * path), a, a * (1 + 0.05 * path))
-  }
   // The yard was authored with this seeded stream. Changing the number
   // of terrain samples must not reshuffle the original tree placements.
   for (let n = 0; n < 321 * 251 * 3; n++) random()
-  geo.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  geo.computeVertexNormals()
   const mat = p.snow.clone()
   mat.vertexColors = true
   // Share the position, colour, normal and UV buffers, including boundary
@@ -481,17 +449,29 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
   brushCanvas.width = brushCanvas.height = Math.ceil(1.28 * snowDensity(0)) * 2 + 6
   const ctx = brushCanvas.getContext('2d', { willReadFrequently: true })!
   const powder = spindrift(scene, flurries)
-  const accumulation = { value: 0 }
+  const cover = new SnowCover()
+  const mantle = { value: new Vector4() }
+  // One profile for geometry and shading. Leave the stones supported,
+  // concentrate meltwater in a shallow ring beyond the embers.
+  const melt = `
+    uniform vec4 mantle;
+    float thawRing(vec2 p) {
+      vec2 d=p-vec2(${pitX},${pitZ});
+      float r=dot(d,d);
+      return smoothstep(.19,.49,r)*(1.-smoothstep(.68,1.14+mantle.y*1.15,r));
+    }
+  `
   const marks = new SnowMarks(refresh)
   mat.outdoor = true
   mat.customize = (s) => {
     s.uniforms.bunny = bunny
     s.uniforms.animal = animal
-    s.uniforms.accumulation = accumulation
+    s.uniforms.mantle = mantle
     s.uniforms.tracks = { value: prints }
     s.vertexShader =
       snowProjection +
-      'uniform float accumulation; uniform highp sampler2D tracks;\n' +
+      melt +
+      'uniform highp sampler2D tracks;\n' +
       s.vertexShader.replace(
         '/*deform*/',
         `/*deform*/
@@ -500,12 +480,21 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
         vec4 imprint=textureLod(tracks,printUV(position.xz),0.);
         float shovel=smoothstep(.19,.71,imprint.g-imprint.b);
         float bank=smoothstep(.19,.71,imprint.r-imprint.b);
-        float snowDepth=accumulation*(.012+.037*max(ripples,0.))*smoothstep(.02,.295,position.y)*color.r;
-        transformed.y+=snowDepth*(1.-shovel*imprint.a);
-        transformed.y+=imprint.a*mix(mix(-.027,-.066,shovel),.069,bank);`,
+        float packedPath=smoothstep(.02,.08,1.-color.r/max(.01,color.g));
+        float softPowder=smoothstep(.02,.295,position.y)*color.r*(1.-.57*packedPath);
+        float snowDepth=softPowder*(mantle.x*.047+mantle.w*.075*pow(max(ripples,0.),2.));
+        float basin=thawRing(position.xz)*mantle.y;
+        transformed.y+=snowDepth*(1.-basin)-.054*basin;
+        // Compact first the fresh powder then the base. A pale raised
+        // edge on a boot or runner is displaced snow, not another hole.
+        float rim=smoothstep(.47,.85,imprint.b)*(1.-shovel);
+        float push=mix(mix(.47,1.,shovel),-.61,bank);
+        float relief=mix(mix(-.026,-.082,shovel),.082,bank)-push*snowDepth;
+        transformed.y+=imprint.a*mix(relief,.009+.17*snowDepth,rim)*(1.-.68*basin);`,
       )
     s.fragmentShader =
       snowProjection +
+      melt +
       'uniform highp sampler2D tracks;uniform vec4 animal;uniform vec3 bunny;\n' +
       s.fragmentShader
         .replace(
@@ -532,7 +521,10 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
       vec3 dust=texture(map,ridge*4.1).rgb;
       float crust=.62*fineSnow.r+.38*dust.g;
       float crustIce=smoothstep(.555,.736,.52*crust+.48*texel.r);
-      float compacted=clamp(foot.a*.93*(1.-lip)+packedTrail*(.35+.44*crustIce),0.,1.);
+      float meltMask=thawRing(soil+flow*.094);
+      float wet=meltMask*mantle.z;
+      float glaze=meltMask*mantle.y;
+      float compacted=clamp(foot.a*.93*(1.-lip)+packedTrail*(.35+.44*crustIce)+glaze,0.,1.);
       // Snow compressed by boots darkens between the broken, upturned
       // edges of the tread. A centimetre of relief is enough at this scale.
       float edge=foot.a*(foot.r-.35-.49*lane+.19*lip);
@@ -545,7 +537,8 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
       diffuseColor.rgb*=mix(vec3(1.),stampColor,foot.a);
       diffuseColor.rgb*=1.+nearSnow*(crust-.66)*.78;
       diffuseColor.rgb*=mix(vec3(1.),vec3(.899,.93,.969),compacted);
-      float reliefHeight=nearSnow*(edge*.028+(.008*crust+.0012*dust.r)*(1.-.68*compacted));
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.62,.72),glaze)*(1.-.41*wet);
+      float reliefHeight=nearSnow*(edge*(.018+.011*mantle.x)+(.008*crust+.0012*dust.r)*(1.-.68*compacted))*(1.-.72*wet);
       // Tiny facets fixed in world space glint only near their reflection angle.
       vec2 facet=soil*89.;
       vec2 iceCell=floor(facet);
@@ -568,7 +561,7 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
           'float grain=roughness;',
           `
         surfaceNormal=raisedNormal(surfaceNormal,vec2(dFdx(reliefHeight),dFdy(reliefHeight)),.43);
-        float grain=roughness-.287*compacted-.115*crustIce*nearSnow;`,
+        float grain=max(.095,roughness-.287*compacted-.115*crustIce*nearSnow-.32*wet-.16*glaze);`,
         )
         .replace(
           '/*response*/',
@@ -598,6 +591,14 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
       ctx.globalAlpha = opacity
       ctx.translate(snowPixel(pt.x) - x0, snowPixel(pt.z) - z0)
       ctx.scale(snowDensity(pt.x) / density, snowDensity(pt.z) / density)
+      // Drifting powder advances from the windward rim in world space,
+      // independent of the direction in which the player was facing.
+      // Keep ski segments joined and the shovelled berm in place.
+      if (!pt.radius && pt.gear !== 'ski') {
+        const refill = 1 - opacity
+        ctx.translate(density * refill * (pt.animal ? 0.014 : 0.032), 0)
+        ctx.scale(1 - 0.39 * refill, 1 - 0.18 * refill)
+      }
       ctx.rotate(-pt.yaw)
       if (pt.gear) {
         ctx.scale(density, density)
@@ -713,6 +714,24 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
       }
       const scale = (density * 42) / 2048
       ctx.scale(scale, scale)
+      // Broken ridges squeezed out beside the toe. Use a stable seed so
+      // refreshing an overlapping track never reshuffles the clumps.
+      ctx.fillStyle = '#f7fbffab'
+      for (let j = 0; j < 7; j++) {
+        const q = Math.sin(pt.x * 103.4 + pt.z * 71.6 + j * 32.7)
+        const side = j % 2 ? -1 : 1
+        ctx.beginPath()
+        ctx.ellipse(
+          side * (4.42 + 0.74 * q),
+          -5.2 + j * 1.74 + 0.63 * q,
+          0.81 + 0.22 * q,
+          1.41 - 0.34 * q,
+          0.27 * side * q,
+          0,
+          Math.PI * 2,
+        )
+        ctx.fill()
+      }
       const grad = ctx.createLinearGradient(-4, 0, 4, 0)
       grad.addColorStop(0, '#edf5ffeb')
       grad.addColorStop(0.26, '#050714dc')
@@ -769,18 +788,17 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
   const markAnimal: MarkAnimal = (x, z, yaw, kind) => {
     if (deckHeight(x, z) === undefined && snow(x, z) > 0.045) marks.add(x, z, yaw, 0, kind)
   }
-  function restoreTracks(data: unknown, depth = 0) {
+  function restoreTracks(data: unknown, depth = 0, mantle?: unknown) {
     if (!marks.restore(data, depth)) return false
-    last = depth
+    cover.restore(mantle, depth)
     pixels.fill(0)
     for (const mark of marks.strokes) refresh(mark)
     prints.clearUpdateRanges()
     prints.needsUpdate = true
     return true
   }
-  let last = 0
   function resetTracks(depth = 0) {
-    last = depth
+    cover.reset(depth)
     marks.clear(depth)
     pixels.fill(0)
     for (let j = 0; j < 12; j++) stamp(3.5 - 0.677 * j, 4.4 + 0.754 * j, -0.72, j % 2 === 0)
@@ -811,19 +829,17 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
     prints.needsUpdate = true
   }
   resetTracks()
-  function animate(t: number, weather: Weather, x: number, z: number) {
+  function animate(t: number, weather: Weather, x: number, z: number, fuel = 0, dt = 0) {
     forest(x, z, t, weather.wind)
     wind.value = weather.wind
     clock.value = t
-    branches.animate(t, weather.wind)
-    powder(weather)
+    cover.advance(weather, fuel, dt)
+    branches.animate(t, weather.wind, cover.load)
+    powder(weather, cover)
     const depth = weather.depth
-    accumulation.value = Math.min(1, depth * 1.96)
+    mantle.value.set(Math.min(1, depth * 1.96), cover.basin, cover.water, cover.drift)
     // Amortize fading tracks. Changing weather never forces a full texture upload.
-    if (depth - last > 0.00017 && marks.strokes.length) {
-      last = depth
-      marks.advance(depth)
-    }
+    marks.snowfall(depth)
   }
   return {
     stamp,
@@ -831,6 +847,7 @@ export function grove(scene: Scene, grounds: Grounds, m: Maps, p: Palette) {
     markAnimal,
     surface: { texture: prints },
     resetTracks,
+    snowCover: cover,
     exportTracks: () => marks.export(),
     restoreTracks,
     drawClear,

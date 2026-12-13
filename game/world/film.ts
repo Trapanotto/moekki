@@ -1,6 +1,6 @@
 import {
   FullScreenQuad,
-  Uniform,
+  type Uniform,
   Matrix4,
   PerspectiveCamera,
   RenderTarget,
@@ -115,22 +115,27 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
     new RenderTarget(8, 1, { depthBuffer: false }),
   ]
   let current = 0,
+    adapted = false,
     measured = false
   const previous = { value: sceneTarget.texture }
   const measurements = { value: reports[0].texture }
   const elapsed = { value: -1 },
     autoExposure = { value: true },
     glare = { value: true }
+  const original = { value: sceneTarget.texture }
+  const metering = { value: radiance.texture }
+  const meterDepth = { value: sceneTarget.depthTexture! }
   const readings = shader(meter, {
     cameraPose,
-    depthMap,
+    depthMap: meterDepth,
     unproject: projection,
     previous,
     elapsed,
     autoExposure,
     glare,
     size,
-    source: { value: sceneTarget.texture },
+    source: original,
+    metering,
   })
   const shutter = { value: 0 }
   const lastView = new Matrix4(),
@@ -363,17 +368,34 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
     opticsShader +
       `
     in vec2 st;
+    uniform sampler2D measurements;
     void main(){
       v=lensUV(st);
-      pixel=vec4(negative(resolveDetail(st)),1.);
+      pixel=vec4(negative(resolveDetail(st)*exp2(texelFetch(measurements,ivec2(0),0).r)),1.);
       /*display*/
       pixel.rgb=develop(pixel.rgb,st);
     }
   `,
-    { source: { value: small.texture }, size, optics },
+    { source: { value: small.texture }, size, optics, measurements },
     'st',
   )
   let active = true
+  // Keep exposure history across resolution changes. Motion reprojection
+  // has separate history because the lighter path omits motion blur.
+  function expose(settings: Optics, dt: number) {
+    elapsed.value = adapted && autoExposure.value === settings.autoExposure ? dt : -1
+    autoExposure.value = settings.autoExposure
+    glare.value = active && settings.glare
+    original.value = active ? sceneTarget.texture : small.texture
+    metering.value = active ? radiance.texture : small.texture
+    meterDepth.value = active ? sceneTarget.depthTexture! : small.texture
+    previous.value = adapted ? reports[current].texture : original.value
+    current = 1 - current
+    measurements.value = reports[current].texture
+    renderer.setRenderTarget(reports[current])
+    readings.render(renderer)
+    adapted = true
+  }
   return {
     queue() {
       if (!hdr) return
@@ -433,6 +455,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       if (!active) {
         renderer.setRenderTarget(small)
         renderer.render(scene, camera)
+        expose(settings, dt)
         renderer.setRenderTarget(null)
         display.render(renderer)
         return
@@ -464,14 +487,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
         renderer.setRenderTarget(fog)
         volumes.render(renderer)
       }
-      elapsed.value = measured && autoExposure.value === settings.autoExposure ? dt : -1
-      autoExposure.value = settings.autoExposure
-      glare.value = settings.glare
-      previous.value = measured ? reports[current].texture : sceneTarget.texture
-      current = 1 - current
-      measurements.value = reports[current].texture
-      renderer.setRenderTarget(reports[current])
-      readings.render(renderer)
+      expose(settings, dt)
       measured = true
       renderer.setRenderTarget(flare)
       horizontal.render(renderer)

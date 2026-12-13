@@ -13,10 +13,11 @@ import type { Evening } from '../evening.ts'
 import { chopX, chopZ, pitX, pitZ, targets, clamp, type Point } from '../grounds.ts'
 import { Batch, glow, tau, type Palette } from './kit.ts'
 import { hands } from './hands.ts'
-import { alignGrip, approachGrip, contactPhase } from './grasp.ts'
+import { alignGrip, approachGrip, contactPhase, lampRotation } from './grasp.ts'
 import { coffeeKit } from './coffeeKit.ts'
-import { coffee, firewood, handGesture, handoff, lampScale } from './carry.ts'
+import { coffee, firewood, handGesture, handoff, lampScale, lampWrist } from './carry.ts'
 import { stormlight } from './stormlight.ts'
+import { logTransfer } from './steamroom.ts'
 import type { lodge } from './lodge.ts'
 import type { shoreLife } from './shore.ts'
 import type { View } from './scene.ts'
@@ -88,6 +89,7 @@ export function rituals(
   const kettle = yard.kettle,
     home = new Vector3(pitX, 1, pitZ)
   const rest = new Quaternion(),
+    initialLog = new Quaternion(),
     rotation = new Quaternion(),
     point = new Vector3()
   const tip = new Vector3(),
@@ -343,31 +345,33 @@ export function rituals(
       oil.burn(t)
       lamp.visible = true
       const pendulum = settle * Math.cos(stride - 0.41)
-      lamp.position.set(
-        -0.264 * clamp(camera.aspect / 1.56, 0.51, 1.16) - 0.01 * pendulum,
-        -0.003 + sway - 0.46 * (1 - smooth(0.06, 1, light)),
-        -0.536 - 0.023 * pendulum,
-      )
+      lamp.position.set(...lampWrist(camera.aspect))
+      lamp.position.x -= 0.01 * pendulum
+      lamp.position.y += sway - 0.46 * (1 - smooth(0.06, 1, light))
+      lamp.position.z -= 0.023 * pendulum
       lamp.rotation.set(
         0.023 * Math.sin(t * 2.4),
         -0.37,
         0.056 * Math.sin(1.6 * t) + settle * 0.084 * Math.cos(stride - 0.35),
       )
       point.copy(lamp.position)
-      point.y -= 0.007
-      point.z += 0.006
       left.hold(
         point.toArray(),
-        [0.14, lamp.rotation.y - 0.018, -1.54 + 0.65 * lamp.rotation.z],
+        lampRotation(lamp.quaternion),
         0.021 + 0.009 * Math.cos(t * 1.79),
         0.087,
         0.011 * pendulum,
+        1,
+        'lamp',
       )
     }
     const start = smooth(handoff, 0.174, u)
     const amount = envelope(u, 0.237, 0.74) * start
-    if (a === 'ladle')
+    if (a === 'ladle') {
+      const scoop = envelope(u, 0.31, 0.6)
+      right.elbowOffset.set(0.073 * scoop, -0.085 * scoop, 0.047 * scoop)
       reach(right, sauna.ladle, [0.301, 0.349, 0.045], amount, -0.26, 1, [0.197, 0.308, 0.043])
+    }
     if (a === 'vihta') reach(right, sauna.vihta, [0, 0, 0], amount, -0.36, 1, [0, 1, 0])
     if (a === 'water') {
       const dip = envelope((u - 0.208) / 0.556, 0.39, 0.64)
@@ -412,7 +416,9 @@ export function rituals(
     if (variant === 'ignite') {
       const [x, y, z] = targets[a!]!
       const center = rig.worldToLocal(
-        point.set(x, a === 'pit' ? y : y - (a === 'hearth' ? 0.486 : 0.29), a === 'pit' ? z : z + 0.452),
+        a === 'pit'
+          ? point.set(x, y, z)
+          : (a === 'hearth' ? cabin : sauna).split.localToWorld(point.set(0.074, 0.019, 0.085)),
       )
       const brush = Math.sin(Math.PI * smooth(0.17, 0.295, u))
       const press = smooth(0.314, 0.699, u) * (1 - smooth(0.74, 0.965, u))
@@ -425,17 +431,29 @@ export function rituals(
       const grip = back.copy(match.position).add(destination.set(0.091, -0.013, 0.068))
       right.hold(grip.toArray(), [0.72, -0.73, -0.637], 0.173, 0.21)
     } else if (a === 'pit' || a === 'kiuas' || a === 'hearth') {
-      wood.visible = true
+      const indoor = a !== 'pit'
+      wood.visible = !indoor || u < logTransfer
       const add = smooth(0.237, 0.72, u),
-        drop = smooth(0.56, 0.82, u)
+        drop = indoor ? smooth(0.471, 0.773, u) : smooth(0.56, 0.82, u)
       const [x, y, z] = targets[a]!
-      const focus = rig.worldToLocal(point.set(x, y, z))
+      const focus = rig.worldToLocal(
+        a === 'pit' ? point.set(x, y, z) : (a === 'kiuas' ? sauna : cabin).split.getWorldPosition(point),
+      )
       wood.position.set(0.117 - 0.111 * add, -0.136 - 0.379 * (1 - amount), -0.403 - 0.186 * add)
       wood.position.lerp(focus, drop)
       wood.rotation.set(0.253 * add, -0.79 + 1.04 * drop, 0.31 - 0.65 * add)
-      wood.scale.setScalar((1 + 0.86 * drop) * (1 - smooth(0.793, 0.881, u)))
+      if (indoor) {
+        const q = camera.quaternion
+        rotation.set(-q.x, -q.y, -q.z, q.w)
+        initialLog.fromEuler(wood.rotation)
+        wood.quaternion.slerpQuaternions(initialLog, rotation, drop)
+        wood.scale.setScalar(1 + (1 / lampScale - 1) * drop)
+      } else wood.scale.setScalar((1 + 0.86 * drop) * (1 - smooth(0.793, 0.881, u)))
       for (const sign of [-1, 1]) {
-        const release = smooth(sign < 0 ? 0.42 : 0.53, sign < 0 ? 0.71 : 0.83, u)
+        if (a !== 'pit' && sign < 0) continue
+        const release = indoor
+          ? smooth(0.712, 0.949, u)
+          : smooth(sign < 0 ? 0.42 : 0.53, sign < 0 ? 0.71 : 0.83, u)
         const hand = sign < 0 ? left : right
         const anchor = rig.worldToLocal(wood.localToWorld(back.set(sign * 0.11, -0.028, 0.044)))
         const pose = approachGrip(anchor, sign, 1 - release, true)
@@ -448,6 +466,12 @@ export function rituals(
           pose.depth,
         )
       }
+    }
+    if (a === 'hearth' || a === 'kiuas') {
+      const hatch = a === 'hearth' ? cabin.hatch : sauna.hatch
+      const contact = smooth(handoff, 0.192, u) * (1 - smooth(0.942, 1, u))
+      left.elbowOffset.set(-0.181, -0.029, 0.082)
+      reach(left, hatch, [0.668, 0, 0.119], contact, -0.87, -1, [0, 1, 0])
     }
     if (a === 'radio') {
       const twist = smooth(0.405, 0.694, u)

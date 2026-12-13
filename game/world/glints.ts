@@ -2,11 +2,24 @@ import type { Shader } from '../engine/index.ts'
 
 // These small glossy surfaces use the same room lighting and vary only in
 // their thin outer layer. A uniform branch selects one finish per draw call.
-const finishes = { coffee: 1, water: 2, chimney: 3, scales: 4, fin: 5, dorsal: 6 } as const
+const finishes = { coffee: 1, water: 2, chimney: 3, scales: 4, fin: 5, dorsal: 6, fish: 7 } as const
 export function glints(kind: keyof typeof finishes, clock = { value: 0 }) {
   return (shader: Shader) => {
     shader.uniforms.filmKind = { value: finishes[kind] }
     shader.uniforms.filmClock = clock
+    shader.vertexShader =
+      'uniform int filmKind;uniform float filmClock;\n' +
+      (shader.vertexShader ?? '').replace(
+        '/*deform*/',
+        `
+    if(filmKind>=4){
+      float bend=smoothstep(-.04,.17,position.x);
+      float a=filmClock-position.x*16.;
+      transformed.z+=.039*bend*sin(a);
+      transformed.x-=.006*bend*sin(a)*sin(a);
+      transformed.y+=.006*bend*cos(a);
+    }`,
+      )
     shader.fragmentShader =
       'uniform int filmKind;uniform float filmClock;\n' +
       shader.fragmentShader
@@ -26,7 +39,7 @@ const pigment = `
    diffuseColor.rgb*=1.1-.53*rim;
    totalEmissiveRadiance+=vec3(.133,.223,.28)*arc;
    totalEmissiveRadiance+=vec3(.36,.54,.67)*smoothstep(.47,.498,d)*(.5+w*5.);
- }else if(filmKind>=5){
+ }else if(filmKind==5||filmKind==6){
    float ray=st.x+.021*sin(5.*st.y+st.x);
    float filaments=.5+.5*cos(25.133*ray+sin(31.*st.y+ray)*.34);
    float flecks=fract(83.*sin(dot(floor(st*vec2(19.,63.)),vec2(2.147,1.532))));

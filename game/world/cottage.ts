@@ -9,12 +9,17 @@ import {
 } from '../engine/index.ts'
 import { Batch, glow, light, painted, sequence, half, tau, plain, type Palette, type Mat } from './kit.ts'
 import { cushion, drape, wool } from './textiles.ts'
+import { rugFold } from '../thaw.ts'
 import { billet } from './hearth.ts'
 
 function carpet(b: Batch, p: Palette) {
   // Warp-faced raanu rug with offset weft, stepped diamonds and knotted fringe.
   const rand = sequence(617)
   const tex = painted(1024, 1536, (c) => {
+    // Expand the small woven palette directly into RGBA. Drawing a pair
+    // of canvas paths per knot dominated startup on the log-cabin pass.
+    const cloth = c.createImageData(1024, 1536)
+    const palette = new Map<string, number[]>()
     for (let j = 0; j < 384; j++) {
       const a = Math.min(j, 383 - j) % 96
       const band = a < 3 || a > 92 || a === 15 || a === 79 || a === 19 || a === 76
@@ -30,14 +35,27 @@ function carpet(b: Batch, p: Palette) {
         }
         if (a < 11 || a > 84) col = '#893629'
         if (band || i === 1 || i === 254) col = '#ccba98'
-        c.fillStyle = col
-        c.fillRect(i * 4, j * 4, 4, 4)
-        c.fillStyle = rand() < 0.5 ? '#23160435' : '#ffe7bb31'
-        c.fillRect(i * 4, j * 4, 2, 3)
+        let yarn = palette.get(col)
+        if (!yarn) {
+          const dye = parseInt(col.slice(1), 16)
+          const rgb = [dye >> 16, (dye >> 8) & 255, dye & 255]
+          const wash = (tint: number[], alpha: number) => rgb.map((v, k) => v + ((tint[k] - v) * alpha) / 255)
+          yarn = [...rgb, ...wash([35, 22, 4], 53), ...wash([255, 231, 187], 49), ...wash([39, 26, 22], 68)]
+          palette.set(col, yarn)
+        }
+        const tint = rand() < 0.5 ? 3 : 6
+        for (let row = 0; row < 4; row++)
+          for (let strand = 0; strand < 4; strand++) {
+            const channel = row === 3 ? 9 : strand < 2 ? tint : 0
+            const at = 4 * ((j * 4 + row) * 1024 + i * 4 + strand)
+            cloth.data[at] = yarn[channel]
+            cloth.data[at + 1] = yarn[channel + 1]
+            cloth.data[at + 2] = yarn[channel + 2]
+            cloth.data[at + 3] = 255
+          }
       }
-      c.fillStyle = '#271a1644'
-      c.fillRect(0, j * 4 + 3, 1024, 1)
     }
+    c.putImageData(cloth, 0, 0)
   })
   tex.anisotropy = 12
   const cloth = new SurfaceMaterial({
@@ -51,7 +69,7 @@ function carpet(b: Batch, p: Palette) {
   for (let i = 0; i < pos.count; i++) {
     const u = pos.getX(i),
       v = pos.getY(i)
-    pos.setZ(i, 0.005 * Math.sin(v * 9.5 + u * 3) + 0.003 * Math.sin(u * 8.61 - v * 22))
+    pos.setZ(i, rugFold(u, v))
   }
   rug.computeVertexNormals()
   b.add(rug, cloth, 0, 0.018, 0.11, -half)

@@ -10,7 +10,6 @@ import {
   UnlitMaterial,
   PlaneGeometry,
   Scene,
-  Vector2,
   Vector3,
   mergeGeometries,
 } from '../engine/index.ts'
@@ -96,11 +95,11 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
     alphaTest: 0.43,
     alphaToCoverage: true,
   })
-  const wind = { value: new Vector2() }
+  const wind = { value: new Vector3(0, 0, 0.38) }
   foliage.customize = (shader) => {
     shader.uniforms.wind = wind
     shader.vertexShader =
-      'uniform vec2 wind;\n' +
+      'uniform vec3 wind;\n' +
       woodlandWind +
       shader.vertexShader
         .replace(
@@ -116,8 +115,13 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
       // Loaded branches sag in the middle. The free leader rises again.
       transformed.z+=spread*position.z*.21+weight*sag*.24;
       transformed.y+=spread*reach*(.047*reach-.12*position.z)-sag*(.18+.21*weight);
+      // Snow gathers on the upward fans. The collar is fixed, the tips
+      // droop with increasing load and rebound when wind strips them.
+      float snowLoad=wind.z*(.83+.17*weight);
+      transformed.y+=reach*reach*(.042-.156*snowLoad);
+      transformed.y+=max(position.y,0.)*reach*(.32*snowLoad-.09);
       vec3 air=breeze(wind.x,base+axis*reach*.42,.64*reach+.13*weight);
-      float flex=wind.y*reach*reach*(1.+.22*weight);
+      float flex=wind.y*reach*reach*(1.+.22*weight)*(1.145-.4*snowLoad);
       transformed.y+=flex*(.038*air.y-.017*air.x-axis.x*.007*air.x);
       vec2 pressure=air.xz*.061*flex;
       transformed.xz+=vec2(dot(pressure,axis.xz), dot(pressure,instanceMatrix[2].xz))
@@ -139,6 +143,7 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
           `st=uv;
         // Light reaches the outer needles while the collar stays in shade.
         vColor*=max(.16,.53+.72*position.x+1.03*position.y);
+        vColor*=1.+(wind.z-.38)*.43*smoothstep(-.14,.12,position.y);
       `,
         )
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -251,7 +256,11 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
       scene.add(mesh)
     }
   }
-  return { plant, finish, animate: (t: number, speed = gust(t)) => wind.value.set(t, Math.min(1.65, speed)) }
+  return {
+    plant,
+    finish,
+    animate: (t: number, speed = gust(t), load = 0.38) => wind.value.set(t, Math.min(1.65, speed), load),
+  }
 }
 
 function spine(x: number) {

@@ -198,19 +198,42 @@ export class Renderer {
     this.queue(scene)
     await this.device.prepare()
   }
-  // Camera-attached meshes are often hidden until the first input. Upload
-  // their independent buffers and image maps before handing control over.
-  preload(root: Node3D) {
+  // Overlap uploads with parallel shader links. Small batches yield to
+  // the loading view and keep a long texture upload off the first gesture.
+  async preload(scene: Scene) {
     const images = new Set<Texture>()
-    root.traverse((o) => {
+    const meshes: Mesh[] = []
+    const collect = (t: unknown) => {
+      if (t instanceof Texture && (t.image || t.depth > 1)) images.add(t)
+    }
+    for (const field of Object.values(scene.lighting.uniforms)) collect(field.value)
+    scene.traverse((o) => {
       if (!(o instanceof Mesh)) return
-      this.device.layout(o)
-      for (const { style } of this.list(o)) {
-        for (const t of [style.map, style.bumpMap, style.roughnessMap, style.emissiveMap])
-          if (t?.image) images.add(t)
+      meshes.push(o)
+      for (const item of this.list(o)) {
+        const { style } = item
+        collect(style.map)
+        collect(style.bumpMap)
+        collect(style.roughnessMap)
+        collect(style.emissiveMap)
+        const uniforms = item.solid?.uniforms ?? item.display?.uniforms
+        if (uniforms) for (const name in uniforms) collect(uniforms[name].value)
       }
     })
-    this.device.preload(images)
+    const yieldBatch = async () => {
+      this.gl.flush()
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      return performance.now() + 14
+    }
+    let limit = performance.now() + 14
+    for (const mesh of meshes) {
+      this.device.layout(mesh)
+      if (performance.now() >= limit) limit = await yieldBatch()
+    }
+    for (const image of images) {
+      this.device.preload([image])
+      if (performance.now() >= limit) limit = await yieldBatch()
+    }
   }
   private collect(o: Node3D) {
     if (!o.visible) return
@@ -224,6 +247,12 @@ export class Renderer {
     else if (o instanceof HemisphereLight) this.lights.sky = o
     else if (o instanceof DirectionalLight) this.lights.sun = o
     for (const c of o.children) this.collect(c)
+  }
+  private state = -1
+  private beginPass() {
+    this.state = -1
+    this.device.beginPass()
+    this.pass++
   }
   private draw(i: Item, shadow: boolean, display = false) {
     const { mesh: o, style: m, start, count } = i
@@ -284,32 +313,45 @@ export class Renderer {
       d.uniform('indoorDepth', this.lights.indoorDepth)
     }
     for (const name in uniforms) d.uniform(name, uniforms[name].value)
-    if (m.depthTest) gl.enable(gl.DEPTH_TEST)
-    else gl.disable(gl.DEPTH_TEST)
-    gl.depthMask(shadow || m.depthWrite)
-    if (m.alphaToCoverage && !shadow) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
-    else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)
-    if (m.side === DoubleSide) gl.disable(gl.CULL_FACE)
-    else {
-      gl.enable(gl.CULL_FACE)
-      gl.cullFace((m.side === BackSide) !== shadow ? gl.FRONT : gl.BACK)
-    }
+    // GL state is sticky within a pass. Adjacent opaque meshes usually
+    // share every raster setting, even when their materials differ.
     const e = o.matrixWorld.elements
     const reversed =
       e[0] * (e[5] * e[10] - e[6] * e[9]) -
         e[4] * (e[1] * e[10] - e[2] * e[9]) +
         e[8] * (e[1] * e[6] - e[2] * e[5]) <
       0
-    gl.frontFace(reversed !== this.mirrored ? gl.CW : gl.CCW)
-    if (m.transparent && !shadow) {
-      gl.enable(gl.BLEND)
-      gl.blendFuncSeparate(
-        gl.SRC_ALPHA,
-        m.blending ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
-        this.target?.depthTexture && !this.mirrored ? gl.ZERO : gl.ONE,
-        this.target?.depthTexture && !this.mirrored ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
-      )
-    } else gl.disable(gl.BLEND)
+    const state =
+      Number(m.depthTest) |
+      (Number(m.depthWrite) << 1) |
+      (Number(m.alphaToCoverage) << 2) |
+      (m.side << 3) |
+      (Number(m.transparent) << 5) |
+      (Number(!!m.blending) << 6) |
+      (Number(reversed) << 7)
+    if (this.state !== state) {
+      this.state = state
+      if (m.depthTest) gl.enable(gl.DEPTH_TEST)
+      else gl.disable(gl.DEPTH_TEST)
+      gl.depthMask(shadow || m.depthWrite)
+      if (m.alphaToCoverage && !shadow) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
+      else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)
+      if (m.side === DoubleSide) gl.disable(gl.CULL_FACE)
+      else {
+        gl.enable(gl.CULL_FACE)
+        gl.cullFace((m.side === BackSide) !== shadow ? gl.FRONT : gl.BACK)
+      }
+      gl.frontFace(reversed !== this.mirrored ? gl.CW : gl.CCW)
+      if (m.transparent && !shadow) {
+        gl.enable(gl.BLEND)
+        gl.blendFuncSeparate(
+          gl.SRC_ALPHA,
+          m.blending ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
+          this.target?.depthTexture && !this.mirrored ? gl.ZERO : gl.ONE,
+          this.target?.depthTexture && !this.mirrored ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
+        )
+      } else gl.disable(gl.BLEND)
+    }
     const { indexType } = d.layout(o)
     const n = o instanceof InstancedMesh ? o.count : 1
     const mode = o instanceof Points ? gl.POINTS : gl.TRIANGLES
@@ -322,8 +364,7 @@ export class Renderer {
   }
 
   private paint(view: Matrix4, projection: Matrix4, mask: number, shadow: boolean, mirror: boolean, top = 1) {
-    this.device.beginPass()
-    this.pass++
+    this.beginPass()
     this.mirrored = mirror
     this.view = view
     this.projection = projection
@@ -357,8 +398,7 @@ export class Renderer {
     for (const item of queue) this.draw(item, shadow, display)
   }
   screen(quad: FullScreenQuad) {
-    this.device.beginPass()
-    this.pass++
+    this.beginPass()
     this.mirrored = false
     this.device.targets.bind(this.target)
     this.view = this.projection = identity
@@ -378,8 +418,7 @@ export class Renderer {
       this.shadowMap.animate && this.actors.length
         ? (v, p) => {
             // Moving casters never enter the cached static shadow pass.
-            this.device.beginPass()
-            this.pass++
+            this.beginPass()
             this.mirrored = false
             this.view = v
             this.projection = p

@@ -14,6 +14,7 @@ import {
   Vector4,
 } from '../engine/index.ts'
 import { Ripples, wakeShader } from './ripples.ts'
+import { iceFloes } from './floes.ts'
 import { half, random, sequence } from './kit.ts'
 import type { Weather } from '../weather.ts'
 import { homes, type Point } from '../grounds.ts'
@@ -40,10 +41,11 @@ export function heavens(scene: Scene, sky: Texture) {
     cover = { value: 0 }
   const daylight = { value: new Vector4(0, 0, 0, 0) }
   const lakeWind = { value: 0 }
+  const climate = { value: new Vector4() }
   const dome = new Mesh(
     new SphereGeometry(285, 64, 32),
     new ShaderMaterial({
-      uniforms: { sky: { value: sky }, time: clock, activity, cover, daylight },
+      uniforms: { sky: { value: sky }, time: clock, activity, cover, daylight, climate },
       side: BackSide,
       depthWrite: false,
       vertexShader: `out vec3 dir;
@@ -57,7 +59,7 @@ export function heavens(scene: Scene, sky: Texture) {
         `
       uniform sampler2D sky;
       uniform float time,activity,cover;
-      uniform vec4 daylight;
+      uniform vec4 daylight,climate;
       in vec3 dir;
       // Angularly stable points. The filter radius tracks a pixel in the current
       // projection, including the lower-resolution view reflected in the lake.
@@ -168,7 +170,7 @@ export function heavens(scene: Scene, sky: Texture) {
         base*=1.-.54*daylight.z;
         // Wind-sheared high cloud, low on the horizon, picks up the last rose light.
         vec2 wind=d.xz/(.20+max(el,0.));
-        float haze=vapour(wind*vec2(2.1,4.7)+vec2(time*.0026,0.));
+        float haze=vapour(wind*vec2(2.1,4.7)-vec2(climate.x*.0026,0.));
         float cloud=smoothstep(.49,.856,haze)*smoothstep(.04,.128,el)*(1.-smoothstep(.13,.47,el));
         base+=vec3(.047,.035,.046)*cloud;
         float f=smoothstep(.054,.175,el)*(1.-smoothstep(.92,1.45,el));
@@ -180,7 +182,7 @@ export function heavens(scene: Scene, sky: Texture) {
         }
         // Low stratocumulus moves faster than the high ice veil. Backlighting
         // from the aurora colours the windward edges through thin sections.
-        vec2 lower=wind*vec2(2.41,3.66)-vec2(time*.017,time*.003);
+        vec2 lower=wind*vec2(2.41,3.66)-vec2(climate.x*.017,climate.x*.003);
         float mass=vapour(lower+1.21*haze);
         // Thin cirrus passes between the observer and the aurora.
         // A second density sample on the light-facing slope keeps lit edges
@@ -228,8 +230,11 @@ export function heavens(scene: Scene, sky: Texture) {
           base+=vec3(1.04,1.46,1.65)*visibility*exp(-abs(side)/width)
             *exp(-abs(tail)*(tail<0.?400.:14.))*(1.-dawn)*(1.-cover);
         }
-        float solid=smoothstep(.79-cover*.49,1.14-cover*.56,mass+.18*haze);
-        float sheet=smoothstep(.13,1.,cover);
+        // The western sky closes first. When the front passes, light
+        // returns on that side while the east still carries the snow band.
+        float overcast=clamp(cover-climate.y*(.62*d.x+.12*d.z),0.,1.);
+        float solid=smoothstep(.79-overcast*.49,1.14-overcast*.56,mass+.18*haze);
+        float sheet=smoothstep(.13,1.,overcast);
         float extinction=sheet*(.21+.71*solid);
         vec3 mist=mix(vec3(.066,.107,.189),vec3(.15,.225,.31),1.-solid);
         mist+=base*.205*(1.-solid)+vec3(.085,.038,.018)*exp(-abs(el)*5.);
@@ -247,6 +252,7 @@ export function heavens(scene: Scene, sky: Texture) {
 
   const disturbances = new Ripples()
   const boat = { value: new Vector4(-10.25, -12.74, 0, 0) }
+  scene.add(iceFloes(field, climate, daylight, boat))
   const water = new LakeMirror(new PlaneGeometry(370, 191), {
     textureWidth: 1280,
     textureHeight: 720,
@@ -257,6 +263,7 @@ export function heavens(scene: Scene, sky: Texture) {
         color: { value: null },
         time: { value: 0 },
         boat,
+        climate,
         rings: { value: disturbances.values },
       },
       vertexShader: `uniform mat4 textureMatrix;
@@ -272,7 +279,7 @@ export function heavens(scene: Scene, sky: Texture) {
         wakeShader +
         `
       uniform bool reflections;
-      uniform sampler2D tDiffuse;uniform vec4 boat;uniform float cover,lakeWind; uniform vec4 daylight;
+      uniform sampler2D tDiffuse;uniform vec4 boat,climate;uniform float cover,lakeWind; uniform vec4 daylight;
       uniform float time;
       in vec4 proj;in vec3 world;
       void main(){
@@ -339,7 +346,13 @@ export function heavens(scene: Scene, sky: Texture) {
           float island=length((p-vec2(-8.2,-61.))/vec2(13.,10.))+.024*sin(dot(p,vec2(.79,.42)))+.031*sin(dot(p,vec2(.39,-.73)));
           float depth=min(bank-p.y,(island-.9)*10.);
           float edgeNoise=noise(p*3.54)+.26*noise(p*13.93)+.091*noise(p*61.);
-          float edge=.12+.52*edgeNoise-depth;
+          // Fast ice grows into sheltered coves but stays narrow beside
+          // both piers and the island landing. Active oars break the rim.
+          float channel=smoothstep(1.37,3.83,min(abs(p.x+8.2),abs(p.x-49.)));
+          float lee=1.-smoothstep(4.,15.,abs(p.x-49.));
+          float freeze=climate.z*channel;
+          float shelf=.09+freeze*(.73+.43*lee);
+          float edge=shelf+.45*edgeNoise-depth-.22*waves.z;
           float slush=smoothstep(-.044,.014,edge);
           float broken=smoothstep(.42,.91,noise(p*8.3)+.2*edgeNoise);
           float lightIce=smoothstep(.012,.215,edge);
@@ -347,21 +360,29 @@ export function heavens(scene: Scene, sky: Texture) {
           ice+=vec3(.137,.195,.214)*exp(-abs(edge)*48.);
           // Thin dark fissures, an undercut blue edge and floating plates
           // moving in the lee of the shore. Keep the boat channel clear.
-          float vein=abs(noise(p*4.3+edgeNoise*.254)-.51);
-          float cracks=1.-smoothstep(.002,.012+fwidth(vein),vein);
-          ice*=1.-.36*cracks*smoothstep(.07,.28,edge);
+          // Short angular fractures split along two stress directions.
+          // Fading their ends avoids closed, circular cellular outlines.
+          float grit=noise(p*92.);
+          vec2 seam=vec2(dot(p,vec2(.89,-.41)),dot(p,vec2(.32,.76)));
+          seam+=abs(fract(seam.yx*vec2(2.7,1.21))-.5)*.19+.087*edgeNoise;
+          vec2 line=abs(fract(seam)-.5);
+          float vein=min(line.x,line.y+.018*(1.-broken));
+          float width=max(.003,fwidth(vein));
+          float cracks=(1.-smoothstep(.001,.004+width,vein))*min(1.,.009/width);
+          ice*=.87+.24*grit-.39*cracks*smoothstep(.34,.73,edgeNoise)*smoothstep(.04,.15,edge);
           ice+=vec3(.14,.127,.112)*daylight.x;
           result=mix(result,ice+result*.21,slush*.85);
-          if(depth>.28&&depth<3.45&&abs(p.x+8.2)>1.62){
-            vec2 pos=(p+vec2(.084*sin(time*.21+p.y),.07*sin(time*.32+p.x)))*1.14;
+          if(depth>.28&&depth<3.45&&channel>.01){
+            vec2 pos=(p+vec2(.084*sin(climate.x*.21+p.y),.07*sin(climate.x*.32+p.x)))*1.14;
             vec2 id=floor(pos);
             vec2 part=fract(pos)-.5;
             float seed=hash(id);
-            float bias=seed*5.6+sin(.53*time+seed*102.)*.15;
+            float bias=seed*5.6+sin(.53*climate.x+seed*102.)*.15;
             part=mat2(cos(bias),-sin(bias),sin(bias),cos(bias))*part;
             float bound=max(abs(part.y)*1.36,max(abs(part.x),dot(abs(part),vec2(.87,.71))));
             float contour=bound-.316*seed+.06*noise(p*12.);
-            float patchiness=smoothstep(.38,.85,seed)*(1.-smoothstep(.88,3.38,depth));
+            float patchiness=smoothstep(.52-.19*freeze,.85,seed)*(1.-smoothstep(.88,2.04+1.34*freeze,depth));
+            patchiness*=channel*(1.-slush)*(.22+.66*freeze)*smoothstep(.86,1.42,radial);
             float width=max(fwidth(contour),.003);
             float floe=patchiness*(1.-smoothstep(-width,width,contour));
             vec3 crust=ice*.68+vec3(.16,.15,.142)*broken+result*.25;
@@ -469,6 +490,7 @@ export function heavens(scene: Scene, sky: Texture) {
     quality: (fine: boolean) => water.getRenderTarget().setSize(fine ? 1280 : 640, fine ? 720 : 360),
     update: (t: number, watch: boolean, weather: Weather, hull?: Point, speed = 0, fire = 1) => {
       wind.value.set(weather.travel, weather.wind)
+      climate.value.set(0.38 * t + 0.62 * weather.travel, weather.front, weather.ice, weather.wind)
       cover.value = weather.cover
       const { blue, peach, midnight, bearing } = weather.light
       daylight.value.set(blue, peach, midnight, bearing)

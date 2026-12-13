@@ -140,7 +140,7 @@ export class Targets {
     }
     attach(target.texture, gl.COLOR_ATTACHMENT0, format)
     if (target.depthTexture) attach(target.depthTexture, gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24)
-    this.check()
+    if (samples) this.check()
     gl.bindFramebuffer(gl.FRAMEBUFFER, draw)
     const buffer = (kind: number, fmt: number) => {
       const rb = gl.createRenderbuffer()

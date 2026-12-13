@@ -67,10 +67,17 @@ vec3 gatherDiffuse(vec3 p,vec3 n,vec2 uv,vec3 receiver){
     float projected=cosine*visible;
     contact+=projected*(1.-smoothstep(.001,.053,d2));
     vec3 flux=textureLod(radiance,at,.48+u*2.53).rgb;
-    incoming+=flux*projected;
+    // Keep the hue of small hot emitters. Gradually expand the compressed
+    // radiance above a diffuse white, bounded even for a bare flame.
+    float peak=max(max(flux.r,flux.g),flux.b);
+    float emission=smoothstep(.34,2.1,peak);
+    incoming+=flux*projected*(1.+.59*emission);
   }
   // Approximate surface tint on the receiver. Deep crevices stay dark.
-  vec3 tint=clamp(sqrt(max(receiver,vec3(0.)))*1.8,.075,.85);
+  // Local light should still reach surfaces in cool shadow. Limit the
+  // colour cast introduced by using shaded RGB as an albedo estimate.
+  float grey=dot(receiver,vec3(.2126,.7152,.0722));
+  vec3 tint=clamp(sqrt(max(mix(receiver,vec3(grey),.22),vec3(0.)))*1.94,.082,.85);
   return incoming*tint*(.119/(1.+.23*contact));
 }
 
@@ -107,13 +114,16 @@ vec3 traceHighlight(vec3 p,vec3 n,float rough){
       float mismatch=abs(hit.z-depthAt(at));
       float confidence=1.-smoothstep(.045,.14+.038*hi,mismatch);
       float falloff=(1.-smoothstep(2.8,5.96,hi))*smoothstep(.022,.105,hi);
-      float spread=rough*rough*hi*size.y*.174/max(.2,-hit.z);
+      // Cone footprints are in pixels at the reflected surface. Respect
+      // the actual focal length, including the narrower camera lens.
+      float spread=rough*rough*hi*size.y*.103/max(.12,-hit.z*unproject[1][1]);
       float level=log2(max(1.,spread*.25));
       vec3 light=textureLod(radiance,at,level).rgb;
       if(spread<4.){
         vec3 sharp=textureLod(source,at,0.).rgb;
-        light=mix(sharp/(1.+.16*max(sharp.r,sharp.b)),light,smoothstep(.25,4.,spread));
+        light=mix(sharp/(1.+.14*max(max(sharp.r,sharp.b),sharp.g)),light,smoothstep(.25,4.,spread));
       }
+      light*=1.+.39*smoothstep(.59,2.9,max(light.r,light.b));
       return light*(1.17*fresnel*confidence*falloff*border(at));
     }
     last=t;

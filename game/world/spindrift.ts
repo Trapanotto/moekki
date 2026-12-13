@@ -1,4 +1,5 @@
-import { Geometry, Float32BufferAttribute, Points, Scene, ShaderMaterial, Vector3 } from '../engine/index.ts'
+import { Geometry, Float32BufferAttribute, Points, Scene, ShaderMaterial, Vector4 } from '../engine/index.ts'
+import type { SnowCover } from './snowprint.ts'
 import { homes, inHome, snow, shore, onPier } from '../grounds.ts'
 import type { Weather } from '../weather.ts'
 import { sequence } from './kit.ts'
@@ -49,23 +50,23 @@ export function spindrift(scene: Scene, spruces: number[][] = []) {
   g.setAttribute('position', new Float32BufferAttribute(dust, 3))
   g.setAttribute('track', new Float32BufferAttribute(path, 3))
   g.setAttribute('shape', new Float32BufferAttribute(shape, 3))
-  const flow = { value: new Vector3() }
+  const flow = { value: new Vector4() }
   const m = new ShaderMaterial({
     uniforms: { flow },
     transparent: true,
     depthWrite: false,
     vertexShader: `
     layout(location=11) in vec3 track;layout(location=10) in vec3 shape;
-    uniform vec3 flow;
+    uniform vec4 flow;
     out vec2 opacity;
     void main(){
-      float t=fract(flow.x*.56+shape.x);
+      float t=fract(flow.x*(.42+.14*shape.y)+shape.x);
       vec3 p=position;
       p.x+=track.z*(t-.5);
       float lift=sin(t*3.14159);
       p.y=mix(track.x,track.y,t)+(position.y-.5*(track.x+track.y))*lift;
       p.y+=.024+(.054+shape.y*.19*flow.y)*lift;
-      p.z+=.11*sin(5.*t+shape.y*12.);
+      p.z+=.11*sin(5.*t+shape.y*12.)+lift*.19*sin(.97*flow.x+position.z*.48);
       bool falling=track.z<0.;
       if(falling){
         t=fract(flow.x*.029+shape.x)*7.2;
@@ -74,7 +75,7 @@ export function spindrift(scene: Scene, spruces: number[][] = []) {
         p.x-=track.z*t*(.69+.46*shape.y);
         p.z+=track.y*t*.52+sin(shape.y*11.+t*8.)*.084;
         p.y=mix(position.y,track.x+.055,t*t*(.82+.18*shape.y));
-        lift=sin(t*3.14159)*smoothstep(.79,1.63,flow.y);
+        lift=sin(t*3.14159)*smoothstep(.79,1.63,flow.y)*flow.w;
       }
       vec4 view=modelViewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*view;
@@ -96,9 +97,9 @@ export function spindrift(scene: Scene, spruces: number[][] = []) {
   const powder = new Points(g, m)
   powder.layers.set(1)
   scene.add(powder)
-  return (w: Weather) => {
-    const strength = Math.min(1.35, Math.max(0, w.wind - 0.62) * w.density)
-    flow.value.set(w.travel, w.wind, strength)
+  return (w: Weather, cover: SnowCover) => {
+    const strength = Math.min(1.35, Math.max(0, w.wind - 0.62) * (0.7 * w.density + 0.84 * cover.loose))
+    flow.value.set(w.travel, w.wind, strength, Math.min(1.42, cover.load * 2.3))
     powder.visible = strength > 0.018
   }
 }
