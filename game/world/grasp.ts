@@ -1,5 +1,52 @@
-import { Quaternion, Vector3 } from '../engine/math.ts'
-import { clamp } from '../grounds.ts'
+import { Euler, Quaternion, Vector3 } from '../engine/math.ts'
+import { clamp, type Point } from '../grounds.ts'
+import { smooth } from '../gesture.ts'
+import type { Slot } from '../evening.ts'
+
+export type ReachKind = Slot | 'knob' | 'lever' | 'press'
+// Offsets are in the object's own frame and metres. Refer to this table
+// both during the handoff and while holding the prop in front of the lens.
+export const grips: Record<ReachKind, Point> = {
+  coffee: [0.108, 0.002, 0.003],
+  water: [0, 0.3, 0],
+  lamp: [0, 0.526, 0],
+  wood: [0.11, -0.028, 0.044],
+  knob: [0, 0, 0],
+  lever: [0, 0, 0],
+  press: [0, 0, 0],
+}
+
+export function contactPoint(
+  target: Point,
+  kind: ReachKind,
+  yaw: number,
+  scale: number,
+  side = 1,
+  pitch = 0,
+  roll = 0,
+) {
+  const [u, h, v] = grips[kind]
+  const x = kind === 'wood' ? u * side : u
+  const rotation = new Quaternion().fromEuler(new Euler(pitch, yaw, roll, 'YXZ'))
+  return new Vector3(x, h, v)
+    .multiplyScalar(scale)
+    .applyQuaternion(rotation)
+    .add(new Vector3(...target))
+}
+
+// The fingertips spread before the wrist arrives, then close on the
+// moving contact. On release, extension leads withdrawal of the arm.
+export function contactPhase(t: number) {
+  const approach = smooth(0.018, 0.397, t)
+  const release = smooth(0.754, 0.99, t)
+  const amount = approach * (1 - release)
+  const close = smooth(0.248, 0.4, t) * (1 - smooth(0.72, 0.848, t))
+  const prepare = smooth(0.03, 0.222, t) * (1 - smooth(0.841, 0.982, t))
+  const spread = (0.34 + 0.464 * prepare) * (1 - close)
+  const delay = close * (1 - close) * (t < 0.55 ? 0.338 : -0.267)
+  const arc = 4 * amount * (1 - amount)
+  return { amount, spread, close, delay, arc }
+}
 
 // The thumb points along the local Y axis of the handle. Keep the back of
 // the knuckles facing away from the wrist while following a moving handle.
@@ -15,6 +62,10 @@ export function alignGrip(axis: Vector3, twist: number) {
 // outboard, with the shoulder protracting as the arm reaches full extension.
 export function elbowJoint(wrist: Vector3, side: number, offset: Vector3) {
   const shoulder = new Vector3(0.205 * side, -0.186, 0.072).add(offset)
+  const extensionBias = smooth(0.39, 0.88, wrist.distanceTo(shoulder))
+  shoulder.z -= 0.073 * extensionBias
+  shoulder.x -= side * 0.022 * extensionBias
+  shoulder.y += 0.025 * extensionBias
   const reach = wrist.clone().sub(shoulder)
   const d = Math.max(0.085, reach.length())
   reach.normalize()
@@ -23,17 +74,19 @@ export function elbowJoint(wrist: Vector3, side: number, offset: Vector3) {
   const lower = 0.31 + extension * 0.42
   const along = (upper * upper - lower * lower + d * d) / (2 * d)
   const bend = Math.sqrt(Math.max(0, upper * upper - along * along))
-  const pole = new Vector3(side * 0.52, -1, 0.06)
+  const pole = new Vector3(side * (0.59 + 0.23 * extensionBias), -1, 0.12)
   pole.sub(reach.clone().multiplyScalar(pole.dot(reach))).normalize()
   const elbow = shoulder.add(reach.multiplyScalar(along)).add(pole.multiplyScalar(bend))
   // Keep the top of the sleeve below the lower frustum plane at full reach.
-  elbow.y = Math.min(elbow.y, 0.79 * elbow.z - 0.116)
+  const ceiling = 0.79 * elbow.z - 0.116
+  // A smooth minimum avoids a bump as the elbow reaches the frame edge.
+  elbow.y = 0.5 * (elbow.y + ceiling - Math.hypot(elbow.y - ceiling, 0.062))
   return elbow
 }
 
 // The view rig is near the lens. Restore the grip's real depth for depth
 // testing against the tool, preserving a comfortable apparent arm length.
-export function approachGrip(grip: Vector3, side: number, amount: number) {
+export function approachGrip(grip: Vector3, side: number, amount: number, retreat = false) {
   const contact = clamp(amount, 0, 1)
   const distance = Math.max(1, grip.length() / 1.023)
   const depth = 1 + (distance - 1) * contact
@@ -42,8 +95,8 @@ export function approachGrip(grip: Vector3, side: number, amount: number) {
     grip.clone().multiplyScalar(1 / distance),
     contact,
   )
-  point.x += 0.052 * side * arc
-  point.y += 0.061 * arc
-  point.z -= 0.057 * arc
+  point.x += (retreat ? 0.093 : 0.052) * side * arc
+  point.y += (retreat ? 0.031 : 0.084) * arc
+  point.z += (retreat ? 0.018 : -0.051) * arc
   return { point, depth }
 }

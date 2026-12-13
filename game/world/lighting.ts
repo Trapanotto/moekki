@@ -1,4 +1,5 @@
-import { Group, Scene, SpotLight, Vector2, Vector3, Vector4 } from '../engine/index.ts'
+import { Group, Scene, SpotLight, Vector3, Vector4 } from '../engine/index.ts'
+import {propLighting} from './propLight.ts'
 import { occupancy } from '../engine/volume.ts'
 import { homes } from '../grounds.ts'
 import { forestCabin } from '../region.ts'
@@ -58,7 +59,8 @@ const vec3 roomOffset=vec3(4.,.5,4.);
 const vec3 roomTexel=1./vec3(192.,96.,224.);
 uniform vec3 saunaOrigin, cabinOrigin;
 uniform vec4 fireLight;
-uniform vec2 doorLight;
+// Lodge and sauna entries, remote refuge door and table candle.
+uniform vec4 doorLight;
 
 float segmentDistance(vec3 p,float halfWidth) {
   p.z-=clamp(p.z,-halfWidth,halfWidth);
@@ -167,8 +169,6 @@ float projectionMask(vec3 p,vec2 size,vec3 lamp,bool bars){
  return bars?framedPane(hit,size,(lamp.xy-p.xy)/(p.z+lamp.z),.011+.039*t)
             :opening(hit,size,.014+.049*t,false);
 }
-`
-const illumination = `
 // The forest refuge is outside the yard's shadow atlas. Intersect a ray
 // with the front or side plane and resolve the crossbars and log reveal.
 float forestMoon(vec3 p,vec3 ray){
@@ -186,6 +186,8 @@ float forestMoon(vec3 p,vec3 ray){
   float blur=.008+.012*t;
   return smoothstep(-blur,blur,gap)*(1.-smoothstep(6.,8.,t));
 }
+`
+const illumination = `
 // The warm ceiling above a lamp behaves as an area emitter. Trace the
 // receiver back to its centre and add the broad, dimmer return from glass.
 float projectPane(vec3 p,vec3 n,vec2 size,vec3 lamp,bool bars){
@@ -212,10 +214,59 @@ float thresholdLight(vec3 p,vec3 n,float amount){
         (1.-smoothstep(1.4,4.,p.z));
 }
 float nearEdge(float d) {return .52+.48*smoothstep(0.,.31,d);}
+// Soft irradiance from a rectangular aperture. Its projected area shrinks
+// at oblique angles, but a receiver beside the sill still sees part of
+// the sky when the centre of the window drops below its tangent plane.
 float windowFill(vec3 p,vec3 n,vec2 size){
-  vec2 relative=max(abs(p.xy)-size,0.);
-  float d=length(vec3(relative,p.z));
-  return (.12+.88*max(0.,dot(n,normalize(-p))))/(1.+d*d*1.4);
+  float area=size.x*size.y;
+  float d2=.021+dot(p,p);
+  float inv=inversesqrt(d2);
+  float face=dot(-p,n)*inv;
+  float angular=area/(area+d2);
+  float wrap=.5*(face+sqrt(face*face+.56*angular));
+  float projected=.25+.75*abs(p.z)*inv;
+  return min(1.,2.54*angular*projected)*(.057+.943*wrap);
+}
+// Two sources are visible through a moving door. The upper half sees
+// the winter sky and the lower half sees the bright field of snow.
+// Positive Z points into the room and the hinge is on the left.
+vec3 entryLight(vec3 p,vec3 n,float openDoor,float halfWidth,vec3 sky){
+  float seam=exp(-8.2*abs(p.z)-10.7*abs(p.y))*(1.-smoothstep(halfWidth-.07,halfWidth+.08,abs(p.x)));
+  if(openDoor<.007)return vec3(.46,.34,.19)*seam;
+  float w=max(.012,openDoor*halfWidth);
+  p.x-=halfWidth-w;
+  vec3 lamp=vec3(.0,2.4,-1.73);
+  float t=max(.0,p.z)/(1.73+max(.0,p.z));
+  vec2 hit=mix(p.xy,lamp.xy,t)-vec2(0.,1.086);
+  float mask=opening(hit,vec2(w,1.042),.025+.29*t,false);
+  float angle=max(0.,dot(n,normalize(lamp-p)));
+  vec3 over=sky*(.13+angle)*mask*openDoor*1.48/(1.+.19*p.z*p.z);
+  vec3 under=sky*windowFill(p-vec3(.0,.43,-.09),n,vec2(w,.43));
+  return over+under*.97+vec3(.46,.34,.19)*seam*(1.-openDoor);
+}
+// Reflection of a finite flame or lantern in lacquer, enamel and brass.
+// Broaden the source with roughness and distance to avoid pinprick glare.
+vec3 lampReturn(vec3 offset,vec3 r,float rough,float fresnel,float radius){
+  float t=dot(offset,r);
+  vec3 d=offset-r*max(.0,t);
+  float w=radius+max(.0,t)*(.017+.29*rough*rough);
+  float lobe=max(.0,1.-dot(d,d)/(w*w));
+  // Highly porous surfaces scatter the return over a much larger area.
+  // Suppress a hard reflection of the lantern on rough log walls.
+  float flux=fresnel*radius/w*(1.-.93*smoothstep(.31,.68,rough));
+  return vec3(3.1,1.44,.38)*flux*lobe*lobe*smoothstep(.012,.17,t);
+}
+// Warm light reaching the floor and close walls in front of the iron
+// stove. The deep reveal of its glass door cuts off the side lobes.
+vec3 firebox(vec3 q,vec3 n,float strength){
+  if(strength<=.0 || q.z<-.06)return vec3(0.);
+  float range2=dot(q,q);
+  float inv=inversesqrt(.061+range2);
+  float facing=max(.0,-dot(q,n)*inv);
+  float hood=smoothstep(.03,.41,q.z*inv);
+  float rim=1.-smoothstep(.22,.62,abs(q.x)-.91*q.z);
+  float heat=(.16+.84*facing)*(.17+.83*rim)*hood;
+  return vec3(3.4,1.22,.225)*strength*heat/(.42+.95*range2);
 }
 // Light escaping around the stone ring. Probe the actual terrain field
 // across the crown of the stones and again at the diameter of the seat
@@ -249,8 +300,9 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
   // catches the ceiling and the varnished edges facing the windows.
   c+=vec3(.178,.086,.039)*max(-n.y,0.)*exp(-max(.0,p.y)*.42);
   float throughPane=exp(-abs(p.x)*.95)*exp(-abs(p.z+(sauna?1.7:2.7))*.83);
-  c+=vec3(.089,.191,.354)*throughPane*(.42+.58*max(0.,n.y));
-  vec3 sky=vec3(.41,.66,1.) * (.27+.73*min(1.,sunTint.b*.29));
+  c+=vec3(.108,.213,.379)*throughPane*(.42+.58*max(0.,n.y));
+  vec3 sky=vec3(.31,.52,.93) * (.32+.52*min(1.,sunTint.b*.29))+.31*skyLight;
+  c+=entryLight(vec3(p.x,p.y,(sauna?1.8:2.8)-p.z),vec3(n.xy,-n.z),sauna?doorLight.y:doorLight.x,.58,sky);
   if(sauna){
     float high=segmentDistance(p-vec3(1.97,1.396,-.12),1.32);
     float low=segmentDistance(p-vec3(1.94,.936,-.12),1.31);
@@ -260,11 +312,10 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
     float spill=wall*(1.8*exp(-6.*max(0.,high-.106))+1.7*exp(-9.*max(0.,low-.106)));
     float bottom=exp(-max(foot-.13,0.)*6.)*(1.-smoothstep(.41,.70,p.y));
     c+=vec3(1.,.499,.175)*(spill*1.38+bottom*1.79+.32*exp(-high*1.54));
-    c+=vec3(.11,.251,.435)*windowFill(p-vec3(.05,1.45,-1.69),n,vec2(.87,.59));
-    c+=vec3(.08,.17,.32)*windowFill((p-vec3(-2.09,1.4,.25)).zyx,n.zyx,vec2(.53,.55));
+    c+=sky*.93*windowFill(p-vec3(.05,1.45,-1.69),n,vec2(.87,.59));
     c+=vec3(.124,.063,.027)*max(n.y,0.)*exp(-abs(p.y-.79)*1.5);
     // The barrel and stone floor return a narrow cool edge from the lake.
-    c+=sky*(.27+.15*mistFilm)*windowFill((p-vec3(-2.09,1.4,.25)).zyx,n.zyx,vec2(.53,.55));
+    c+=sky*(.96+.15*mistFilm)*windowFill((p-vec3(-2.09,1.4,.25)).zyx,n.zyx,vec2(.53,.55));
   }else{
     // Downward light through the pendant shade, and the softer return
     // from its brass lip, reflected by the rug and the table top.
@@ -282,16 +333,19 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
     // its shade, leaving the beams at the edge of the room in shadow.
     c+=vec3(.68,.283,.085)*max(.0,-n.y)*smoothstep(2.3,2.72,p.y)
        /(1.+dot(pendant.xz,pendant.xz)*1.63);
-    c+=vec3(.18,.27,.41)*windowFill(p-vec3(0.,1.5,-2.68),n,vec2(.9,.62));
-    c+=vec3(.095,.15,.26)*windowFill((p-vec3(-3.1,1.48,-.15)).zyx,n.zyx,vec2(.78,.72));
+    c+=sky*1.04*windowFill(p-vec3(0.,1.5,-2.68),n,vec2(.9,.62));
+    c+=sky*.78*windowFill((p-vec3(-3.1,1.48,-.15)).zyx,n.zyx,vec2(.78,.72));
     float distanceToBed=length(max(abs(p.xz-vec2(1.779,-1.94))-vec2(1.055,.496),vec2(0.)));
     float distanceToDesk=length(max(abs(p.xz-vec2(1.84,.15))-vec2(.569,.327),vec2(0.)));
     c*=1.-.8*(1.-smoothstep(.0,.72,p.y))*exp(-min(distanceToBed,distanceToDesk)*4.7);
-    c+=vec3(.112,.18,.243)*windowFill((p-vec3(3.1,1.49,.15)).zyx,n.zyx,vec2(.8,.69));
+    c+=sky*.81*windowFill((p-vec3(3.1,1.49,.15)).zyx,n.zyx,vec2(.8,.69));
+    vec3 porchPoint=vec3(abs(p.x)-1.87,p.y-1.505,p.z-2.72);
+    c+=vec3(.438,.258,.145)*windowFill(porchPoint,vec3(sign(p.x)*n.x,n.yz),vec2(.72,.65));
   }
   // Broad return from the snow surrounding the far bank.
   c+=sky*.11*max(n.y,0.)*exp(-abs(p.z+(sauna?1.8:2.8))*.61);
-  vec3 stove=sauna?vec3(-1.34,.59,-1.02):vec3(-2.04,.7,-1.20);
+  vec3 stove=sauna?vec3(-1.34,.51,-.434):vec3(-2.04,.51,-1.314);
+  c+=firebox(p-stove,n,sauna?fireLight.y:fireLight.z);
   vec3 fromFire=stove-p;
   float facing=.36+.64*max(0.,dot(n,normalize(fromFire)));
   c+=vec3(1.,.341,.082)*facing*(sauna?fireLight.y:fireLight.z)/(1.+dot(fromFire,fromFire)*.91);
@@ -328,6 +382,22 @@ if(refuge) {
   lightSum.indirectDiffuse=(.31*lightSum.indirectDiffuse+vec3(.061,.033,.017)*albedo)*corner;
   lightSum.indirectSpecular*=.53*corner;
   lightSum.directDiffuse*=mix(.37,1.,corner);
+  if(bounced){
+    vec3 air=vec3(.31,.52,.93)*(.32+.52*min(1.,sunTint.b*.29))+.31*skyLight;
+    vec3 n=surfaceNormal;
+    vec3 spill=entryLight(vec3(-hut.x,hut.y,hut.z+2.),vec3(-n.x,n.yz),doorLight.z,.645,air);
+    vec3 front=vec3(abs(hut.x)-1.542,hut.y-1.5,hut.z+2.);
+    vec3 side=vec3(hut.z,hut.y-1.5,abs(hut.x)-2.5);
+    spill+=air*windowFill(front,vec3(sign(hut.x)*n.x,n.yz),vec2(.455,.5));
+    spill+=air*windowFill(side,vec3(n.zy,sign(hut.x)*n.x),vec2(.63,.5));
+    vec3 ember=vec3(hut.x-1.834,hut.y-.55,.782-hut.z);
+    spill+=firebox(ember,vec3(n.xy,-n.z),.67+.11*fireLight.w);
+    lightSum.indirectDiffuse+=albedo*spill*corner;
+    vec3 ray=reflect(-eye,n);
+    float fresnel=.089+metalness*.53+.49*pow(1.-clamp(dot(n,eye),0.,1.),4.);
+    lightSum.indirectSpecular+=lampReturn(vec3(-.377,1.198,1.171)-hut,ray,surfaceRoughness,fresnel,.106);
+    lightSum.indirectSpecular+=lampReturn(vec3(-ember.xy,ember.z),ray,surfaceRoughness,fresnel,.215)*vec3(1.3,.71,.32);
+  }
 }else if(interior) {
   vec3 n=surfaceNormal;
   vec3 wallDist=boxSize-abs(cell);
@@ -375,6 +445,10 @@ if(refuge) {
   }
   width2=oldWidth;
   lightSum.directDiffuse*=mix(.94,contact,.69);
+  // The broad lights behind the shade and its return share the energy
+  // falling on pale linen. Limit that part without clipping speculars.
+  float irradiance=max(lightSum.directDiffuse.r,max(lightSum.directDiffuse.g,lightSum.directDiffuse.b));
+  lightSum.directDiffuse/=(1.+.17*max(0.,irradiance-1.01));
   lightSum.indirectSpecular*=.52;
   vec3 reflected=reflect(-eye,n);
   // Intersect the specular lobe with the actual back window plane.
@@ -386,6 +460,9 @@ if(refuge) {
   vec3 glassTint=vec3(.38,.666,1.)*(.68+.46*min(1.,sunTint.b*.37));
   float grazing=pow(1.-clamp(dot(n,eye),0.,1.),4.);
   float fresnel=.066+grazing*.54+metalness*.58;
+  vec3 candle=(saunaRoom?vec3(1.635,1.007,1.154):vec3(1.84,1.122,.15))-cell;
+  float wick=saunaRoom?1.:doorLight.w;
+  lightSum.indirectSpecular+=lampReturn(candle,reflected,surfaceRoughness,fresnel,saunaRoom?.066:.031)*wick;
   lightSum.indirectSpecular+=glassTint*aperture*fresnel
     *smoothstep(.035,.17,r)/(1.+softness*1.42);
   // The stove, kettle and varnished floor also see the side windows.
@@ -406,7 +483,7 @@ if(refuge) {
   // behind the firebox and let the flicker move across damp surfaces.
   float fire=saunaRoom?fireLight.y:fireLight.z;
   if(fire>.002 && reflected.z<-.05){
-    vec3 delta=cell-(saunaRoom?vec3(-1.34,.46,-.59):vec3(-2.04,.55,-.79));
+    vec3 delta=cell-(saunaRoom?vec3(-1.34,.51,-.434):vec3(-2.04,.51,-1.314));
     float d=max(0.,-delta.z/reflected.z);
     vec2 hit=delta.xy+reflected.xy*d;
     hit.y-=.03*fireLight.w;
@@ -517,8 +594,8 @@ type Lodge = { base: Group; hinge: Group }
 // The compiler can work with the immutable lighting model before the
 // innermost rooms and their voxel fields have been populated.
 export const roomShader = {
-  functions: rooms + panes + illumination,
-  shade: roomInfo + '\n    illuminate(surfaceNormal,eye,interior||refuge,center,boxSize);\n  ' + matte,
+  functions: rooms + panes + illumination + propLighting,
+  shade: roomInfo + '\n    illuminate(surfaceNormal,eye,interior||refuge,center,boxSize);\n  ' + matte + '\n propShadows(worldSurface,surfaceNormal,interior||refuge);',
 }
 export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures: Group) {
   const room = (building: Lodge) => ({
@@ -541,7 +618,7 @@ export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures:
   }
   const origin = (h: typeof homes.cabin) => ({ value: new Vector3(h.x, h.floor, h.z) })
   const fireLight = { value: new Vector4() }
-  const doorLight = { value: new Vector2() }
+  const doorLight = { value: new Vector4() }
   const mistFilm = { value: 0 }
   scene.lighting = {
     ...roomShader,
@@ -556,7 +633,7 @@ export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures:
       cabinOrigin: origin(homes.cabin),
     },
   }
-  let previous = 0
+  let previous: number | undefined
   return (
     t: number,
     pit: number,
@@ -565,10 +642,17 @@ export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures:
     fine: boolean,
     useBounce: boolean,
     steam = 0,
+    refugeOpen = false,
+    candle = false,
   ) => {
-    const dt = Math.min(0.2, Math.max(0, t - previous))
+    const initial = previous === undefined || t < previous
+    const dt = Math.min(0.2, Math.max(0, t - (previous ?? t)))
     previous = t
     const target = Math.min(1, steam / 4)
+    if (initial) {
+      mistFilm.value = target
+      doorLight.value.z = Number(refugeOpen)
+    }
     mistFilm.value +=
       (target - mistFilm.value) * (1 - Math.exp(-dt * (target > mistFilm.value ? 0.82 : 0.056)))
     bounced.value = useBounce
@@ -576,6 +660,8 @@ export function lightRooms(scene: Scene, cabin: Lodge, sauna: Lodge, structures:
     doorLight.value.set(
       Math.abs(Math.sin(cabin.hinge.rotation.y)),
       Math.abs(Math.sin(sauna.hinge.rotation.y)),
+      doorLight.value.z + (Number(refugeOpen) - doorLight.value.z) * (1 - Math.exp(-8 * dt)),
+      candle ? 1 + 0.038 * Math.sin(13 * t) : 0,
     )
     const shimmer = 1 + 0.095 * Math.sin(t * 5.81) + 0.048 * Math.sin(t * 13.26)
     fireLight.value

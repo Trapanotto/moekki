@@ -6,7 +6,7 @@ import {
   TorusGeometry,
   type Scene,
 } from '../engine/index.ts'
-import { homes, type Grounds, type Point } from '../grounds.ts'
+import { homes, clamp, type Grounds, type Point } from '../grounds.ts'
 import { Batch, painted, sequence, half, type Palette } from './kit.ts'
 import { enamelMug } from './cottage.ts'
 
@@ -334,14 +334,37 @@ export function keepsakes(scene: Scene, p: Palette, grounds: Grounds) {
   b.board(p.brass, 0.229, 0.555, 0.145, 0.018, 0.009, 0.024, 0.002)
   const drawer = b.finish(cabinet, false)
   cabinet.traverse((node) => node.layers.set(1))
-  let open = 0,
-    extended = 0
+  let open = -1,
+    extended = -1,
+    swing = 0,
+    speed = 0
+  const drawerGrip: Point = [0, 0, 0],
+    cupboardGrip: Point = [0, 0, 0]
+  const grips = { drawer: drawerGrip, cupboard: cupboardGrip }
   return {
     update(dt: number, drawerOpen: boolean, cupboardOpen: boolean) {
-      open += (Number(cupboardOpen) - open) * -Math.expm1(-8.3 * dt)
-      extended += (Number(drawerOpen) - extended) * -Math.expm1(-10.8 * dt)
+      if (open < 0) {
+        open = Number(cupboardOpen)
+        extended = Number(drawerOpen)
+      }
+      // Inertia at the hinges and a softer stop at the end of the rails.
+      // Substeps make lever trajectories independent of frame rate.
+      for (let t = dt; t > 0; t -= 1 / 120) {
+        const h = Math.min(t, 1 / 120)
+        swing += ((Number(cupboardOpen) - open) * 239 - 25 * swing) * h
+        speed += ((Number(drawerOpen) - extended) * 375 - 29 * speed) * h
+        open = clamp(open + swing * h, 0, 1.006)
+        extended = clamp(extended + speed * h, 0, 1.005)
+      }
       drawer.position.z = 0.377 * extended
-      door.rotation.y = -1.49 * open
+      const angle = (door.rotation.y = -1.49 * open)
+      drawerGrip[0] = x - 0.61
+      drawerGrip[1] = y + 0.611
+      drawerGrip[2] = z - 0.307 - drawer.position.z
+      cupboardGrip[0] = x - latch - 0.564 * Math.cos(angle) - 0.071 * Math.sin(angle)
+      cupboardGrip[1] = y + 0.437
+      cupboardGrip[2] = z - 0.249 + 0.564 * Math.sin(angle) - 0.071 * Math.cos(angle)
+      return grips
     },
   }
 }

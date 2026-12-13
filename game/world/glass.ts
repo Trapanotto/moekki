@@ -1,4 +1,4 @@
-import { BackSide, type Texture, UnlitMaterial } from '../engine/index.ts'
+import { BackSide, type Texture, UnlitMaterial, Vector2 } from '../engine/index.ts'
 import { painted, sequence } from './kit.ts'
 
 // Ice grows from the frame along a curved spine with short secondary branches.
@@ -87,6 +87,7 @@ function rime() {
 const frosting = `
 uniform sampler2D frostMap;
 uniform float humidity, rainTime;
+uniform vec2 lampHeat;
 float iceHash(vec2 cell){
  return fract(723.8*sin(dot(cell,vec2(24.46,8.51))));
 }
@@ -128,11 +129,13 @@ export function glassSurface(pane: UnlitMaterial) {
   })
   const frostMap = { value: (crystals ??= rime()) }
   const humidity = { value: 0 },
+    lampHeat = { value: new Vector2() },
     rainTime = { value: 0 }
   for (const material of [pane, glass]) {
     material.customize = (s) => {
       s.uniforms.frostMap = frostMap
       s.uniforms.humidity = humidity
+      s.uniforms.lampHeat = lampHeat
       s.uniforms.rainTime = rainTime
       s.fragmentShader =
         frosting +
@@ -174,9 +177,17 @@ export function glassSurface(pane: UnlitMaterial) {
          bool sauna=worldSurface.z< -3.9;
          vec3 ceiling=sauna?vec3(-1.002,2.754,-5.745):vec3(3.78,2.817,.24);
          float sheen=glimmer(ceiling-worldSurface,reflected)*(sauna?.32:1.);
+         // Oblique rays return a weaker second image from the outer pane.
+         vec3 outer=worldSurface-.046*plane;
+         sheen+=glimmer(ceiling-outer,reflected)*(.13+.24*grazing);
+         vec3 wick=sauna?vec3(-.565,1.447,-4.946):vec3(5.84,1.662,.15);
+         vec3 hearth=sauna?vec3(-3.54,.95,-6.534):vec3(1.96,1.05,-1.314);
+         float candles=glimmer(wick-worldSurface,reflected)*(sauna?.56:lampHeat.y);
+         float fire=glimmer((hearth-worldSurface)*.61,reflected)*lampHeat.x;
+         float amber=(candles*.62+fire)*(.68+.51*grazing);
          diffuseColor.rgb=mix(ice,vec3(.87,.715,.485),moisture*.81);
-         diffuseColor.rgb+=vec3(1.43,.69,.186)*sheen;
-         diffuseColor.a=clamp(.035+.15*cold+.62*frost+.2*grazing+.49*moisture+.34*sheen,.0,.79);
+         diffuseColor.rgb+=vec3(1.43,.69,.186)*sheen+vec3(1.7,.492,.071)*amber;
+         diffuseColor.a=clamp(.029+.15*cold+.62*frost+.27*grazing+.49*moisture+.29*sheen+.27*amber,.0,.79);
        }
        float glint=beads.y*(.093*cold+humidity);
        diffuseColor.rgb+=vec3(1.17,.97,.73)*(glint+streak*(.34+.73*grazing));
@@ -188,11 +199,17 @@ export function glassSurface(pane: UnlitMaterial) {
   }
   return {
     glass,
-    update(time: number, steam: number) {
+    update(time: number, steam: number, fire = 0, candle = false) {
+      const dt = Math.min(0.2, Math.max(0, time - rainTime.value))
       rainTime.value = time
+      lampHeat.value.set(
+        Math.min(1, fire / 11) * (1 + 0.064 * Math.sin(time * 7.83) + 0.042 * Math.sin(time * 12.22)),
+        candle ? 1 : 0,
+      )
       const elapsed = 9 - steam
       const target = steam > 0 && elapsed > 0.84 ? Math.min(1, steam / 5) : 0
-      humidity.value = target * Math.min(1, Math.max(0, (elapsed - 0.84) * 1.6))
+      const wet = target * Math.min(1, Math.max(0, (elapsed - 0.84) * 1.6))
+      humidity.value += (wet - humidity.value) * (1 - Math.exp(-dt * (wet > humidity.value ? 3.75 : 0.18)))
     },
   }
 }

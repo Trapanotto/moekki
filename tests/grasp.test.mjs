@@ -1,7 +1,41 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from '../game/engine/math.ts'
-import { alignGrip, approachGrip, elbowJoint } from '../game/world/grasp.ts'
+import { alignGrip, approachGrip, elbowJoint, contactPhase, contactPoint } from '../game/world/grasp.ts'
+import { restPose, restScale, carryPose } from '../game/world/carry.ts'
+import { PerspectiveCamera } from '../game/engine/index.ts'
+
+test('the moving handle stays locked until release, with a separate finger lead and wrist return', () => {
+  assert.equal(contactPhase(0).amount, 0)
+  assert.equal(contactPhase(1).amount, 0)
+  assert.ok(contactPhase(0.31).delay > 0)
+  assert.ok(contactPhase(0.78).delay < 0)
+  for (let j = 40; j <= 72; j++) {
+    const phase = contactPhase(j / 100)
+    assert.equal(phase.amount, 1)
+    assert.equal(phase.spread, 0)
+    const anchor = contactPoint([j, 2, 5], 'coffee', Math.PI / 2, 0.5)
+    assert.ok(anchor.distanceTo(new Vector3(j + 0.0015, 2.001, 5 - 0.054)) < 1e-8)
+  }
+})
+
+test('carried origins are transformed even on the first frame after turning', () => {
+  const camera = new PerspectiveCamera(64, 1.56, 0.035, 420)
+  camera.position.set(4, 2, 1)
+  camera.rotation.set(-0.41, 0.82, 0.03, 'YXZ')
+  const local = camera
+    .worldToLocal(new Vector3(...restPose('coffee', camera)))
+    .multiplyScalar(1 / restScale('coffee'))
+  assert.ok(local.distanceTo(new Vector3(0.139, -0.177, -0.442)) < 1e-5)
+  assert.equal(carryPose('walk', null), 'hidden')
+})
+
+test('a tipped pail and a rolled lamp move their handles with the body', () => {
+  const pitch = contactPoint([2, 3, 4], 'water', 0, 1, 1, Math.PI / 2)
+  assert.ok(pitch.distanceTo(new Vector3(2, 3, 4.3)) < 1e-8)
+  const roll = contactPoint([2, 3, 4], 'lamp', 0, 0.5, -1, 0, Math.PI / 2)
+  assert.ok(roll.distanceTo(new Vector3(2 - 0.263, 3, 4)) < 1e-8)
+})
 
 test('the wrist follows the tool axis and closes at its true depth', () => {
   for (const sign of [1, -1]) {

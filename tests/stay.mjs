@@ -20,10 +20,14 @@ try {
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text())
   })
-  const shot = async (name) => {
+  const shot = async (name, wait = 375) => {
     if (!process.env.MOKKI_STILLS) return
-    await page.waitForTimeout(375)
-    await page.screenshot({ path: join(process.env.MOKKI_STILLS, name + '.jpg'), quality: 93 })
+    await page.waitForTimeout(wait)
+    await page.screenshot({
+      path: join(process.env.MOKKI_STILLS, name + '.jpg'),
+      quality: 94,
+      style: '#hud{visibility:hidden!important}',
+    })
   }
   const press = (k) => page.keyboard.press(k)
   const ready = () => page.waitForFunction(() => window.inspectGame?.player.timer <= 0)
@@ -72,6 +76,8 @@ try {
       }
     }, points)
   }
+  const handsFree = () =>
+    page.waitForFunction(() => !window.inspectGame.grasp.active, undefined, { timeout: 3000 })
   await go()
   await page.click('#start')
   await page.waitForSelector('#hud')
@@ -133,18 +139,34 @@ try {
     Object.assign(s, { coffee: 3, held: 'coffee', fish: 1 })
     s.fuel.hearth = 120
   })
+  if (process.env.MOKKI_STILLS) {
+    await loc(4.34, 1.84, 0.26, -0.106)
+    await shot('grip-cabin', 600)
+    await loc(4.8, 1.04)
+  }
   await focus('drawer')
   await press('e')
-  await page.waitForTimeout(430)
+  await shot('grip-drawer', 351)
+  await handsFree()
   await shot('winter-kommode')
   assert.ok(await page.evaluate(() => window.inspectGame.stay.drawer))
   await focus('cupboard')
   await press('e')
-  await page.waitForTimeout(460)
+  await handsFree()
   assert.ok(await page.evaluate(() => window.inspectGame.stay.cupboard))
   await loc(4.63, 0.78, -1.12, -0.66)
   await press('g')
-  const cup = await page.evaluate(() => window.inspectGame.stay.placed.coffee)
+  await shot('grip-place', 286)
+  await handsFree()
+  await page.waitForFunction(
+    () => {
+      const m = window.inspectGame.stay.placed.coffee
+      return m && m.pitch === 0 && m.roll === 0 && m.velocity.every((v) => v === 0)
+    },
+    undefined,
+    { timeout: 3000 },
+  )
+  const cup = await page.evaluate(() => JSON.parse(JSON.stringify(window.inspectGame.stay.placed.coffee)))
   assert.ok(cup && cup.quantity === 3 && cup.pos[1] > 1)
   await shot('winter-tasse')
   if (process.env.MOKKI_STILLS) {
@@ -184,7 +206,53 @@ try {
   assert.ok(await page.evaluate(() => window.inspectGame.world.exportTracks().some((m) => m[3] > 0)))
   await loc(4.63, 0.78)
   await focus('coffee-placed')
+  const reach = () =>
+    page.waitForFunction(() => window.inspectGame.stay.holding === 'coffee', undefined, { timeout: 2500 })
+  await page.mouse.move(710, 435)
+  await focus('coffee-placed')
+  await page.mouse.down({ button: 'right' })
+  await page.waitForTimeout(340)
+  await reach()
+  await page.keyboard.down('Shift')
+  await page.mouse.wheel(0, 180)
+  await page.keyboard.up('Shift')
+  await page.mouse.wheel(0, -120)
+  await page.waitForTimeout(280)
+  const moved = await page.evaluate(() => window.inspectGame.stay.placed.coffee)
+  assert.ok(Math.abs(moved.yaw - cup.yaw) > 0.1)
+  assert.ok(Math.hypot(...moved.pos.map((v, i) => v - cup.pos[i])) > 0.05)
+  await shot('grip-turn')
+  await press('q')
+  await page.mouse.up({ button: 'right' })
+  await handsFree()
+  assert.deepEqual(await page.evaluate(() => window.inspectGame.stay.placed.coffee.pos), cup.pos)
+  await focus('coffee-placed')
   await press('e')
+  await shot('grip-lift', 318)
+  await handsFree()
+  assert.equal(await page.evaluate(() => window.inspectGame.player.s.coffee), 3)
+  await loc(4.16, 0.68, 0.06, -0.36)
+  await page.keyboard.down('g')
+  await reach()
+  await page.waitForTimeout(460)
+  await shot('grip-freedom')
+  await press('e')
+  await page.keyboard.up('g')
+  await handsFree()
+  await page.waitForFunction(
+    () => window.inspectGame.stay.placed.coffee?.velocity.every((v) => v === 0),
+    undefined,
+    { timeout: 3500 },
+  )
+  const after = await page.evaluate(() => window.inspectGame.stay.placed.coffee)
+  assert.ok(
+    after.quantity === 3 &&
+      after.pos[1] < 1.1 &&
+      !(await page.evaluate(() => window.inspectGame.stay.holding)),
+  )
+  await focus('coffee-placed')
+  await press('e')
+  await handsFree()
   assert.equal(await page.evaluate(() => window.inspectGame.player.s.coffee), 3)
   await press('3')
   await loc(-7.253, 7.812, -0.488, -0.035)
@@ -201,7 +269,7 @@ try {
   await focus('door')
   await shot('winter-kaarna')
   await press('e')
-  await page.waitForTimeout(870)
+  await handsFree()
   await path([[forestCabin.x, forestCabin.z]])
   await page.evaluate(() => {
     window.inspectGame.player.view.pitch = -0.12
@@ -226,7 +294,9 @@ try {
   await shot('winter-steg')
   assert.equal(await page.evaluate(() => document.getElementById('lake').getContext('webgl2').getError()), 0)
   assert.deepEqual(errors, [])
-  console.log('Passed gear, snow, drawer, placement, cooking, rest, reload, hut and both forest trails.')
+  console.log(
+    'Passed gear, snow, drawer, placement, cooking, rest, reload, object rotation, cancellation, impulse, pickup, hut and both forest trails.',
+  )
 } finally {
   await browser?.close()
   await server.close()

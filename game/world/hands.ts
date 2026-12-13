@@ -1,6 +1,7 @@
 import {
   CatmullRomCurve3,
   CylinderGeometry,
+  Euler,
   Group,
   Mesh,
   Quaternion,
@@ -9,12 +10,14 @@ import {
   Vector3,
   Vector4,
   type Shader,
+  type PerspectiveCamera,
   mergeGeometries,
   smoothstep,
 } from '../engine/index.ts'
 import { half, painted, sequence, tau, type Palette } from './kit.ts'
 import type { Point } from '../grounds.ts'
-import { elbowJoint } from './grasp.ts'
+import { alignGrip, approachGrip, contactPhase, contactPoint, elbowJoint, type ReachKind } from './grasp.ts'
+import { smooth } from '../gesture.ts'
 
 // The cuff, pattern and plain stocking stitch share one continuous knit.
 // Rows run around the arm. Both sides of each loop pick up light from above.
@@ -447,7 +450,20 @@ export function hands(parent: Group, p: Palette) {
     }
     const shell = new Mesh(pattern.palm, cuff)
     const fingers = new Mesh(pattern.fingers, leather)
-    const sleeve = new Mesh(pattern.sleeve, pattern.yarn)
+    // Scale the cuff with the palm. Keep more volume towards the elbow
+    // when reaching to a small distant object in the shared depth buffer.
+    const taper = { value: 1 }
+    const yarn = pattern.yarn.clone()
+    yarn.customize = (shader) => {
+      shader.uniforms.taper = taper
+      shader.vertexShader =
+        'uniform float taper;\n' +
+        shader.vertexShader.replace(
+          '/*deform*/',
+          'transformed.xz*=mix(taper,1.,smoothstep(.04,.89,position.y));',
+        )
+    }
+    const sleeve = new Mesh(pattern.sleeve, yarn)
     fingers.frustumCulled = false
     shell.receiveShadow = fingers.receiveShadow = sleeve.receiveShadow = true
     palm.add(shell, fingers)
@@ -475,9 +491,13 @@ export function hands(parent: Group, p: Palette) {
         relax = 0,
         trail = 0,
         depth = 1,
+        digit?: ReachKind,
       ) {
         sleeve.visible = palm.visible = true
         armature.scale.setScalar(depth)
+        const radius = Math.min(1, Math.max(0.55, 1.125 / (parent.scale.x * depth)))
+        taper.value = radius
+        palm.scale.set(sign * radius, radius, radius)
         palm.position.set(...point)
         if (rotation instanceof Quaternion)
           palm.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w)
@@ -485,16 +505,21 @@ export function hands(parent: Group, p: Palette) {
         // The outer fingers rest closer to the palm and follow the index
         // with a slight delay. All five close together around a handle.
         const f = Math.abs(open)
+        const close = 1 - smooth(0.13, 0.84, f)
+        const pointIndex = digit === 'press' ? close : 0
+        const loop = digit === 'coffee' ? close : 0
+        const pinch = digit === 'knob' ? close : 0
         curl.value.set(
-          f + 0.119 * relax + 0.65 * trail,
-          f + 0.042 * relax + 0.14 * trail,
-          f - 0.058 * relax - 0.33 * trail,
-          f - 0.144 * relax - 0.84 * trail,
+          f + 0.119 * relax + 0.65 * trail + 0.94 * pointIndex + 0.094 * loop + 0.046 * pinch,
+          f + 0.042 * relax + 0.14 * trail + 0.012 * pinch,
+          f - 0.058 * relax - 0.33 * trail + 0.037 * loop + 0.076 * pinch,
+          f - 0.144 * relax - 0.84 * trail + 0.184 * loop + 0.169 * pinch,
         )
-        thumb.value = f - 0.19 * relax + 0.24 * trail
+        thumb.value = f - 0.19 * relax + 0.96 * trail + 0.07 * loop + 0.047 * pinch
         const q = palm.quaternion
         wrist
           .set(sign * 0.042, -0.015, 0.09)
+          .multiplyScalar(radius)
           .applyQuaternion(q)
           .add(palm.position)
         // Keep the elbow below the hand during a lift. Sliding the elbow
@@ -504,10 +529,12 @@ export function hands(parent: Group, p: Palette) {
         arm.copy(elbow).sub(wrist).normalize().applyQuaternion(local)
         arm.x *= sign
         local.setFromUnitVectors(forward, arm)
-        flex.slerpQuaternions(rest, local, 0.69)
+        const bend = 2 * Math.acos(Math.min(1, Math.abs(local.w)))
+        flex.slerpQuaternions(rest, local, Math.min(0.71, 0.956 / Math.max(0.01, bend)))
         wrist.set(0, -0.003, 0.034).applyQuaternion(flex)
         wrist
           .set(sign * (wrist.x + 0.042), wrist.y - 0.012, wrist.z + 0.056)
+          .multiplyScalar(radius)
           .applyQuaternion(q)
           .add(palm.position)
         sleeve.position.copy(wrist)
@@ -519,4 +546,106 @@ export function hands(parent: Group, p: Palette) {
     }
   }
   return { left: build(-1), right: build(1) }
+}
+
+// A single camera-relative rig for interactions with objects that remain in
+// the world. The contact can move every frame, including a swinging door
+// or a mug travelling between the table and the ordinary carrying pose.
+export function reachingHand(camera: PerspectiveCamera, p: Palette) {
+  const rig = new Group()
+  rig.scale.setScalar(0.43)
+  camera.add(rig)
+  const { left, right } = hands(rig, p)
+  rig.traverse((n) => n.layers.set(1))
+  rig.visible = false
+  const idle = new Quaternion(),
+    pose = new Quaternion(),
+    rotation = new Quaternion()
+  const axis = new Vector3(),
+    direction = new Vector3(),
+    origin = new Vector3()
+  const angle = new Euler(0, 0, 0, 'YXZ')
+  const offset = new Vector3()
+  return (
+    target?: Point,
+    progress = 0,
+    kind: ReachKind = 'knob',
+    yaw = 0,
+    scale = 1,
+    pitch = 0,
+    roll = 0,
+  ) => {
+    rig.visible = false
+    if (!target) return
+    const phase = contactPhase(progress)
+    rig.visible = phase.amount > 0
+    if (!rig.visible) return
+    left.hide()
+    right.hide()
+    const { amount, arc, close, spread, delay } = phase
+    const horizontal = kind === 'water' || kind === 'lamp' || kind === 'lever'
+    const small = kind === 'press' || kind === 'knob'
+    if (horizontal) {
+      rig.worldToLocal(origin.set(...target))
+      direction.set(1, 0, 0).applyQuaternion(rotation.fromEuler(angle.set(pitch, yaw, roll)))
+      rig
+        .worldToLocal(axis.copy(direction).add(offset.set(...target)))
+        .sub(origin)
+        .normalize()
+    }
+    const relativeYaw = Math.atan2(Math.sin(yaw - camera.rotation.y), Math.cos(yaw - camera.rotation.y))
+    // The ends of a billet are interchangeable. The nearer right-hand
+    // end should stay in the right hand, even when viewed from behind.
+    const swap = kind === 'wood' && Math.cos(relativeYaw) < 0
+    for (const side of [-1, 1]) {
+      if (kind !== 'wood' && side !== (kind === 'lamp' ? -1 : 1)) continue
+      const hand = side === 1 ? right : left
+      const world = contactPoint(target, kind, yaw, scale, swap ? -side : side, pitch, roll)
+      const grip = rig.worldToLocal(world)
+      if (grip.z > -0.09 || Math.abs(grip.x / grip.z) > 1.55 || Math.abs(grip.y / grip.z) > 1.12) continue
+      const retreat = progress > 0.72
+      const path = approachGrip(grip, side, amount, retreat)
+      if (horizontal) {
+        rotation.slerpQuaternions(idle, alignGrip(axis, side * 1.5), 1)
+      } else if (kind === 'coffee') {
+        rotation.fromEuler(angle.set(0.085, Math.max(-1.14, Math.min(0.64, relativeYaw - 0.27)), 0))
+      } else if (kind === 'wood') {
+        rotation.fromEuler(
+          angle.set(0.26 + pitch, Math.atan(Math.tan(relativeYaw)) + 0.18 * side, roll - side * 1.36),
+        )
+      } else {
+        rotation.fromEuler(
+          angle.set(-0.045, -0.226 + (0.26 * grip.x) / -grip.z, kind === 'knob' ? 0.45 : 0.82),
+        )
+      }
+      pose.slerpQuaternions(idle, rotation, smooth(0, 0.86, amount))
+      hand.elbowOffset.set(side * (0.081 * arc + 0.074 * amount), -0.027 * arc, -0.057 * amount)
+      const point = path.point
+      if (small) {
+        offset.set(...((kind === 'press' ? [0.005, -0.04, 0.106] : [0.006, -0.005, 0.009]) as Point))
+        point.add(
+          offset.applyQuaternion(pose).multiplyScalar(amount * Math.min(1, 1 / (path.depth * rig.scale.x))),
+        )
+      }
+      const closed =
+        kind === 'wood'
+          ? 0.47
+          : kind === 'coffee'
+            ? 0.048
+            : kind === 'knob'
+              ? 0.108
+              : kind === 'press'
+                ? 0.095
+                : 0.018
+      hand.hold(
+        point.toArray(),
+        pose,
+        spread + closed * close,
+        0.54 * (1 - close) + 0.12 * close,
+        delay,
+        path.depth,
+        kind,
+      )
+    }
+  }
 }

@@ -11,6 +11,8 @@ import { clamp, Grounds, inHome, start, floor, eye, type Point } from '../ground
 import type { Evening, Held, Mode } from '../evening.ts'
 import type { Weather } from '../weather.ts'
 import type { Stay } from '../life.ts'
+import type { Grip } from '../grasp.ts'
+import { propLights } from './propLight.ts'
 import { belongings } from './belongings.ts'
 import { lightRooms, roomShader } from './lighting.ts'
 import { breath } from './breath.ts'
@@ -131,6 +133,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   renderer.queue(scene, !lens.hdr)
   await stage('Schatten werden vorbereitet')
   const bounce = lightRooms(scene, house, steamHouse, yard.structures)
+  const cast = propLights(scene)
   let oldDoors = '',
     fine = true,
     shadowsAt = 0,
@@ -158,6 +161,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     photo: boolean,
     held: Held | null,
     stay: Stay,
+    grip?: Grip,
   ) {
     const opacity = view?.fade ? String(1 - view.fade) : ''
     if (canvas.style.opacity !== opacity) canvas.style.opacity = opacity
@@ -195,6 +199,18 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
         camera.rotation.x += follow * tilt
         camera.rotation.y += follow * offset
       }
+    }
+    if (view && grip && !photo && optics.movement > 0) {
+      const u = grip.progress
+      const lean = envelope(u, 0.43, 0.61) * optics.movement * 0.01
+      const bow = grip.source
+        ? Math.min(0.106, Math.max(0, -view.pitch - 0.15) * 0.135)
+        : grip.fixture
+          ? 0.032
+          : 0.017
+      camera.position.y -= bow * lean
+      camera.position.x -= Math.sin(view.yaw) * 0.033 * lean
+      camera.position.z -= Math.cos(view.yaw) * 0.033 * lean
     }
     const fov = sensorFov((view?.fov ?? 64) + motion.widen, lens.hdr ? optics.distortion * 0.01 : 0)
     if (camera.fov !== fov) {
@@ -265,18 +281,25 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
       view?.mode === 'dip',
       action?.id === 'water' && action.progress > 0.35 && action.progress < 0.65,
     )
-    bounce(t, s.fuel.pit, s.fuel.kiuas, s.fuel.hearth, fine, optics.bounce, s.steam)
-    animate(s, t, dt, view, action, photo || fishing.active)
+    cast(stay)
+    bounce(t, s.fuel.pit, s.fuel.kiuas, s.fuel.hearth, fine, optics.bounce, s.steam, stay.door, s.candle)
+    animate(s, t, dt, view, action, photo || fishing.active || !!grip)
     carry(
       view,
       t,
       dt,
       s,
       held,
-      !view || photo || stay.shovel || fishing.active || view.mode === 'dip' || view.mode === 'float',
+      !view ||
+        !!grip ||
+        photo ||
+        stay.shovel ||
+        fishing.active ||
+        view.mode === 'dip' ||
+        view.mode === 'float',
       action,
     )
-    home(stay, s, t, dt, view, photo)
+    home(stay, s, t, dt, view, photo, grip)
     dust(t, pos.x, pos.z, lens.available && optics.shafts)
     exhale(view, dt, weather.wind, photo || indoor || fishing.active || !!action || !fine, s.lamp)
     if (view) angling(fishing, t, view)

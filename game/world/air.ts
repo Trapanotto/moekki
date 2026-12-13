@@ -11,7 +11,10 @@ uniform highp sampler2DArrayShadow sunDepth;
 uniform mat4 unproject,cameraPose,shadowMatrix[5];
 uniform vec3 sunAxis,sunTint,cabinOrigin,saunaOrigin;
 uniform vec4 weather,fireLight;
-uniform vec2 doorLight;
+uniform vec4 doorLight;
+uniform float mistFilm;
+uniform bool anyObjects;
+uniform vec4 objects[4];
 uniform highp sampler3D cabinField,saunaField;
 
 float through(vec3 p,vec2 size,vec3 lamp,bool bars){
@@ -64,6 +67,7 @@ void main(){
  vec3 shadow=(shadowMatrix[0]*vec4(start,1.)).xyz*.5+.5;
  vec3 ds=mat3(shadowMatrix[0])*stepRay*.5;
  float cold=0.,warm=0.,ice=0.,amber=0.;
+ float localMist=0.;
  vec3 co=abs(origin-cabinOrigin),so=abs(origin-saunaOrigin);
  float outdoors=smoothstep(-.19,.24,min(max(co.x-3.2,co.z-2.8),max(so.x-2.2,so.z-1.8)));
  for(int i=0;i<28;i++){
@@ -72,14 +76,27 @@ void main(){
    vec3 c=p-cabinOrigin,s=p-saunaOrigin;
    bool cabin=abs(c.x)<3.2 && abs(c.z)<2.8 && c.y<2.88;
    bool bath=abs(s.x)<2.2 && abs(s.z)<1.8 && s.y<2.43;
-   if(cabin||bath){
+   if(abs(p.x+26.)<2.47&&abs(p.z-91.)<1.97&&p.y<7.5){
+     vec3 hut=p-vec3(-26.,4.5,91.);
+     float window=forestMoon(hut,sunAxis);
+     float reach=(hut.z+2.)/max(.001,-sunAxis.z);
+     vec2 h=(hut+sunAxis*reach).xy-vec2(0.,1.06);
+     float opening=(1.-smoothstep(.53,.66,abs(h.x)))*(1.-smoothstep(.98,1.07,abs(h.y)));
+     cold+=window*.89+opening*doorLight.z;
+     vec3 lamp=hut-vec3(-.377,1.28,1.119);
+     amber+=.89/(1.+dot(lamp,lamp)*8.);
+   }else if(cabin||bath){
+     float humidity=bath?mistFilm:0.;
+     localMist+=humidity;
      vec3 cell=bath?s:c;
      float beam=moonMask(cell,sunAxis,bath);
      if(beam>0.){
        float reach=(cell.z+(bath?1.8:2.8))/-sunAxis.z;
        float transmission=bath?windowVisibility(saunaField,cell,sunAxis,reach):
                               windowVisibility(cabinField,cell,sunAxis,reach);
-       cold+=beam*transmission;
+       // Multiply illuminated path length by aerosol density. The wet
+       // sauna holds more vapour than the cabin after a ladle of water.
+       cold+=beam*transmission*(1.15+humidity*1.34);
      }
      // The warm column fans out from the smaller near light. Its
      // penumbra widens across the room along the same rays as the rug.
@@ -88,9 +105,19 @@ void main(){
        float transmission=bath?windowVisibility(saunaField,cell,porch.axis,porch.reach):
                               windowVisibility(cabinField,cell,porch.axis,porch.reach);
        float forward=max(0.,dot(ray,porch.axis));
-       amber+=transmission*porch.mask*(.54+.69*forward*forward);
+       amber+=transmission*porch.mask*(.61+.82*forward*forward)*(1.+humidity);
      }
-     if(!bath)amber+=westWindow(cell)*.18;
+     if(!bath){
+       amber+=westWindow(cell)*.27;
+       vec3 toFlame=p-vec3(5.84,1.69,.15);
+       amber+=doorLight.w*.78/(1.+dot(toFlame,toFlame)*27.);
+     }
+     // Dust picks up light close to the moving lantern, bounded by the
+     // eye ray's nearest opaque hit and the room shell.
+     if(anyObjects&&objects[3].y>-.5){
+       vec3 lamp=p-objects[3].xyz-vec3(0.,.155,0.);
+       amber+=1.54/(1.+dot(lamp,lamp)*22.);
+     }
    }else{
      if(p.y<3.35&&abs(p.x)<11.6&&abs(p.z)<12.6)
        warm+=warmLight(c,s);
@@ -104,10 +131,11 @@ void main(){
    }
  }
  float density=.92+1.1*weather.x;
- vec3 scatter=sunTint*(cold*(.0034+.0037*pow(phase,6.))
+ vec3 scatter=sunTint*(cold*(.0045+.0069*pow(phase,6.))
          +ice*(.000083+.0017*pow(phase,10.))*density*mix(.42,1.,outdoors));
  scatter+=vec3(1.,.53,.19)*warm*.079*density*mix(.15,1.,outdoors);
- scatter+=vec3(1.,.583,.26)*amber*.013*mix(1.,.42,outdoors);
+ scatter+=vec3(1.,.583,.26)*amber*.016*mix(1.,.42,outdoors);
+ scatter+=vec3(.0044,.0046,.0051)*localMist;
  pixel=vec4(scatter*stepSize,stop);
 }
 `

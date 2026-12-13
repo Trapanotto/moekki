@@ -7,11 +7,17 @@ import { Batch, type Palette, plain, light, sequence } from './kit.ts'
 import { coffee, bucket, firewood } from './carry.ts'
 import { stormlight } from './stormlight.ts'
 import { vapor } from './hearth.ts'
-import { hands, knit } from './hands.ts'
+import { Liquid } from '../liquid.ts'
+import type { Grip } from '../grasp.ts'
+import { forestCabin } from '../region.ts'
+import { restPose, restScale } from './carry.ts'
+import { hands, knit, reachingHand } from './hands.ts'
 import { wilderness, cabinBedTarget, cabinDoorTarget } from './wilderness.ts'
 import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
 
 export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, world: Grounds) {
+  const reach = reachingHand(camera, p)
+  const liquids = { coffee: new Liquid('coffee'), water: new Liquid('water') }
   const room = keepsakes(scene, p, world)
   const forest = wilderness(scene, p, world)
   const entrance: FocusTarget = { id: 'door', pos: cabinDoorTarget(false), half: [0.65, 1.06, 0.06] }
@@ -240,9 +246,40 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     load.oval(p.snow, 0.1 * Math.sin(i * 7), -0.43, -0.834 + 0.053 * Math.cos(i * 2), 0.103, 0.061, 0.078)
   const powder = load.finish(tool, false)
   const point = new Vector3()
-  return (stay: Stay, s: Evening, t: number, dt: number, view: View | undefined, photo: boolean) => {
-    room.update(dt, stay.drawer, stay.cupboard)
-    forest.update(dt, stay.door)
+  return (
+    stay: Stay,
+    s: Evening,
+    t: number,
+    dt: number,
+    view: View | undefined,
+    photo: boolean,
+    grasp?: Grip,
+  ) => {
+    const handles = room.update(dt, stay.drawer, stay.cupboard)
+    const angle = forest.update(dt, stay.door)
+    reach()
+    if (grasp?.fixture && view && !photo) {
+      const f = grasp.fixture
+      if (f === 'door') {
+        const vx = forestCabin.x + 0.65,
+          vz = forestCabin.z - 2.043
+        const c = Math.cos(angle),
+          s = Math.sin(angle)
+        const side = Math.sign((view.z - vz) * c + (view.x - vx) * s) * 0.119
+        reach(
+          [vx - 1.123 * c + side * s, forestCabin.floor + 1.069, vz + 1.123 * s + side * c],
+          grasp.progress,
+          'lever',
+          angle,
+        )
+      } else
+        reach(
+          handles[f],
+          grasp.progress,
+          'knob',
+          f === 'cupboard' ? Math.PI - 1.49 * Number(stay.cupboard) : Math.PI,
+        )
+    }
     entrance.pos = cabinDoorTarget(stay.door)
     entrance.half = stay.door ? [0.069, 1.06, 0.65] : [0.65, 1.06, 0.06]
     targets[2].pos = stay.drawer ? drawerTargetOpen : drawerTarget
@@ -256,15 +293,47 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         o = places[key]
       o.visible = !!m
       if (!m) continue
-      o.position.set(...m.pos)
-      o.rotation.y = m.yaw
-      if (key === 'wood') o.position.y += 0.057
+      const taking = grasp?.slot === key && view && !photo
+      const near = taking ? grasp!.near : 0
+      const size = 1 + (restScale(key) - 1) * near
+      const [x, y, z] = m.pos
+      const baseY = y + (key === 'wood' ? 0.057 : key === 'coffee' ? 0.055 : 0)
+      let yaw = m.yaw
+      o.position.set(x, baseY, z)
+      if (near > 0 && view) {
+        const from = restPose(key, camera)
+        o.position.set(
+          x + (from[0] - x) * near,
+          baseY + (from[1] - baseY) * near + 0.074 * near * (1 - near),
+          z + (from[2] - z) * near,
+        )
+        const delta = view.yaw + { wood: 0.72, coffee: -0.12, water: -0.25, lamp: -0.37 }[key] - m.yaw
+        yaw += near * Math.atan2(Math.sin(delta), Math.cos(delta))
+      }
+      o.scale.setScalar(size)
+      o.rotation.set(m.pitch * (1 - near), yaw, m.roll * (1 - near), 'YXZ')
+      if (taking)
+        reach(
+          o.position.toArray(),
+          grasp!.progress,
+          key,
+          yaw,
+          size,
+          m.pitch * (1 - near),
+          m.roll * (1 - near),
+        )
+      if (key === 'water' || key === 'coffee') {
+        const wave = liquids[key]
+        wave.update(m, dt)
+        const surface = key === 'water' ? pail.surface : cup.surface
+        surface.rotation.set(wave.xAngle, 0, wave.zAngle)
+        surface.scale.set(1 / Math.cos(wave.zAngle), 1, 1 / Math.cos(wave.xAngle))
+      }
       if (key === 'water') {
         pail.clock.value = t
         pail.surface.position.y = 0.095 + 0.025 * m.quantity
       }
       if (key === 'coffee') {
-        o.position.y += 0.055
         cup.surface.position.y = -0.039 + 0.026 * m.quantity
         cup.steam(t, 0.114 * m.quantity)
       }
@@ -326,7 +395,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         thigh.position.set(0, 0.194 + 0.366 * Math.cos(shinAngle), 0.015 + 0.366 * Math.sin(shinAngle))
         thigh.rotation.x = thighAngle
       }
-    rig.visible = !!view && stay.shovel && !photo && view.mode === 'walk'
+    rig.visible = !!view && !grasp && stay.shovel && !photo && view.mode === 'walk'
     if (!rig.visible) return
     const u = stay.digging,
       cut = Math.sin(Math.PI * u),

@@ -464,7 +464,7 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
   const source = sauna ? 'kiuas' : 'hearth'
   return Object.assign(
     (s: Evening, t: number, dt: number, wind: number, action?: Gesture) => {
-      condensation.update(t, sauna ? s.steam : 0)
+      condensation.update(t, sauna ? s.steam : 0, s.fuel[source], !sauna && s.candle)
       const amount = Math.min(1, s.fuel[source] / 11)
       fire(t, amount)
       const doorAngle = s.door[id] ? -1.67 : 0

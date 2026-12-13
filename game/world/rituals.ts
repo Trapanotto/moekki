@@ -13,9 +13,9 @@ import type { Evening } from '../evening.ts'
 import { chopX, chopZ, pitX, pitZ, targets, clamp, type Point } from '../grounds.ts'
 import { Batch, glow, tau, type Palette } from './kit.ts'
 import { hands } from './hands.ts'
-import { alignGrip, approachGrip } from './grasp.ts'
+import { alignGrip, approachGrip, contactPhase } from './grasp.ts'
 import { coffeeKit } from './coffeeKit.ts'
-import { coffee, firewood, handGesture, handoff } from './carry.ts'
+import { coffee, firewood, handGesture, handoff, lampScale } from './carry.ts'
 import { stormlight } from './stormlight.ts'
 import type { lodge } from './lodge.ts'
 import type { shoreLife } from './shore.ts'
@@ -59,7 +59,7 @@ export function rituals(
 ) {
   const rig = new Group()
   // Keep close-up props within the collision radius even when facing a wall.
-  rig.scale.setScalar(0.46)
+  rig.scale.setScalar(lampScale)
   camera.add(rig)
   const { left, right } = hands(rig, p)
   const { cup, surface, steam, hold } = coffee(rig, p)
@@ -101,6 +101,7 @@ export function rituals(
   }
   // Project the wrist onto the line of sight to the moving tool. Interpolate
   // from below the frame to avoid snapping on when a hand first reaches out.
+  let returning = false
   function reach(
     which: typeof right,
     prop: Node3D,
@@ -117,11 +118,19 @@ export function rituals(
     const along = rig
       .worldToLocal(prop.localToWorld(back.set(...axis).add(destination.set(...offset))))
       .sub(target)
-    const { point: palm, depth } = approachGrip(target, sign, amount)
+    const { point: palm, depth } = approachGrip(target, sign, amount, returning)
     const grip = alignGrip(along, twist)
-    const open = 1 - smooth(0.52, 1, amount)
+    const open = 1 - smooth(returning ? 0.66 : 0.59, 0.995, amount)
+    const spread = (0.39 + 0.438 * smooth(0.024, 0.57, amount)) * open
     const pose = new Quaternion().slerpQuaternions(rest, grip, smooth(0.06, 0.86, amount))
-    which.hold(palm.toArray(), pose, open * 0.76, open * 0.61, 0.1 * amount * open, depth)
+    which.hold(
+      palm.toArray(),
+      pose,
+      spread,
+      0.54 * open + 0.064,
+      (returning ? -0.27 : 0.35) * open * (1 - open),
+      depth,
+    )
   }
   let settle = 0
   return (s: Evening, t: number, dt: number, v?: View, action?: Gesture, photo = false) => {
@@ -129,6 +138,7 @@ export function rituals(
     const a = action?.id,
       u = action?.progress ?? 0
     const variant = action?.variant
+    returning = u > 0.665
     const prep = variant === 'boil' || variant === 'grind'
     const grinding = variant === 'grind'
     const pouring = a === 'coffee' && !prep ? u : 0,
@@ -146,6 +156,7 @@ export function rituals(
     left.elbowOffset.set(0, 0, 0)
     right.elbowOffset.set(0, 0, 0)
     yard.handle.rotation.y = 0
+    yard.bucket.rotation.y = 0
     yard.bow.rotation.z = 0
     yard.lid.rotation.x = 0
     yard.liquid.visible = false
@@ -221,15 +232,17 @@ export function rituals(
       surface.scale.z = 1.013 / Math.cos(surface.rotation.x)
       surface.position.y = Math.min(height, 0.053 - 0.056 * Math.abs(Math.tan(surface.rotation.x)))
       steam(t, 0.51 * fullness)
-      hold(right)
+      hold(right, t, lift)
     }
     if (pouring) {
       const on = envelope(pouring, 0.16, 0.888) * smooth(handoff, 0.155, pouring)
-      const grip = rig.worldToLocal(yard.bail.getWorldPosition(point))
+      // Take the near shoulder of the wire bail, leaving clearance for
+      // the cuff and the front rivet as the heavy kettle tips forward.
+      const grip = rig.worldToLocal(yard.bow.localToWorld(point.set(0, 0.19, 0.111)))
       const pose = approachGrip(grip, -1, on)
       const loop = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI * 0.5)
       loop.premultiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -1.75 - 0.21 * tilt))
-      left.elbowOffset.set(-0.257 * on, 0.12 * on, 0.06)
+      left.elbowOffset.set(-0.416 * on, 0.143 * on, 0.077)
       left.hold(
         pose.point.toArray(),
         new Quaternion().slerpQuaternions(rest, loop, on),
@@ -343,7 +356,13 @@ export function rituals(
       point.copy(lamp.position)
       point.y -= 0.007
       point.z += 0.006
-      left.hold(point.toArray(), [0.14, lamp.rotation.y - 0.018, -1.54 + 0.65 * lamp.rotation.z])
+      left.hold(
+        point.toArray(),
+        [0.14, lamp.rotation.y - 0.018, -1.54 + 0.65 * lamp.rotation.z],
+        0.021 + 0.009 * Math.cos(t * 1.79),
+        0.087,
+        0.011 * pendulum,
+      )
     }
     const start = smooth(handoff, 0.174, u)
     const amount = envelope(u, 0.237, 0.74) * start
@@ -351,7 +370,12 @@ export function rituals(
       reach(right, sauna.ladle, [0.301, 0.349, 0.045], amount, -0.26, 1, [0.197, 0.308, 0.043])
     if (a === 'vihta') reach(right, sauna.vihta, [0, 0, 0], amount, -0.36, 1, [0, 1, 0])
     if (a === 'water') {
-      left.elbowOffset.set(0.128, 0.055, 0.08)
+      const dip = envelope((u - 0.208) / 0.556, 0.39, 0.64)
+      left.elbowOffset.set(-0.211, 0.092, 0.071)
+      // Turn the bail away from the edge of the dock. Keep the low lip
+      // below the lake surface while leaving space for the moving sleeve.
+      yard.bucket.rotation.y = 1.047 * dip
+      yard.bucket.position.y += 0.029 * dip
       yard.bucket.position.z -= 0.26 * envelope(u, 0.28, 0.7)
       reach(left, yard.bucket, [0, 0.584, 0], amount, -1.29, -1)
     }
@@ -413,27 +437,33 @@ export function rituals(
       for (const sign of [-1, 1]) {
         const release = smooth(sign < 0 ? 0.42 : 0.53, sign < 0 ? 0.71 : 0.83, u)
         const hand = sign < 0 ? left : right
-        const anchor = back
-          .set(sign * 0.11, -0.028, 0.044)
-          .applyQuaternion(wood.quaternion)
-          .add(wood.position)
-        const pose = approachGrip(anchor, sign, 1 - release)
+        const anchor = rig.worldToLocal(wood.localToWorld(back.set(sign * 0.11, -0.028, 0.044)))
+        const pose = approachGrip(anchor, sign, 1 - release, true)
         hand.hold(
           pose.point.toArray(),
           [0.26, wood.rotation.y + 0.18 * sign, wood.rotation.z - sign * 1.36],
-          0.49 + 0.35 * release,
+          0.48 + 0.34 * smooth(0, 0.64, release),
           0.17,
-          0,
+          -0.2 * release * (1 - release),
           pose.depth,
         )
       }
     }
     if (a === 'radio') {
-      const twist = smooth(0.274, 0.68, u)
-      const grip = worldToGrip(tuningDial, [0, 0, 0])
-      grip.x += 0.021
-      grip.lerp(back.set(0.24, -0.46, -0.28), 1 - amount)
-      right.hold(grip.toArray(), [0.34, -0.7, 0.2 - 0.72 * twist], 1 - amount * 0.8)
+      const twist = smooth(0.405, 0.694, u)
+      const phase = contactPhase(u)
+      const grip = rig.worldToLocal(tuningDial.getWorldPosition(point))
+      const pose = approachGrip(grip, 1, phase.amount, returning)
+      right.elbowOffset.set(0.025 + 0.035 * twist, 0.035 * twist, -0.047 * phase.amount)
+      right.hold(
+        pose.point.toArray(),
+        [0.18, -0.33, 0.64 - 0.855 * twist],
+        phase.spread + 0.108 * phase.close,
+        0.29 - 0.16 * phase.close,
+        phase.delay,
+        pose.depth,
+        'knob',
+      )
     }
     if (a === 'candle') {
       const hand = worldToGrip(candleTip, [0, 0, 0])

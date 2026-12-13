@@ -98,6 +98,7 @@ export function wilderness(scene: Scene, p: Palette, grounds: Grounds) {
       t += dt
       porch.intensity = 4.31 + 0.137 * Math.sin(7.26 * t) + 0.079 * Math.sin(11.83 * t)
       fire(t)
+      return door.rotation.y
     },
   }
 }

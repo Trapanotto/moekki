@@ -1,4 +1,5 @@
 import './ui.css'
+import { Grasp } from './grasp.ts'
 import { Stay, memories, dishes } from './life.ts'
 import { winter } from './almanac.ts'
 import { monitor, Resolution } from './budget.ts'
@@ -183,12 +184,15 @@ async function run() {
       },
     )
   let player: Player = makePlayer()
+  const grasp = new Grasp(toast, save, (id, item) => audio?.detail(id, item))
+  const contact: import('./physics.ts').Contact = (slot, surface, speed, pos) =>
+    audio?.contact(slot, surface, speed, pos, player.view)
   player.travelMode = stay.gear
   const bindings = controls(() => player.stop())
   let minimal = false
   const pictures = album()
   function equip(slot: Slot) {
-    if (stay.digging || stay.black) return
+    if (stay.digging || stay.black || grasp.active) return
     const location = stay.locate(slot, player)
     if (location) {
       toast(location)
@@ -451,6 +455,7 @@ async function run() {
   }
   function pause(target: 'camera' | 'region' | 'pack' | 'diary' | 'gear' | 'supper' | 'sleep' | '' = '') {
     if (!playing) return
+    if (grasp.active?.device && grasp.active.kind !== 'withdraw') grasp.cancel(stay, player)
     playing = false
     get('lens').hidden = true
     drag = false
@@ -532,13 +537,13 @@ async function run() {
     }
   }
   function use(key?: 'sip' | 'lamp') {
-    if (player.photo || stay.black || stay.digging) return
+    if (player.photo || stay.black || stay.digging || grasp.active) return
     const id = !key && player.extraFocus()
     if (id) {
       if (id.endsWith('-placed')) {
         stay.shovel = false
-        toast(stay.pickup(id, player))
-        if (player.equipped === id.split('-')[0]) audio?.detail(id)
+        grasp.take(id, player)
+        return
       } else if (id === 'sleep' || id === 'refuge') {
         rest = id
         get('bedtime').textContent =
@@ -564,9 +569,8 @@ async function run() {
           toast('Tritt einen Schritt aus dem Türbogen.')
           return
         }
-        stay[id] = !stay[id]
-        if (id === 'drawer') stay.remember('drawer')
-        audio?.detail(id, stay[id])
+        grasp.fixture(id)
+        return
       }
       save()
       return
@@ -634,6 +638,7 @@ async function run() {
   get('reset').onclick = () => showPanel('restart')
   get('confirm').onclick = () => {
     state = null
+    grasp.active = undefined
     stay = new Stay()
     visualTime = 0
     weather.depth = 0
@@ -743,6 +748,27 @@ async function run() {
       pause()
       return
     }
+    if (grasp.active) {
+      if (code === 'KeyQ') grasp.cancel(stay, player)
+      if (code === 'KeyE') grasp.nudge(stay, player)
+      if (
+        [
+          'KeyW',
+          'KeyA',
+          'KeyS',
+          'KeyD',
+          'ArrowUp',
+          'ArrowDown',
+          'ArrowLeft',
+          'ArrowRight',
+          'ShiftLeft',
+          'ShiftRight',
+        ].includes(code)
+      )
+        player.keys.add(code)
+      if (code === 'Tab') e.preventDefault()
+      return
+    }
     if (code === 'KeyK') {
       pause('region')
       return
@@ -804,10 +830,7 @@ async function run() {
       return
     }
     if (!player.photo && code === 'KeyG' && !player.timer && player.view.mode === 'walk') {
-      const before = player.equipped
-      toast(stay.put(player))
-      if (before && !player.equipped) audio?.detail('drop', before)
-      save()
+      grasp.begin(stay, player, 'keyboard')
       return
     }
     const slot = slotKey(code)
@@ -831,16 +854,41 @@ async function run() {
       if (code) player.keys.add(code)
     }
   })
-  window.addEventListener('keyup', (e) => player.keys.delete(bindings.code(e.code)))
+  window.addEventListener('keyup', (e) => {
+    const code = bindings.code(e.code)
+    if (code === 'KeyG') grasp.up('keyboard')
+    player.keys.delete(code)
+  })
+  canvas.oncontextmenu = (e) => e.preventDefault()
   canvas.onmousedown = (e) => {
     if (!playing) return
+    if (
+      e.button === 2 &&
+      !player.timer &&
+      !player.photo &&
+      !stay.black &&
+      !stay.digging &&
+      player.view.mode === 'walk' &&
+      !grasp.active
+    ) {
+      grasp.begin(stay, player, 'mouse')
+      if (!locked) drag = true
+      return
+    }
+    if (e.button === 0 && grasp.active) {
+      grasp.nudge(stay, player)
+      return
+    }
     if (locked && e.button === 0) use()
     else {
       drag = true
       capture()
     }
   }
-  window.addEventListener('mouseup', () => (drag = false))
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 2) grasp.up('mouse')
+    drag = false
+  })
   window.addEventListener('mousemove', (e) => {
     if (playing && (locked || drag)) {
       const rate = (sense.valueAsNumber * 0.000021 * player.view.fov) / 64
@@ -848,6 +896,11 @@ async function run() {
     }
   })
   canvas.onwheel = (e) => {
+    if (playing && grasp.active?.device) {
+      e.preventDefault()
+      grasp.wheel(e.deltaY, e.shiftKey)
+      return
+    }
     if (playing && player.photo) player.view.fov = clamp(player.view.fov + e.deltaY * 0.056, 24, 84)
   }
   function display() {
@@ -860,33 +913,43 @@ async function run() {
     if (player.photo) return
     const angling = v.mode === 'pier' || v.mode === 'jetty'
     const extra = player.extraFocus()
-    const action = extra
-      ? stay.label(extra)
-      : player.label() || (stay.shovel && !player.timer && v.mode === 'walk' ? 'Schnee räumen' : '')
+    const moving = grasp.active?.kind === 'move' && !!stay.holding
+    if (moving && get('toast').textContent) get('toast').textContent = ''
+    const action = grasp.active
+      ? moving
+        ? 'Sanft anstoßen'
+        : ''
+      : extra
+        ? stay.label(extra) + (extra.endsWith('-placed') ? ' · Rechte Maustaste halten zum Bewegen' : '')
+        : player.label() || (stay.shovel && !player.timer && v.mode === 'walk' ? 'Schnee räumen' : '')
     const rodHint =
       angling && (!player.timer || player.fishing.active) ? bindings.text(player.fishing.label()) : ''
     const rod = get('rod')
     if (rod.textContent !== rodHint) rod.textContent = rodHint
     rod.classList.toggle('bite', player.fishing.phase === 'bite')
-    get('reticle').hidden = player.fishing.active || player.timer > 0
+    get('reticle').hidden = player.fishing.active || player.timer > 0 || !!grasp.active
     prompt.hidden = !action
     if (label.textContent !== action) label.textContent = action
     get('reticle').classList.toggle('active', !!action)
     const hint =
-      !hints.checked || angling || s.seconds < toastEnd
-        ? ''
-        : s.seconds < tipEnd && s.seconds >= tipEnd - 6
-          ? bindings.text(
-              'W A S D gehen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause',
-            )
-          : v.mode === 'walk' && !action && inside
-            ? 'Aufguss am Eimer   ·   ' + Math.round(s.heat) + ' °C'
-            : ''
+      moving && hints.checked
+        ? bindings.text(
+            'Loslassen zum Absetzen   ·   Mausrad Abstand   ·   Umschalt + Mausrad drehen   ·   Q zurück',
+          )
+        : !hints.checked || angling || s.seconds < toastEnd
+          ? ''
+          : s.seconds < tipEnd && s.seconds >= tipEnd - 6
+            ? bindings.text(
+                'W A S D gehen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause',
+              )
+            : v.mode === 'walk' && !action && inside
+              ? 'Aufguss am Eimer   ·   ' + Math.round(s.heat) + ' °C'
+              : ''
     if (get('tip').textContent !== hint) get('tip').textContent = hint
     const heldItem = carried(player)
     const item =
       heldItem && hints.checked && v.mode === 'walk' && !player.timer
-        ? heldItem + bindings.text('  ·  G abstellen')
+        ? heldItem + bindings.text('  ·  G abstellen oder halten')
         : heldItem
     bag.hidden = !hints.checked && !item
     if (bagText.textContent !== item) bagText.textContent = item
@@ -907,6 +970,8 @@ async function run() {
         while (accumulator >= step) {
           stay.advance(player.s, step)
           advanceStay(step)
+          grasp.tick(stay, player, step)
+          stay.physics(player, step, contact)
           tick(player.s, step, weather.wind)
           player.update(step, optics.movement * 0.01)
           accumulator -= step
@@ -945,6 +1010,7 @@ async function run() {
         player.photo,
         player.held,
         stay,
+        grasp.active,
       )
       timing.end(dt)
       if (playing && player.observeSky(Math.max(weather.light.blue, weather.cover), dt)) {
@@ -987,6 +1053,7 @@ async function run() {
           return stay
         },
         world,
+        grasp,
       },
     })
   }

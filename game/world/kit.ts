@@ -202,11 +202,26 @@ function woodFinish(map: Texture, wear: Texture, centre: number, span: number, p
       grain=clamp(mix(grain,roughness,.26)+.085*openPore+.116*scuff-.085*fibre-lustre-.067*rim+.13*porous+.109*(stain-.5),.273,.89);
       #ifdef ROOM_VAPOUR
       vec3 water=worldSurface-saunaOrigin;
+      vec3 oak=worldSurface-cabinOrigin;
       if(all(lessThan(abs(water.xz),vec2(2.15,1.76))) && water.y<2.35){
         float soak=smoothstep(.19,.74,.68*wear.r+.32*fine.r+.153*openPore);
         float film=mistFilm*(.31+.65*soak)*(.65+.35*up);
         diffuseColor.rgb*=vec3(1.)-film*vec3(.32,.44,.51);
         grain=max(.23,grain-.36*film);
+      }else if(all(lessThan(abs(oak.xz),vec2(3.14,2.74))) && oak.y<2.88){
+        // Wear is continuous across adjacent boards, but hard grain and
+        // recessed seams keep their finish. The door threshold and the
+        // walk beside the rug carry the most polished streaks.
+        float passage=abs(oak.x+.85*smoothstep(.16,1.48,2.74-oak.z));
+        float path=1.-smoothstep(.24,1.03,passage+.13*wear.r);
+        float floorPolish=path*(1.-smoothstep(.02,.13,abs(oak.y)))*up;
+        float exposed=floorPolish*(1.-.71*hairline)*(.44+.54*sanding);
+        diffuseColor.rgb*=vec3(1.)+exposed*vec3(.25,.18,.094);
+        grain=max(.248,grain-.13*exposed);
+        // Soot accumulates above the flue and fades into the ceiling.
+        vec2 flue=oak.xz-vec2(-2.04,-1.78);
+        float charred=smoothstep(.8,2.69,oak.y)*(1.-smoothstep(.08,1.74,dot(flue,flue)+.19*wear.r));
+        diffuseColor.rgb*=1.-.32*charred;
       }
       #endif
       float emboss=nearCut*(.00098*wear.g+.00053*fine.g-.00183*scuff-.0013*hairline-.00062*porous+.00041*rim);
@@ -281,6 +296,10 @@ export function palette(m: Maps) {
         grain=clamp(grain-.035+.125*oxide+.135*scratch,.161,.68);
         diffuseColor.rgb*=1.-.13*oxide;
         diffuseColor.rgb+=vec3(.027,.024,.019)*scratch;
+        // The narrow rim of an abrasion catches a reflected source even
+        // on blackened iron. Screen derivatives filter receding scratches.
+        float score=.00046*abrasions.b-.00013*abrasions.g;
+        surfaceNormal=raisedNormal(surfaceNormal,vec2(dFdx(score),dFdy(score)),.056);
         `,
         )
     }

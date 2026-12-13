@@ -36,9 +36,15 @@ Der Build erzeugt die Website in `dist` und die eigenständige HTML-Datei mit ei
 3. **Angeln und kochen** · Setz dich mit **E** am Hüttensteg oder Oststeg hin. Wirf mit **R** aus und drücke **R**, wenn die Pose untertaucht. Entscheide am Fang mit **R** oder **F** über Freilassen oder Mitnehmen. Im Topf auf dem brennenden Holzofen kannst du Fischsuppe oder Haferbrei zubereiten. Nach 22 Sekunden über der Flamme ist das Essen fertig.
 4. **Übernachten** · Am Bett der Seehütte oder in Kaarna kannst du bis 09:00 Uhr schlafen oder bis 18:00 Uhr ruhen. Eine Stunde aktiver Spielzeit entspricht einem ganzen Tag. Öfen brennen weiter, Kaffee kühlt ab und Schnee füllt alte Spuren. Unter **J** stehen Tag, Uhrzeit und Temperatur.
 
-Öffne mit **I** den Rucksack, wähle mit **1–4** einen Gegenstand und drehe ihn mit Maus oder Pfeiltasten. Mit **E** nimmst du ihn in die Hand. Schau auf einen freien Platz und stelle ihn mit **G** ab. Tasse und Laterne passen auch auf den Tisch. Falls du etwas verlegst, zeigt der Rucksack Entfernung und Richtung an.
+Öffne mit **I** den Rucksack, wähle mit **1–4** einen Gegenstand und drehe ihn mit Maus oder Pfeiltasten. Mit **E** nimmst du ihn in die Hand. Schau auf einen freien Platz und stelle ihn mit einem kurzen Druck auf **G** ab. Die Hand lässt erst in der Nähe der Oberfläche los. Auf dem Tisch musst du Platz für Kerze, Geschirr und Bücher lassen. Falls du etwas verlegst, zeigt der Rucksack Entfernung und Richtung an.
+
+**Freies Greifen** · Halte **G** für den Gegenstand in deiner Hand oder die **rechte Maustaste** über einem abgestellten Gegenstand. Bewege die Maus und verändere mit dem Mausrad den Abstand. Mit **Umschalt + Mausrad** drehst du ihn. Lässt du die Taste los, setzt die Hand den Gegenstand ab oder lässt ihn fallen. Mit **E** oder einem Linksklick gibst du ihm einen kleinen Schubs. **Q** bricht den Griff ab. Ein kurzer Druck auf **E** nimmt einen abgestellten Gegenstand wieder ins Inventar.
 
 **X** öffnet die Ausrüstung. Im Schnee kannst du mit der Schaufel und **E** eine Spur räumen. Beim Skilaufen gleitest du nach dem Anschub weiter. Auf dem Steg und in den Hütten wechselst du automatisch zu Fuß.
+
+![Kaffee im Gegenlicht des Hüttenfensters](docs/hands-cabin.jpg)
+
+[Die Schublade öffnen](docs/hands-drawer.jpg) · [Die Tasse über dem Tisch drehen](docs/hands-table.jpg)
 
 ## Steuerung
 
@@ -51,6 +57,8 @@ Die Buchstabentasten lassen sich unter **Steuerung → Tasten belegen** tauschen
 | E, Linksklick bei Mausfang | Gegenstand benutzen, aufstehen, aus dem Wasser steigen oder zum Steg zurückkehren |
 | Q | Handgriff vor dem entscheidenden Moment abbrechen |
 | G, X | Gegenstand abstellen, Ausrüstung wählen |
+| G oder rechte Maustaste halten | Gegenstand frei bewegen |
+| Mausrad, Umschalt + Mausrad | Beim Greifen den Abstand ändern oder drehen |
 | R, F beim Angeln | Auswerfen, einholen, Fisch freilassen oder mitnehmen |
 | H | Anzeigen ausblenden oder einblenden |
 | W und S, A und D im Boot | Rudern und steuern |
@@ -88,7 +96,7 @@ Die [eigene 3D-Engine](game/engine) verwendet WebGL 2 direkt. [Renderer](game/en
 
 - `npm test` prüft Inventar, Handwechsel, Matrizen, Geometrie, Tierpfade, Wetterwechsel, Handgriffe, Spielregeln, Sichtlinien, Kollisionen, Zielauswahl, Baumkronen an den Gebäuden und Spielstände ohne Browser.
 - `npm run test:browser` führt mit Playwright einen Rundgang mit den elf ursprünglichen Tagebucherinnerungen, Inselüberfahrt und Wanderwegen aus. Für reproduzierbare Wege steuert der Test die normale Bewegung in festen Schritten und verwendet Tastendrücke für die Aktionen. Er öffnet den Rucksack, dreht die Laterne, prüft die Pause und verstaut Holz. Nach dem Neuladen prüft er auch das Fotoalbum und die Senderwahl. Die Prüfschnittstelle gibt es nur im Entwicklungsmodus mit `?inspect`.
-- `npm run test:stay` prüft Ausrüstung, Schnee, Möbel, Tasse, Fischsuppe, Übernachten, Laden und beide Wege nach Kaarna. Mit der Umgebungsvariable `MOKKI_STILLS` als Zielordner entstehen dabei Bildschirmfotos.
+- `npm run test:stay` prüft Ausrüstung, Schnee, Möbel, Fischsuppe, Übernachten, Laden und beide Wege nach Kaarna. Der Test greift die Tasse mit der Maus, dreht sie, bricht ab, nimmt sie auf und hebt sie nach einem Schubs vom Boden auf. Mit der Umgebungsvariable `MOKKI_STILLS` als Zielordner entstehen dabei Bildschirmfotos.
 - `npm run test:dist` prüft nach dem Build den Unterpfad und die Einzeldatei bei abgeschaltetem Netzwerk. Die Browsertests verwenden unter Windows Edge. Auf anderen Systemen verwenden sie Playwright Chromium, installierbar mit `npx playwright install chromium`. `BROWSER_CHANNEL` kann den Browser wählen.
 
 [Audit und Architektur](docs/AUDIT.md) · [Materialien und Prompts](docs/art.md) · [Klangquellen und Mischung](docs/audio.md) · [Bedienoberfläche und Karte](docs/diary.jpg)

@@ -319,6 +319,34 @@ export class Soundscape {
     }
   }
 
+  // A sharp material transient and a quieter body resonance. The impulse
+  // has already been resolved by physics, so the onset has no fixed delay.
+  private lastContact: Partial<Record<Slot, number>> = {}
+  contact(k: Slot, surface: 'wood' | 'snow' | 'wall' | 'item', speed: number, pos: Point, v: View) {
+    if (this.muted || speed < 0.075 || this.ctx.currentTime - (this.lastContact[k] ?? -1) < 0.082) return
+    this.lastContact[k] = this.ctx.currentTime
+    const dx = pos[0] - v.x,
+      dz = pos[2] - v.z
+    const dist = Math.hypot(dx, pos[1] - v.y, dz)
+    const pan = clamp((dx * Math.cos(v.yaw) - dz * Math.sin(v.yaw)) / Math.max(0.25, dist), -0.87, 0.87)
+    const gain = Math.min(0.45, 0.13 + 0.18 * Math.sqrt(speed)) / (1 + dist * dist * 0.19)
+    const dull = surface === 'snow'
+    const rate = variation(0.044)
+    if (dull) this.play('snow2', gain * 0.86, 0.88 * rate, 0, pan, 3900, 0.66)
+    else this.play(surface === 'wall' ? 'plank1' : 'logs', gain * 0.52, 1.16 * rate, 0, pan, 3700, 0.31)
+    this.play(
+      k === 'wood' ? 'logs' : k === 'coffee' ? 'cup' : 'clink',
+      gain * (dull ? 0.17 : 0.91),
+      rate * (k === 'lamp' ? 1.11 : k === 'water' ? 0.79 : k === 'wood' ? 0.89 : 1.05),
+      0.002,
+      pan,
+      dull ? 1810 : 8500,
+      k === 'wood' ? 0.56 : 0.92,
+    )
+    if (k === 'water' || k === 'coffee')
+      this.play('swirl', gain * (k === 'water' ? 0.57 : 0.23), rate * 1.32, 0.054, pan, 3700, 0.43)
+    if (k === 'lamp') this.play('clink', gain * 0.29, 0.93 * rate, 0.084, pan, 6100, 0.47)
+  }
   detail(id: string, item?: Slot | boolean) {
     if (this.muted) return
     const play = (

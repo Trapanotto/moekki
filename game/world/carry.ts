@@ -2,6 +2,7 @@ import {
   CatmullRomCurve3,
   CircleGeometry,
   CylinderGeometry,
+  Euler,
   Float32BufferAttribute,
   Geometry,
   Group,
@@ -17,10 +18,11 @@ import {
   Vector3,
   type PerspectiveCamera,
 } from '../engine/index.ts'
-import type { Evening, Held, Mode } from '../evening.ts'
+import type { Evening, Held, Mode, Slot } from '../evening.ts'
 import { clamp, type Point } from '../grounds.ts'
 import { smooth, type Gesture } from '../gesture.ts'
 import { hands } from './hands.ts'
+import { alignGrip, grips } from './grasp.ts'
 import { cut, vapor } from './hearth.ts'
 import { Batch, half, painted, sequence, tau, type Palette } from './kit.ts'
 import type { View } from './scene.ts'
@@ -161,10 +163,21 @@ export function coffee(parent: Group, p: Palette) {
   const knuckles = new Vector3()
   const curl = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -0.27)
   const pose = new Quaternion()
-  function hold(hand: ReturnType<typeof hands>['right']) {
-    knuckles.set(0.108, 0.002, 0.003).applyQuaternion(cup.quaternion).add(cup.position)
+  function hold(hand: ReturnType<typeof hands>['right'], t = 0, tension = 0) {
+    knuckles
+      .set(...grips.coffee)
+      .applyQuaternion(cup.quaternion)
+      .add(cup.position)
     pose.product(cup.quaternion, curl)
-    hand.hold(knuckles.toArray(), pose, 0.048, 0.17)
+    hand.hold(
+      knuckles.toArray(),
+      pose,
+      0.047 + 0.008 * Math.sin(t * 1.78) - 0.009 * tension,
+      0.174 - 0.047 * tension,
+      0.012 * Math.sin(t * 1.36),
+      1,
+      'coffee',
+    )
   }
   return { cup, surface, steam, hold }
 }
@@ -376,6 +389,34 @@ export function handGesture(action?: Gesture) {
 }
 export const handoff = 0.094
 
+export const carryScale = 0.43
+export const lampScale = 0.46
+export const restScale = (slot: Slot) => (slot === 'lamp' ? lampScale * 0.57 : carryScale)
+export function restPose(slot: Slot, camera: PerspectiveCamera): Point {
+  const reach = Math.max(1, 0.85 / camera.aspect)
+  const frame = clamp(camera.aspect / 1.56, 0.44, 1.23)
+  const local = new Vector3()
+  if (slot === 'lamp') {
+    local
+      .set(-0.264 * clamp(camera.aspect / 1.56, 0.51, 1.16), -0.003 - 0.526 * 0.57, -0.536)
+      .multiplyScalar(lampScale)
+  } else {
+    if (slot === 'wood') local.set(0.046, -0.178 * reach, -0.568 * reach)
+    if (slot === 'coffee') local.set(0.139 * frame, -0.177 * reach, -0.442 * reach)
+    if (slot === 'water') {
+      local.set(0.291 * frame, -0.126 * reach, -0.648 * reach)
+      const rot = new Quaternion().fromEuler(new Euler(0.16, -0.25, 0.015, 'YXZ'))
+      local.sub(new Vector3(...grips.water).applyQuaternion(rot))
+    }
+    local.z += carryLens(camera, reach)
+    local.multiplyScalar(carryScale)
+  }
+  return camera.localToWorld(local).toArray()
+}
+function carryLens(camera: PerspectiveCamera, reach: number) {
+  return 0.45 * reach * (1 - Math.tan((32 * Math.PI) / 180) / Math.tan((camera.fov * Math.PI) / 360))
+}
+
 // Empty hands are below the camera while on foot, even when looking down.
 // Only show the grip(s) that support a prop. Lamp and tool gestures use
 // their own rig, and resting hands are reserved for the seated poses.
@@ -388,7 +429,7 @@ export function carryPose(mode: Mode, item: Held) {
 export function carryHands(camera: PerspectiveCamera, p: Palette) {
   const rig = new Group()
   // Same near-field scale as the action rig, inside the walker's collision radius.
-  rig.scale.setScalar(0.43)
+  rig.scale.setScalar(carryScale)
   camera.add(rig)
   const { left, right } = hands(rig, p)
   const mug = coffee(rig, p)
@@ -461,7 +502,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     // Change props below the picture edge. Holding a number key or switching
     // back before the hand has settled simply reverses the current reach.
     if (!action && equipped !== held) {
-      raised = Math.max(0, raised - dt / 0.17)
+      raised = Math.max(0, raised - dt / 0.195)
       if (raised === 0) equipped = held
     } else if (!action) raised = Math.min(1, raised + dt / 0.29)
     const pose = carryPose(view.mode, equipped)
@@ -510,11 +551,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     const drift = 0.0036 * breath - 0.0051 * bounce
     const frame = clamp(camera.aspect / 1.56, 0.44, 1.23)
     // Hands have a constant apparent reach across changes of lens.
-    rig.position.z =
-      rig.scale.z *
-      0.45 *
-      reach *
-      (1 - Math.tan((32 * Math.PI) / 180) / Math.tan((camera.fov * Math.PI) / 360))
+    rig.position.z = rig.scale.z * carryLens(camera, reach)
     const elbows = (sign: number, loaded: boolean) => {
       const drive = sign * shoulder * (loaded ? 0.32 : 1)
       const hand = sign < 0 ? left : right
@@ -587,11 +624,13 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
           .applyQuaternion(log.quaternion)
           .add(log.position)
         const hand = sign < 0 ? left : right
+        const load = 0.014 * Math.sin(t * 1.72 + sign * 0.7) - 0.023 * run
         hand.hold(
           grip.toArray(),
           [0.26, log.rotation.y + 0.18 * sign, log.rotation.z - sign * 1.36],
-          0.49,
+          0.478 + load,
           0.17,
+          0.018 * (wrist - fingertips) + load * 0.41,
         )
       }
     } else if (equipped === 'water') {
@@ -604,9 +643,16 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
         -0.648 * reach - 0.023 * wrist + press,
       )
       body.rotation.set(tilt, yaw, 0.015 + 0.055 * fingertips + 0.08 * turn, 'YXZ')
-      offset.set(0, 0.3, 0).applyQuaternion(body.quaternion)
+      offset.set(...grips.water).applyQuaternion(body.quaternion)
       body.position.copy(grip).sub(offset)
-      right.hold(grip.toArray(), [-0.08, yaw, 1.47])
+      const along = offset.set(1, 0, 0).applyQuaternion(body.quaternion)
+      right.hold(
+        grip.toArray(),
+        alignGrip(along, 1.47),
+        0.026 + 0.008 * Math.cos(1.4 * t),
+        0.119,
+        0.022 * (wrist - fingertips),
+      )
       clock.value = t
       surface.visible = s.water > 0
       surface.position.y = 0.095 + 0.025 * s.water
@@ -630,7 +676,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       surface.rotation.set(-0.053 - 0.024 * bounce, 0, -cup.rotation.z + 0.027 * swing)
       surface.scale.z = 1.013 / Math.cos(surface.rotation.x)
       steam(t, 0.51 * fullness)
-      mug.hold(right)
+      mug.hold(right, t, walk * 0.5 + run * 0.5)
     } else rest(1)
   }
 }

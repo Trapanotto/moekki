@@ -1,10 +1,9 @@
 import { type Anchor, type Evening, type Slot, slots, tick } from './evening.ts'
 import { type Player, type TravelMode } from './player.ts'
-import { floor, eye, clamp, type Point, type FocusTarget } from './grounds.ts'
+import { floor, eye, type Point, type FocusTarget } from './grounds.ts'
 import { radius } from './region.ts'
 import { until } from './almanac.ts'
-
-type Placement = { pos: Point; yaw: number; quantity: number }
+import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
 export const memories = {
   sleep: 'Morgendämmerung am See',
   drawer: 'Eine Fotografie aus der Schublade',
@@ -23,7 +22,6 @@ const titles: Record<Slot, string> = {
   lamp: 'Laterne',
 }
 export const dishes = ['Kaurapuuro · Haferbrei', 'Kalakeitto · Fischsuppe']
-const height = { wood: 0.05, water: 0.18, coffee: 0.066, lamp: 0.14 }
 const valid = (v: unknown, limit: number): v is number =>
   typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= limit
 export const points: FocusTarget[] = [
@@ -36,7 +34,11 @@ export class Stay {
   door = false
   gear: TravelMode = 'foot'
   anchor?: Anchor
-  placed: Partial<Record<Slot, Placement>> = {}
+  private props = new Props()
+  readonly placed = this.props.placed
+  get holding() {
+    return this.props.hand?.slot ?? null
+  }
   dish = -1
   simmer = 0
   notes: Note[] = []
@@ -82,7 +84,7 @@ export class Stay {
       )
         continue
       if (slot === 'lamp' ? s.lamp : slot !== 'wood' && s[slot]) continue
-      a.placed[slot] = m
+      a.props.restore(slot, m)
     }
     a.rebuild()
     return a
@@ -99,13 +101,13 @@ export class Stay {
     this.targets.length = 0
     for (const k of slots) {
       const m = this.placed[k]
-      if (!m) continue
+      if (!m || k === this.holding) continue
       const [x, y, z] = m.pos
-      const w = k === 'wood' || k === 'water' ? 0.19 : 0.083
+      const half = bounds(k, m)
       this.targets.push({
         id: k + '-placed',
-        pos: [x, y + height[k], z],
-        half: [w, height[k], w],
+        pos: [x, y + half[1], z],
+        half,
         range: 3.1,
       })
     }
@@ -132,6 +134,7 @@ export class Stay {
     }
   }
   locate(item: Slot, p: Player) {
+    if (this.holding === item) return titles[item] + ' in der Hand.'
     const m = this.placed[item]
     if (!m || (item === 'wood' && p.s.wood > 0)) return ''
     const dx = m.pos[0] - p.view.x,
@@ -148,11 +151,15 @@ export class Stay {
     )
   }
   pickup(id: string, p: Player) {
-    const k = id.split('-')[0] as Slot
+    const k = slotOf(id)
+    if (!k) return
+    if (this.holding && this.holding !== k) return 'Setze zuerst den Gegenstand ab.'
     const m = this.placed[k]
     if (!m) return
     const s = p.s
     if (k === 'wood' && s.wood >= 4) return 'Kein Platz für weiteres Holz'
+    if ((k === 'water' || k === 'coffee') && s[k] + m.quantity > 3) return 'Der Behälter ist schon voll.'
+    this.props.hand = undefined
     if (k === 'lamp') {
       s.lamp = true
       s.held = null
@@ -165,60 +172,68 @@ export class Stay {
     this.rebuild()
     return titles[k] + ' aufgenommen'
   }
-  put(p: Player) {
-    const k = p.equipped
-    if (!k) return 'Nimm zuerst etwas in die Hand.'
-    if (this.placed[k]) return 'Diesen Gegenstand hast du bereits abgestellt.'
-    const { x, y, z, yaw, pitch } = p.view
-    const dirX = -Math.sin(yaw),
-      dirZ = -Math.cos(yaw)
-    // Ray-plane intersection on the table, followed by a short iterative
-    // intersection on the sloping snow and the planks outside.
-    const d = (h: number) => (y - h) / Math.tan(Math.max(0.18, -pitch))
-    let distance = d(1.417),
-      a = x + dirX * distance,
-      b = z + dirZ * distance
-    const table = pitch < -0.14 && distance < 2.35 && Math.abs(a - 5.84) < 0.63 && Math.abs(b - 0.15) < 0.38
-    if (table) {
-      if (k === 'water' || k === 'wood') return 'Auf dem Tisch ist zu wenig Platz.'
-      const places = [
-        [5.77, -0.132],
-        [6.04, 0.42],
-        [5.85, 0.458],
-        [5.253, 0.268],
-      ]
-      const free = places.filter(
-        ([u, v]) => !Object.values(this.placed).some((q) => Math.hypot(u - q.pos[0], v - q.pos[2]) < 0.36),
-      )
-      free.sort(([i, j], [u, v]) => Math.hypot(i - a, j - b) - Math.hypot(u - a, v - b))
-      if (!free.length) return 'Auf dem Tisch ist kein Platz.'
-      ;[a, b] = free[0]
-    } else {
-      let h = floor(x, z)
-      for (let i = 0; i < 3; i++) {
-        distance = clamp(d(h), 0.57, 1.6)
-        a = x + distance * dirX
-        b = z + distance * dirZ
-        h = floor(a, b)
-      }
-      for (let i = 1; i <= 8; i++)
-        if (p.world.blocked(x + ((a - x) * i) / 8, z + ((b - z) * i) / 8, p.s))
-          return 'Suche eine freie Stelle auf dem Boden.'
-    }
-    if (Object.values(this.placed).some((q) => Math.hypot(a - q.pos[0], b - q.pos[2]) < 0.36))
-      return 'Hier liegt bereits etwas.'
-    const s = p.s
-    this.placed[k] = {
-      pos: [a, table ? 1.417 : floor(a, b), b],
-      yaw,
-      quantity: k === 'lamp' || k === 'wood' ? 1 : s[k],
-    }
+  destination(p: Player, slot: Slot) {
+    return this.props.destination(p, slot)
+  }
+  private remove(k: Slot, s: Evening) {
     if (k === 'lamp') s.lamp = false
     else if (k === 'wood') s.wood--
     else s[k] = 0
     s.held = null
+  }
+  private portion(k: Slot, s: Evening) {
+    return k === 'lamp' ? Number(s.lamp) : k === 'wood' ? Math.min(1, s.wood) : s[k]
+  }
+  put(p: Player) {
+    if (this.holding) return 'Setze zuerst den Gegenstand ab.'
+    const k = p.equipped
+    if (!k || !this.portion(k, p.s)) return 'Nimm zuerst etwas in die Hand.'
+    if (this.placed[k]) return 'Diesen Gegenstand hast du bereits abgestellt.'
+    const dest = this.destination(p, k)
+    if (typeof dest === 'string') return dest
+    this.props.set(k, body(dest, p.view.yaw, this.portion(k, p.s)))
+    this.remove(k, p.s)
     this.rebuild()
     return titles[k] + ' abgestellt'
+  }
+  startHold(p: Player, id?: string, initial?: Point): string | undefined {
+    if (this.holding) return 'Setze zuerst den Gegenstand ab.'
+    const k = id ? slotOf(id) : p.equipped
+    if (!k) return 'Nimm zuerst etwas in die Hand.'
+    if (id && !this.placed[k]) return 'Hier liegt kein Gegenstand.'
+    if (!id && this.placed[k]) return 'Diesen Gegenstand hast du bereits abgestellt.'
+    const count = this.placed[k]?.quantity ?? this.portion(k, p.s)
+    if (!count || !this.props.grasp(p, k, count, initial))
+      return 'Tritt etwas näher heran und lass Platz vor dir.'
+    if (!id) this.remove(k, p.s)
+    this.rebuild()
+  }
+  drag(p: Player, pos: Point, yaw?: number) {
+    this.props.aim(p, pos, yaw)
+  }
+  release(_p: Player, impulse?: Point) {
+    this.props.release(impulse)
+    this.rebuild()
+  }
+  cancelHold(p: Player) {
+    const hand = this.props.hand
+    if (!hand) return false
+    if (hand.previous) {
+      this.props.restore(hand.slot, hand.previous)
+      this.props.hand = undefined
+    } else {
+      this.pickup(hand.slot + '-placed', p)
+      if (this.holding) this.props.release()
+    }
+    this.rebuild()
+    return true
+  }
+  push(id: string, impulse: Point) {
+    const k = slotOf(id)
+    return !!k && this.props.push(k, impulse)
+  }
+  physics(p: Player, dt: number, onContact?: Contact) {
+    if (this.props.step(p, dt, onContact)) this.rebuild()
   }
   cook(s: Evening, recipe: number) {
     if (this.dish !== -1 || (recipe !== 0 && recipe !== 1)) return 'Der Topf ist belegt.'
