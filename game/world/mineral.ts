@@ -1,5 +1,12 @@
-import { Float32BufferAttribute, IcosahedronGeometry, Vector3, type SurfaceMaterial } from '../engine/index.ts'
-import { sequence, type Batch, type Mat, type Palette } from './kit.ts'
+import {
+  BufferAttribute,
+  Geometry,
+  IcosahedronGeometry,
+  type Scene,
+  Vector3,
+  type SurfaceMaterial,
+} from '../engine/index.ts'
+import { Batch, sequence, type Mat, type Palette } from './kit.ts'
 
 const rand = sequence(24809)
 // Make fractured, rounded surfaces with a common displacement on both sides of every UV seam.
@@ -82,14 +89,57 @@ ${s.fragmentShader}`
       vec3 stone=texel.rgb*vec3(1.42,1.45,1.5)*(.72+.75*(rubble+.5))+vec3(.05,.058,.07)*vColor.r;
       diffuseColor.rgb=mix(stone,vec3(.79,.87,.965)*(.61+.34*crumbs.g+.22*soft),cover);`,
       )
-      .replace('/*finish*/', '/*finish*/\n grain=mix(grain,.97,cover);\n float lumps=cover*(.007*crumbs.g+.03*soft);\n surfaceNormal=raisedNormal(normalize(mix(surfaceNormal,normalize(worldNormal),.8*cover)),vec2(dFdx(lumps),dFdy(lumps)),.43);')
+      .replace('/*finish*/', '/*finish*/\n vec3 facet=cross(dFdx(worldSurface),dFdy(worldSurface));\n facet*=sign(dot(facet,worldNormal))*inversesqrt(max(1.e-20,dot(facet,facet)));\n surfaceNormal=normalize(surfaceNormal+.4*max(0.,1.-vColor.r)*(facet-normalize(worldNormal)));\n grain=mix(grain,.97,cover);\n float lumps=cover*(.007*crumbs.g+.03*soft);\n surfaceNormal=raisedNormal(normalize(mix(surfaceNormal,normalize(worldNormal),.8*cover)),vec2(dFdx(lumps),dFdy(lumps)),.43);')
   }
   settled.set(rock, mat)
   return mat
 }
 
+// A unit sphere whose triangles share their points.
+type Ball = { points: Float32Array; index: Uint16Array }
+const balls = new Map<number, Ball>()
+function ball(detail: number) {
+  let found = balls.get(detail)
+  if (found) return found
+  const corners = new IcosahedronGeometry(1, detail).attributes.position.array
+  const shared = new Map<string, number>(),
+    points: number[] = [],
+    index = new Uint16Array(corners.length / 3)
+  for (let i = 0; i < index.length; i++) {
+    const at = corners.subarray(i * 3, i * 3 + 3)
+    const key = [...at].map((n) => Math.round(n * 4000)).join()
+    let k = shared.get(key)
+    if (k === undefined) {
+      shared.set(key, (k = points.length / 3))
+      points.push(...at)
+    }
+    index[i] = k
+  }
+  found = { points: new Float32Array(points), index }
+  balls.set(detail, found)
+  return found
+}
+// Stones lie all over the forest. Grouped by place, those behind the viewer
+// need not be drawn.
+export class Scree {
+  private fields = new Map<string, Batch>()
+  private size: number
+  constructor(size: number) {
+    this.size = size
+  }
+  at(x: number, z: number) {
+    const key = Math.floor(x / this.size) + ',' + Math.floor(z / this.size)
+    let field = this.fields.get(key)
+    if (!field) this.fields.set(key, (field = new Batch()))
+    return field
+  }
+  finish(scene: Scene) {
+    for (const field of this.fields.values()) field.finish(scene, false)
+  }
+}
 // A stone sunk into the snowpack. Its cap swells with the slope below it and
-// a drift on the lee side runs out into the ground.
+// a drift on the lee side runs out into the ground. Hundreds of them stand in
+// the forest, so every point is shaped and stored once.
 export function boulder(
   b: Batch,
   palette: Palette,
@@ -99,53 +149,53 @@ export function boulder(
   r: number,
   tall = 0.6 + 0.3 * rand(),
 ) {
-  const g = new IcosahedronGeometry(1, r > 0.3 ? 7 : 4)
-  const { position, uv, normal } = g.attributes
+  const { points, index } = ball(r > 0.3 ? 7 : 4)
+  const count = points.length / 3
+  const position = new Float32Array(count * 3),
+    colors = new Float32Array(count * 3),
+    uv = new Float32Array(count * 2)
   const seed = rand() * 40,
     lee = 0.7 + 0.5 * rand(),
     broad = 0.74 + 0.24 * rand(),
     bare = 0.1 + 0.42 * rand()
-  const p = new Vector3()
-  for (let i = 0; i < position.count; i++) {
-    p.fromBufferAttribute(position, i)
-    const down = p.x * Math.cos(lee) + p.z * Math.sin(lee)
+  const leeX = Math.cos(lee),
+    leeZ = Math.sin(lee)
+  for (let k = 0; k < count; k++) {
+    const i = k * 3,
+      px = points[i],
+      py = points[i + 1],
+      pz = points[i + 2]
+    const down = px * leeX + pz * leeZ
     const chip =
       1 +
-      0.13 * Math.sin(p.x * 2.3 + p.z * 1.4 + seed * 1.3) +
-      0.12 * Math.sin(p.x * 4.1 + p.y * 1.7 + seed) * Math.cos(p.z * 3.8 - 2.9 * p.y) +
-      0.05 * Math.sin(9 * p.x + 5 * p.z + 7 * p.y + seed)
-    const load = Math.max(0, Math.min(1, (p.y + 0.36 * down - bare + 0.34) / 0.6))
+      0.13 * Math.sin(px * 2.3 + pz * 1.4 + seed * 1.3) +
+      0.12 * Math.sin(px * 4.1 + py * 1.7 + seed) * Math.cos(pz * 3.8 - 2.9 * py) +
+      0.05 * Math.sin(9 * px + 5 * pz + 7 * py + seed)
+    const load = Math.max(0, Math.min(1, (py + 0.36 * down - bare + 0.34) / 0.6))
     const depth = load * load * (3 - 2 * load)
     // The apron widens towards the ground, mostly out of the wind.
-    const foot = Math.max(0, 1 - Math.abs(p.y + 0.08) / 0.42) * Math.max(0, 0.35 + 0.65 * down)
-    const swell = 1 + (0.09 + 0.05 * Math.sin(3 * p.x + seed) + 0.055 * Math.sin(4.7 * p.x + 2 * seed) * Math.cos(3.9 * p.z + p.y)) * depth + 0.4 * foot
+    const foot = Math.max(0, 1 - Math.abs(py + 0.08) / 0.42) * Math.max(0, 0.35 + 0.65 * down)
+    const swell =
+      1 +
+      (0.09 +
+        0.05 * Math.sin(3 * px + seed) +
+        0.055 * Math.sin(4.7 * px + 2 * seed) * Math.cos(3.9 * pz + py)) *
+        depth +
+      0.4 * foot
     const f = chip + (1 - chip) * 0.4 * depth
-    position.setXYZ(i, p.x * f * swell * r, (p.y * f * tall + 0.17 * depth * Math.max(0.15, p.y)) * r, p.z * f * swell * r * broad)
-    uv.setXY(i, (p.x + p.z * 0.4) * r * 0.8 + seed, (p.y - p.z * 0.75) * r * 0.7 + seed)
-    normal.setXYZ(i, Math.max(depth, 1.3 * foot), 0, 0)
+    position[i] = px * f * swell * r
+    position[i + 1] = (py * f * tall + 0.17 * depth * Math.max(0.15, py)) * r
+    position[i + 2] = pz * f * swell * r * broad
+    uv[k * 2] = (px + pz * 0.4) * r * 0.8 + seed
+    uv[k * 2 + 1] = (py - pz * 0.75) * r * 0.7 + seed
+    colors[i] = Math.max(depth, 1.3 * foot)
   }
-  const colors = new Float32Array(position.count * 3)
-  for (let i = 0; i < position.count; i++) colors[i * 3] = normal.getX(i)
-  g.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  // The icosahedron has separate corners. Average them into one smooth hull.
+  const g = new Geometry()
+  g.setAttribute('position', new BufferAttribute(position, 3))
+  g.setAttribute('uv', new BufferAttribute(uv, 2))
+  g.setAttribute('color', new BufferAttribute(colors, 3))
+  // One smooth hull. The shader restores the facets where the rock is bare.
+  g.setIndex(index)
   g.computeVertexNormals()
-  const corners = new Map<string, number[]>()
-  for (let i = 0; i < position.count; i++) {
-    const key = [position.getX(i), position.getY(i), position.getZ(i)].map((n) => Math.round((n / r) * 900)).join()
-    const list = corners.get(key)
-    if (list) list.push(i)
-    else corners.set(key, [i])
-  }
-  const n = new Vector3()
-  for (const list of corners.values()) {
-    p.set(0, 0, 0)
-    for (const i of list) p.add(n.fromBufferAttribute(normal, i))
-    p.normalize()
-    for (const i of list) {
-      const facet = 0.4 * (1 - colors[i * 3])
-      n.fromBufferAttribute(normal, i).lerp(p, 1 - facet).normalize()
-      normal.setXYZ(i, n.x, n.y, n.z)
-    }
-  }
   b.add(g, snowed(palette), x, y, z, 0, rand() * 1.2 - 0.6)
 }

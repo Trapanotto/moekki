@@ -6,7 +6,7 @@ export function terrainLoad() {
     const timer = setTimeout(() => {
       worker.terminate()
       reject(new Error('Geländeberechnung dauert zu lange'))
-    }, 8000)
+    }, 30000)
     worker.onmessage = (e: MessageEvent<Snowfield>) => {
       clearTimeout(timer)
       worker.terminate()

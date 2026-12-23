@@ -83,12 +83,15 @@ export class Geometry {
       Y = X,
       Z = X
     for (let i = 0; i < pos.length; i += 3) {
-      x = Math.min(x, pos[i])
-      X = Math.max(X, pos[i])
-      y = Math.min(y, pos[i + 1])
-      Y = Math.max(Y, pos[i + 1])
-      z = Math.min(z, pos[i + 2])
-      Z = Math.max(Z, pos[i + 2])
+      const a = pos[i],
+        b = pos[i + 1],
+        c = pos[i + 2]
+      if (a < x) x = a
+      if (a > X) X = a
+      if (b < y) y = b
+      if (b > Y) Y = b
+      if (c < z) z = c
+      if (c > Z) Z = c
     }
     return (this.bounds = {
       center: new Vector3((x + X) / 2, (y + Y) / 2, (z + Z) / 2),
@@ -102,26 +105,36 @@ export class Geometry {
     out.fill(0)
     const ids = this.index?.array,
       len = ids?.length ?? p.count
-    const a = new Vector3(),
-      b = new Vector3(),
-      c = new Vector3()
+    const at = p.array
+    // No objects per triangle while building the forest and the snow mesh.
     for (let i = 0; i < len; i += 3) {
-      const u = ids ? ids[i] : i,
-        v = ids ? ids[i + 1] : i + 1,
-        w = ids ? ids[i + 2] : i + 2
-      a.fromBufferAttribute(p, u)
-      b.fromBufferAttribute(p, v).sub(a).cross(c.fromBufferAttribute(p, w).sub(a))
-      // No per-triangle arrays while building the forest and the snow mesh.
-      for (let k = 0; k < 3; k++) {
-        const j = 3 * (k === 0 ? u : k === 1 ? v : w)
-        out[j] += b.x
-        out[j + 1] += b.y
-        out[j + 2] += b.z
-      }
+      const u = 3 * (ids ? ids[i] : i),
+        v = 3 * (ids ? ids[i + 1] : i + 1),
+        w = 3 * (ids ? ids[i + 2] : i + 2)
+      const ax = at[v] - at[u],
+        ay = at[v + 1] - at[u + 1],
+        az = at[v + 2] - at[u + 2],
+        bx = at[w] - at[u],
+        by = at[w + 1] - at[u + 1],
+        bz = at[w + 2] - at[u + 2]
+      const x = ay * bz - az * by,
+        y = az * bx - ax * bz,
+        z = ax * by - ay * bx
+      out[u] += x
+      out[u + 1] += y
+      out[u + 2] += z
+      out[v] += x
+      out[v + 1] += y
+      out[v + 2] += z
+      out[w] += x
+      out[w + 1] += y
+      out[w + 2] += z
     }
-    for (let i = 0; i < p.count; i++) {
-      a.fromBufferAttribute(normals, i).normalize()
-      normals.setXYZ(i, a.x, a.y, a.z)
+    for (let i = 0; i < out.length; i += 3) {
+      const len = Math.sqrt(out[i] ** 2 + out[i + 1] ** 2 + out[i + 2] ** 2) || 1
+      out[i] /= len
+      out[i + 1] /= len
+      out[i + 2] /= len
     }
     normals.needsUpdate = true
     return this.setAttribute('normal', normals)
@@ -133,21 +146,26 @@ export class Geometry {
     const dx = e[0] ** 2 + e[1] ** 2 + e[2] ** 2 || 1,
       dy = e[4] ** 2 + e[5] ** 2 + e[6] ** 2 || 1,
       dz = e[8] ** 2 + e[9] ** 2 + e[10] ** 2 || 1
-    const v = new Vector3()
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i).applyMatrix4(m)
-      p.setXYZ(i, v.x, v.y, v.z)
-      if (n) {
-        const x = n.getX(i) / dx,
-          y = n.getY(i) / dy,
-          z = n.getZ(i) / dz
-        v.set(
-          e[0] * x + e[4] * y + e[8] * z,
-          e[1] * x + e[5] * y + e[9] * z,
-          e[2] * x + e[6] * y + e[10] * z,
-        ).normalize()
-        n.setXYZ(i, v.x, v.y, v.z)
-      }
+    const at = p.array,
+      turned = n?.array
+    for (let i = 0; i < at.length; i += 3) {
+      const x = at[i],
+        y = at[i + 1],
+        z = at[i + 2]
+      at[i] = e[0] * x + e[4] * y + e[8] * z + e[12]
+      at[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]
+      at[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]
+      if (!turned) continue
+      const u = turned[i] / dx,
+        v = turned[i + 1] / dy,
+        w = turned[i + 2] / dz
+      const nx = e[0] * u + e[4] * v + e[8] * w,
+        ny = e[1] * u + e[5] * v + e[9] * w,
+        nz = e[2] * u + e[6] * v + e[10] * w
+      const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1
+      turned[i] = nx / len
+      turned[i + 1] = ny / len
+      turned[i + 2] = nz / len
     }
     return this
   }

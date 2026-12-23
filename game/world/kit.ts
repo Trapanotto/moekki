@@ -1,3 +1,4 @@
+import { handheld } from '../device.ts'
 import {
   AdditiveBlending,
   BoxGeometry,
@@ -41,6 +42,26 @@ export const tau = Math.PI * 2
 export const half = Math.PI / 2
 export const random = sequence(21913)
 const wideGrain = new WeakSet<Texture>()
+// ImageBitmap decodes away from the main thread and applies the Y orientation
+// there. WebGL ignores UNPACK_FLIP_Y_WEBGL for a bitmap, so the fallback
+// keeps the untouched HTML image. Phones keep a quarter of the pixels.
+async function picture(src: string) {
+  if (typeof createImageBitmap === 'function')
+    try {
+      const blob = await (await fetch(src)).blob()
+      const options: ImageBitmapOptions = { imageOrientation: 'flipY', premultiplyAlpha: 'none' }
+      const full = await createImageBitmap(blob, options)
+      if (!handheld || full.width <= 1024) return full
+      full.close()
+      return await createImageBitmap(blob, { ...options, resizeWidth: 1024, resizeQuality: 'high' })
+    } catch {
+      /* WebGL can also upload the decoded HTML image directly. */
+    }
+  const image = new Image()
+  image.src = src
+  await image.decode()
+  return image
+}
 export function textures() {
   // Mesh construction only needs stable texture references and material
   // properties. Let downloads and image decoding overlap CPU and GL work.
@@ -63,26 +84,13 @@ export function textures() {
     'nahka',
     'sormet',
   ].map((key) => {
-    const image = new Image()
-    const map = new Texture(image)
-    image.decoding = 'async'
-    image.src = embedded[key] ?? import.meta.env.BASE_URL + key + '.webp'
+    const map = new Texture()
+    const src = embedded[key] ?? import.meta.env.BASE_URL + key + '.webp'
     jobs.push(
-      image.decode().then(async () => {
-        map.width = image.naturalWidth
-        map.height = image.naturalHeight
-        // ImageBitmap applies Y orientation at decode time. WebGL ignores
-        // UNPACK_FLIP_Y_WEBGL for a bitmap, so keep the fallback untouched.
-        if (typeof createImageBitmap === 'function') {
-          try {
-            map.image = await createImageBitmap(image, {
-              imageOrientation: 'flipY',
-              premultiplyAlpha: 'none',
-            })
-          } catch {
-            /* WebGL can also upload the decoded HTML image directly. */
-          }
-        }
+      picture(src).then((image) => {
+        map.width = image.width
+        map.height = image.height
+        map.image = image
       }),
     )
     map.colorSpace = SRGBColorSpace
@@ -623,11 +631,7 @@ export class Batch {
   finish(parent: Node3D, shadow = true) {
     const group = new Group()
     for (const [m, geo] of this.pieces) {
-      const geometries = geo.map((g) =>
-        g.index ? g : g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i)),
-      )
-      const combined = mergeGeometries(geometries)
-      const mesh = new Mesh(combined, m)
+      const mesh = new Mesh(mergeGeometries(geo), m)
       mesh.castShadow = shadow && !(m instanceof UnlitMaterial) && !m.transparent
       mesh.receiveShadow = true
       group.add(mesh)

@@ -78,7 +78,9 @@ function frustum(vp: Matrix4, top = 1) {
   return planes
 }
 const center = new Vector3()
-function inFrame(o: Mesh, planes: Vector4[]) {
+// Things smaller than about a pixel cost a draw call and show nothing. The
+// limit is the smallest visible radius at a distance of one metre.
+function inFrame(o: Mesh, planes: Vector4[], eye?: Vector3, limit = 0) {
   if (!o.frustumCulled) return true
   const obj = o instanceof InstancedMesh ? o : o.geometry
   const b = obj.bounds ?? obj.computeBoundingSphere()
@@ -94,6 +96,7 @@ function inFrame(o: Mesh, planes: Vector4[]) {
       ),
     )
   for (const p of planes) if (center.x * p.x + center.y * p.y + center.z * p.z + p.w < -radius) return false
+  if (eye && radius < limit * Math.hypot(center.x - eye.x, center.y - eye.y, center.z - eye.z)) return false
   return true
 }
 // Opaque surfaces with a transform of their own. Instanced stands of trees
@@ -241,9 +244,9 @@ export class Renderer {
   queueScreen(quad: FullScreenQuad, display = false) {
     this.variant(this.list(quad)[0], display ? 'display' : 'solid')
   }
-  async compileAsync(scene: Scene) {
+  async compileAsync(scene: Scene, report?: (share: number) => void) {
     this.queue(scene)
-    await this.device.prepare()
+    await this.device.prepare(report)
     // Validate all queued framebuffers together before the first draw.
     this.lights.indoorDepth.validate()
     this.lights.sunDepth.validate()
@@ -251,7 +254,7 @@ export class Renderer {
   }
   // Overlap uploads with parallel shader links. Small batches yield to
   // the loading view and keep a long texture upload off the first gesture.
-  async preload(scene: Scene) {
+  async preload(scene: Scene, report?: (share: number) => void) {
     const images = new Set<Texture>()
     const meshes: Mesh[] = []
     const collect = (t: unknown) => {
@@ -276,24 +279,31 @@ export class Renderer {
       if (o instanceof Mesh)
         for (const { style } of this.list(o)) if (style.bumpMap && style.bumpScale) reliefs.add(style.bumpMap)
     })
+    let done = 0
+    const total = meshes.length + images.size + reliefs.size
     const yieldBatch = async () => {
       this.gl.flush()
+      report?.(done / total)
       await new Promise((resolve) => setTimeout(resolve, 1))
       return performance.now() + 14
     }
     let limit = performance.now() + 14
     for (const mesh of meshes) {
       this.device.layout(mesh)
+      done++
       if (performance.now() >= limit) limit = await yieldBatch()
     }
     for (const image of images) {
       this.device.preload([image])
+      done++
       if (performance.now() >= limit) limit = await yieldBatch()
     }
     for (const image of reliefs) {
       this.device.slopes(image)
+      done++
       if (performance.now() >= limit) limit = await yieldBatch()
     }
+    report?.(1)
   }
   private collect(o: Node3D, held = false) {
     if (!o.visible) return
@@ -453,6 +463,10 @@ export class Renderer {
     if (!shadow) this.eye.set(0, 0, 0).applyMatrix4(view.clone().invert())
     const planes = frustum(new Matrix4().multiply(projection, view), top)
     const queue: Item[] = []
+    // The light probes only need the broad shapes, the lake a little more.
+    const height = mirror ? this.mirror!.target.height : (this.target?.height ?? this.gl.drawingBufferHeight)
+    const pixels = this.probing ? 1.6 : mirror ? (this.light ? 2.2 : 1) : this.light ? 1 : 0.55
+    const limit = (2 * pixels) / (projection.elements[5] * (this.probing ? 128 : height))
     for (const i of this.active) {
       const o = i.mesh
       if (
@@ -460,7 +474,7 @@ export class Renderer {
         ((mirror || this.probing) && o === this.mirror) ||
         (this.probing && (i.held || i.style.transparent || o instanceof Points)) ||
         (shadow && !o.castShadow) ||
-        !inFrame(o, planes)
+        !inFrame(o, planes, shadow || !(i.style instanceof SurfaceMaterial) ? undefined : this.eye, limit)
       )
         continue
       if (!shadow) {
@@ -487,6 +501,8 @@ export class Renderer {
     this.view = this.projection = identity
     this.draw(this.list(quad)[0], this.target ? 'solid' : 'display')
   }
+  // The light mode leaves out small things earlier.
+  light = false
   private probing = false
   // Photograph the surroundings with the scene collected by the last frame.
   // Hands, tools, mist and the mirrored lake stay out of the picture.
@@ -594,10 +610,13 @@ export class Renderer {
   private paintLake(view: Matrix4, projection: Matrix4) {
     const water = this.mirror
     if (!water) return
+    // Nobody sees the reflection while the lake is out of the picture.
+    const drawn = this.device.targets.images.has(water.target.texture)
+    if (drawn && !inFrame(water, frustum(new Matrix4().multiply(projection, view)))) return
     const reflected = new Matrix4().multiply(view, flip)
     const clip = new Matrix4().multiply(projection, reflected)
     const project = new Matrix4().multiply(clip, water.matrixWorld)
-    if (!water.updateReflection(new Matrix4().multiply(bias, project), performance.now())) return
+    if (!water.updateReflection(new Matrix4().multiply(bias, project), performance.now(), this.light)) return
     // The water shader still needs a complete texture even if the first
     // frame is drawn with reflections disabled.
     if (!water.reflections.value && this.device.targets.images.has(water.target.texture)) return

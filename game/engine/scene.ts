@@ -195,12 +195,52 @@ export class Node3D {
     visit(this)
     for (const kid of this.children) kid.traverse(visit)
   }
+  // Nearly everything stands still. The matrix is only computed again when
+  // the object, its parent or one of the things above has moved.
+  private pose = new Float64Array(10).fill(NaN)
+  private above?: Node3D
+  private aboveMoves = -1
+  private moves = 0
+  private settled() {
+    const { position: p, quaternion: q, scale: s, pose: a, parent } = this
+    if (
+      a[0] === p.x &&
+      a[1] === p.y &&
+      a[2] === p.z &&
+      a[3] === q.x &&
+      a[4] === q.y &&
+      a[5] === q.z &&
+      a[6] === q.w &&
+      a[7] === s.x &&
+      a[8] === s.y &&
+      a[9] === s.z &&
+      this.above === (parent ?? undefined) &&
+      this.aboveMoves === (parent ? parent.moves : 0)
+    )
+      return true
+    a[0] = p.x
+    a[1] = p.y
+    a[2] = p.z
+    a[3] = q.x
+    a[4] = q.y
+    a[5] = q.z
+    a[6] = q.w
+    a[7] = s.x
+    a[8] = s.y
+    a[9] = s.z
+    this.above = parent ?? undefined
+    this.aboveMoves = parent ? parent.moves : 0
+    this.moves++
+    return false
+  }
   updateWorldMatrix(parents: boolean, kids: boolean) {
     if (parents) this.parent?.updateWorldMatrix(true, false)
-    const { x, y, z } = this.position
-    this.local.rotation(this.quaternion).scale(this.scale).setPosition(x, y, z)
-    if (this.parent) this.matrixWorld.multiply(this.parent.matrixWorld, this.local)
-    else this.matrixWorld.copy(this.local)
+    if (!this.settled()) {
+      const { x, y, z } = this.position
+      this.local.rotation(this.quaternion).scale(this.scale).setPosition(x, y, z)
+      if (this.parent) this.matrixWorld.multiply(this.parent.matrixWorld, this.local)
+      else this.matrixWorld.copy(this.local)
+    }
     if (kids) for (const kid of this.children) kid.updateWorldMatrix(false, true)
   }
   localToWorld(v: Vector3) {

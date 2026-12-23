@@ -151,15 +151,19 @@ export class Device {
     current.pass = -1
   }
   // Issue all link requests before asking for any results.
-  async prepare() {
+  async prepare(report?: (share: number) => void) {
     const gl = this.gl,
       ext = this.parallel
     const entries = [...this.programs.values()]
     if (ext) {
-      while (entries.some((p) => !gl.getProgramParameter(p.id, ext.COMPLETION_STATUS_KHR)))
-        await new Promise((resolve) => setTimeout(resolve, 8))
+      for (const [i, p] of entries.entries()) {
+        while (!gl.getProgramParameter(p.id, ext.COMPLETION_STATUS_KHR))
+          await new Promise((resolve) => setTimeout(resolve, 8))
+        report?.((i + 1) / entries.length)
+      }
     }
     for (const p of entries) p.finish()
+    report?.(1)
   }
   use(p: Program) {
     if (p === this.active) return false

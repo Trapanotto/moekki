@@ -47,7 +47,7 @@ import {
 } from './snowprint.ts'
 import { boughs, clearance } from './branches.ts'
 import { berryBeds, willows } from './understory.ts'
-import { boulder, mineral } from './mineral.ts'
+import { boulder, mineral, Scree } from './mineral.ts'
 import { banks, lakesidePath } from './snowbanks.ts'
 import { Batch, sequence, random, type Maps, type Palette } from './kit.ts'
 import { island, northCoast, isleSnow, isleRadius } from '../region.ts'
@@ -220,13 +220,16 @@ export function snowAtlas(p: Palette) {
   }
   return { texture, animal, bunny, mat, mantle }
 }
-export function grove(
+// Planting takes seconds on a slow machine. Pause between the sections, so
+// the loading bar can be painted. The order of the seeded draws is unchanged.
+export async function grove(
   scene: Scene,
   grounds: Grounds,
   m: Maps,
   p: Palette,
   data: Snowfield,
   surface: ReturnType<typeof snowAtlas>,
+  pause: (share: number) => Promise<void> = async () => {},
 ) {
   const geo = terrain(data),
     pos = geo.attributes.position,
@@ -277,11 +280,13 @@ export function grove(
       terrain.receiveShadow = true
       scene.add(terrain)
     }
+  await pause(0.1)
   const edges = banks(scene, p, pos, columns + 1)
 
   const reflected = new Batch()
   const trunks = new Batch(),
-    brush = new Batch()
+    brush = new Batch(),
+    stones = new Scree(14)
   // Bake broad contact shadows under trunks, stones and posts into the vertex colours.
   const contacts: { x: number; z: number; r: number; opacity: number }[] = []
   const shadeUnder = (x: number, z: number, r: number, opacity: number) => {
@@ -375,6 +380,7 @@ export function grove(
     if (r < 11.4 || (x < -4 && z < 5 && x > -18) || (x > -9 && x < 7 && z > 4 && z < 16) || r > 38) continue
     pine(x, snow(x, z), z, 3 + random() ** 1.4 * 10)
   }
+  await pause(0.2)
   const frost = new UnlitMaterial({ color: '#91add5', map: m.snow })
   frost.customize = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
@@ -425,9 +431,11 @@ export function grove(
     pine(x, snow(x, z), z, h)
     flurries.push([x + Math.min(0.86, h * 0.092), z, snow(x, z) + h * 0.4])
   }
+  await pause(0.3)
   reflected.finish(scene, false).traverse((node) => node.layers.set(2))
   branches.finish(scene)
   trunks.finish(scene)
+  await pause(0.4)
   const stems = p.end.clone()
   stems.outdoor = true
   stems.lightingModel = fibreLight
@@ -457,7 +465,7 @@ export function grove(
     random()
     if (clear) {
       shadeUnder(x, z, 0.21 + r * 1.5, 0.86)
-      boulder(brush, p, x, y - r * (r < 0.35 ? 0.24 : 0.08), z, r)
+      boulder(stones.at(x, z), p, x, y - r * (r < 0.35 ? 0.24 : 0.08), z, r)
       edges.rock(x, z, r)
       if (r > 0.45) grounds.add(x, z, r * 1.26, r * 1.04)
     }
@@ -479,6 +487,7 @@ export function grove(
         brush.stick(stems, tip, [tip[0] + dx * 0.14, tip[1] + 0.038, tip[2] + dz * 0.19], 0.009, 0.002, 4)
     }
   }
+  await pause(0.5)
   const trees = woods(scene, p)
   for (let i = 0; i < 70; i++) {
     const x = (random() - 0.5) * 39,
@@ -503,11 +512,16 @@ export function grove(
       timber.add({ x, z, y: y - 0.05, h: h * 0.94, r: 0.018 * h, wood: 'birch', box, pose: (m) => plant.pose?.(m) })
     }
   }
+  await pause(0.6)
   brush.finish(scene, false)
+  stones.finish(scene)
   edges.finish()
   const pines = pineSheet()
+  await pause(0.7)
   const distance = horizon(scene, m, p, pines)
+  await pause(0.8)
   const forest = backcountry(scene, m, p, grounds, shadeUnder, trees, timber)
+  await pause(0.9)
   trees.finish()
   const isle = new PlaneGeometry(30, 24, 148, 116)
   const islandPoints = isle.attributes.position
@@ -527,6 +541,7 @@ export function grove(
   const islandSurface = new Mesh(isle, mat)
   islandSurface.receiveShadow = true
   scene.add(islandSurface)
+  await pause(0.95)
   // Bin the static occluders to keep construction linear in the mesh size.
   const bins = new Map<number, typeof contacts>()
   for (const o of contacts) {

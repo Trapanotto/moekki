@@ -56,13 +56,13 @@ export type View = {
   turnRate?: number
   fade?: number
 }
-export async function landscape(canvas: HTMLCanvasElement, phase?: (message: string) => void, high = true) {
-  const stage = async (message: string) => {
-    phase?.(message)
+export async function landscape(canvas: HTMLCanvasElement, phase?: (share: number, message?: string) => void, high = true) {
+  const stage = async (share: number, message: string) => {
+    phase?.(share, message)
     // Paint progress between expensive synchronous construction batches.
     await new Promise<void>((resolve) => setTimeout(resolve, 1))
   }
-  phase?.('Texturen werden geladen')
+  phase?.(0.02, 'Texturen werden geladen')
   const field = terrainLoad()
   const masks = staticFields()
   const renderer = new Renderer({
@@ -110,7 +110,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   const night = new Color(0x365575),
     whiteout = new Color(0x6685a4)
   scene.add(ambient, moon)
-  await stage('Materialien werden vorbereitet')
+  await stage(0.08, 'Materialien werden vorbereitet')
   const materials = palette(maps)
   scene.standardFinish = materials.standardFinish
   const atlas = snowAtlas(materials)
@@ -121,26 +121,28 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   // liquid shaders. Link them while the CPU grows the forest.
   const carry = carryHands(camera, materials)
   renderer.queue(scene, !lens.hdr, camera)
-  await stage('Wald entsteht')
+  await stage(0.14, 'Wald entsteht')
   const grounds = new Grounds()
   camera.layers.enable(1)
   const sky = heavens(scene, maps.sky)
   const grass = understory(scene, materials, atlas)
   renderer.queue(scene, !lens.hdr)
   renderer.stageGeometry(scene)
-  const tracks = grove(scene, grounds, maps, materials, await field, atlas)
+  const tracks = await grove(scene, grounds, maps, materials, await field, atlas, (share) =>
+    stage(0.18 + 0.22 * share, 'Bäume werden gepflanzt'),
+  )
   renderer.queue(scene, !lens.hdr)
-  await stage('Tiere kommen ans Ufer')
+  await stage(0.42, 'Tiere kommen ans Ufer')
   const animals = wildlife(scene, tracks.animal, tracks.bunny)
   renderer.queue(scene, !lens.hdr)
   renderer.stageGeometry(scene)
-  await stage('Hütten werden eingerichtet')
+  await stage(0.46, 'Hütten werden eingerichtet')
   const house = lodge(scene, materials, 'cabin')
   const steamHouse = lodge(scene, materials, 'sauna')
   const yard = shoreLife(scene, materials, grounds)
   renderer.queue(scene, !lens.hdr)
   renderer.stageGeometry(scene)
-  await stage('Licht wird berechnet')
+  await stage(0.56, 'Licht wird berechnet')
   const lamp = light(scene, 0, 0, 0, 0, 5.8)
   lamp.radius = 0.48
   const exhale = breath(scene, camera)
@@ -154,7 +156,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   scene.add(camera)
   handled(scene, materials.iron.bumpMap!)
   renderer.queue(scene, !lens.hdr)
-  await stage('Schatten werden vorbereitet')
+  await stage(0.64, 'Schatten werden vorbereitet')
   for (const job of await maps.ready) if (job.status === 'rejected') throw job.reason
   const bounce = lightRooms(scene, house, steamHouse, yard.structures, await masks)
   screen.surroundings.attach(scene)
@@ -166,6 +168,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   function resize(high = fine, pixels = high ? 3350000 : 980000) {
     fine = high
     renderer.shadowMap.animate = high
+    renderer.light = !high
     const w = innerWidth,
       h = innerHeight
     camera.aspect = w / h
@@ -376,8 +379,21 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     materials,
     fields: import.meta.env.DEV ? scene.lighting.uniforms : undefined,
     prepare: async () => {
-      await Promise.all([screen.prepare(scene), renderer.preload(scene)])
-      await stage('Erstes Bild entsteht')
+      // Linking and uploading overlap. Each counts what it has finished.
+      let linked = 0,
+        uploaded = 0
+      const report = () => phase?.(0.66 + 0.22 * linked + 0.08 * uploaded, 'Oberflächen werden geladen')
+      await Promise.all([
+        screen.prepare(scene, (share) => {
+          linked = share
+          report()
+        }),
+        renderer.preload(scene, (share) => {
+          uploaded = share
+          report()
+        }),
+      ])
+      await stage(0.96, 'Erstes Bild entsteht')
     },
     render,
     ...tracks,

@@ -538,11 +538,11 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
     },
     // Compile the same material variants as the first visible frame. In HDR
     // mode the final display conversion happens in a separate fullscreen pass.
-    async prepare(scene: Scene) {
+    async prepare(scene: Scene, report?: (share: number) => void) {
       const previous = renderer.getRenderTarget()
       try {
         renderer.setRenderTarget(!hdr ? null : active ? sceneTarget : small)
-        await renderer.compileAsync(scene)
+        await renderer.compileAsync(scene, report)
       } finally {
         renderer.setRenderTarget(previous)
       }
@@ -642,7 +642,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       lastClip.copy(clip)
       measured = true
       // Last, because it reuses the scene and the shadows of this frame.
-      surroundings.update(place, camera.position, dt, true)
+      surroundings.update(place, camera.position, dt, ticks % 2 === 0)
       renderer.setRenderTarget(null)
     },
   }

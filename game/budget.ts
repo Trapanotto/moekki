@@ -5,6 +5,10 @@ export class Resolution {
   private since = 0
   private spare = 0
   scale = 1
+  private floor: number
+  constructor(floor = 0.55) {
+    this.floor = floor
+  }
   reset() {
     this.frames.length = 0
     this.since = 0
@@ -12,7 +16,7 @@ export class Resolution {
     this.spare = 0
   }
   sample(dt: number) {
-    if (dt <= 0 || dt > 0.095) return
+    if (dt <= 0 || dt > 0.25) return
     this.frames.push(dt)
     this.since += dt
     if (this.since < 2.5 || this.frames.length < 30) return
@@ -24,7 +28,7 @@ export class Resolution {
     const step = p75 > 0.023 ? -0.12 : this.spare >= 3 ? 0.06 : 0
     if (!step) return
     this.spare = 0
-    const next = Math.min(1, Math.max(0.55, this.scale + step))
+    const next = Math.min(1, Math.max(this.floor, this.scale + step))
     if (this.scale === next) return
     this.scale = next
     return next

@@ -2,12 +2,12 @@
 <html lang="de">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#101e32" />
     <link rel="icon" href="./signet.svg" />
     <title>Mökki — Winter in Lappland</title>
   </head>
-  <body>
+  <body class="loading">
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <symbol id="sound" viewBox="0 0 24 24">
@@ -41,7 +41,6 @@
       </defs>
     </svg>
     <canvas id="lake" aria-label="Begehbarer Winterwald in Finnland"></canvas>
-    <img id="arrival" src="./arrival.jpg" alt="" fetchpriority="high" />
     <div id="mist"></div>
     <div id="under"></div>
     <div id="sleepFade" hidden><span>Hyvää yötä</span></div>
@@ -64,7 +63,7 @@
         <h1>Mökki</h1>
         <nav>
           <button class="primary" id="start" disabled>
-            <span role="status">See wird geladen</span
+            <span>Abend beginnen</span
             ><svg viewBox="0 0 32 24"><path d="M1 12h28m-8-8 8 8-8 8" /></svg>
           </button>
           <button class="option" id="resumeAt" hidden>
@@ -402,6 +401,18 @@
       ></canvas>
     </div>
     <div id="hud" hidden>
+      <div id="touch" hidden>
+        <div id="stick" aria-hidden="true"><i></i></div>
+        <div class="keys">
+          <button data-code="KeyQ"><b>Q</b>Abbrechen</button>
+          <button data-code="KeyG"><b>G</b>Abstellen</button>
+          <button data-code="KeyF"><b>F</b>Trinken</button>
+          <button data-code="KeyR"><b>R</b>Angeln</button>
+          <button data-code="KeyX"><b>X</b>Ausrüsten</button>
+          <button data-code="Space"><b>↑</b>Springen</button>
+          <button data-code="KeyE" class="use"><b>E</b>Benutzen</button>
+        </div>
+      </div>
       <div id="reticle"></div>
       <aside id="tip"></aside>
       <div id="prompt" hidden><kbd>E</kbd><span></span></div>
@@ -414,6 +425,28 @@
       <button id="pause" class="round" aria-label="Pause">
         <svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" /></svg>
       </button>
+    </div>
+    <div id="loader">
+      <img id="arrival" src="./arrival.jpg" alt="" fetchpriority="high" />
+      <div class="gauge">
+        <svg class="crest" viewBox="0 0 66 48" aria-hidden="true">
+          <path
+            d="M3 38h60M12 43h42M25 47h16M33 38V3M22 30l11-13 11 13M25 22l8-12 8 12M28 14l5-9 5 9M16 38V19M9 32l7-9 7 9m-12-6 5-7 5 7M50 38V19m-7 13 7-9 7 9m-12-6 5-7 5 7"
+          />
+        </svg>
+        <p class="percent" aria-hidden="true"><span id="percent">0</span> %</p>
+        <div
+          id="progress"
+          role="progressbar"
+          aria-label="Mökki wird geladen"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <i></i>
+        </div>
+        <p id="phase">Mökki wird geladen</p>
+      </div>
     </div>
     <div id="problem" role="alert" hidden></div>
     <script type="module" src="./game/app.ts"></script>

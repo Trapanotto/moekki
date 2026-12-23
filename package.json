@@ -18,7 +18,8 @@
     "test:browser": "node tests/play.mjs",
     "test:stay": "node tests/stay.mjs",
     "test:ride": "node tests/ride.mjs",
-    "test:winter": "node tests/winter.mjs"
+    "test:winter": "node tests/winter.mjs",
+    "test:touch": "node tests/touch.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "5.3.2",

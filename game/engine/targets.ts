@@ -52,14 +52,15 @@ export class LakeMirror extends Mesh<ShaderMaterial> {
   private previousHeight = 0
   // The water itself and its normal field are shaded every frame. Only
   // reuse the reflected scene when its projection is exactly unchanged.
-  updateReflection(project: Matrix4, now: number) {
+  // The light mode may also keep it for one more frame while walking.
+  updateReflection(project: Matrix4, now: number, keep = false) {
     const { width, height } = this.target
     if (
       this.reflections.value &&
       this.previousWidth === width &&
       this.previousHeight === height &&
-      now - this.refreshed < 1000 / 36 &&
-      project.elements.every((v, i) => v === this.project.elements[i])
+      now - this.refreshed < (keep ? 45 : 1000 / 36) &&
+      (keep || project.elements.every((v, i) => v === this.project.elements[i]))
     )
       return false
     this.refreshed = this.reflections.value ? now : -Infinity

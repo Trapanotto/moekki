@@ -28,8 +28,8 @@ import {
   forestCabin,
   radius,
 } from '../region.ts'
-import { Batch, sequence, tau, type Maps, type Palette } from './kit.ts'
-import { boulder } from './mineral.ts'
+import { sequence, tau, type Maps, type Palette } from './kit.ts'
+import { boulder, Scree } from './mineral.ts'
 import { sway } from './sway.ts'
 import { woodlandWind } from './wind.ts'
 import { daylit } from './woodlight.ts'
@@ -271,7 +271,7 @@ export function backcountry(
     far
       ? new Color(0.285 * t.tint, 0.392 * t.tint, 0.495 * t.tint)
       : new Color(0.262 * t.tint, 0.392 * t.tint, 0.56 * t.tint)
-  const stones = new Batch()
+  const stones = new Scree(34)
   // On a slope a stone sits as deep as its lowest edge needs. The drift
   // buries the uphill side.
   const seated = (x: number, y: number, z: number, r: number) => {
@@ -300,7 +300,7 @@ export function backcountry(
         v = z + 0.43
       if (footpathDistance(u, v) < 1.83 || z < -40 || gone || cleared(u, v)) return
       const base = snow(u, v)
-      boulder(stones, p, u, seated(u, base, v, r), v, r)
+      boulder(stones.at(u, v), p, u, seated(u, base, v, r), v, r)
       shade(u, v, 1.4 * r, 0.76)
       if (r > 0.5) grounds.scatter(u, v, 1.35 * r)
     }
@@ -355,7 +355,7 @@ export function backcountry(
       r = 0.34 + 0.75 * wild() ** 2
     if (!open(x, z, 2.4) || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.6)) continue
     const y = snow(x, z)
-    boulder(stones, p, x, seated(x, y, z, r), z, r)
+    boulder(stones.at(x, z), p, x, seated(x, y, z, r), z, r)
     shade(x - 0.3 * r, z - 0.2 * r, 1.4 * r, 0.42)
     grounds.scatter(x, z, 0.9 * r)
   }
@@ -374,13 +374,13 @@ export function backcountry(
     if (z < shore(x) + 0.8) continue
     const y = snow(x, z)
     if (r) {
-      boulder(stones, p, x, seated(x, y, z, r), z, r, 0.8)
+      boulder(stones.at(x, z), p, x, seated(x, y, z, r), z, r, 0.8)
       shade(x - 0.2 * r, z - 0.2 * r, 1.4 * r, 0.5)
       grounds.scatter(x, z, 0.9 * r)
     }
     if (h) (h > 2 ? wood.birch : wood.sapling)(x + 0.5 * r, y - 0.05, z - 0.7 * r, h, dx * 2, 1)
   }
-  stones.finish(scene, false)
+  stones.finish(scene)
   // Frozen willow shoots and low grass form irregular bands along the
   // waterline and the two shoulders of the trail. The tips follow the wind.
   const shoots = []

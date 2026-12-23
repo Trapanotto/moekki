@@ -1,3 +1,5 @@
+import { handheld } from './device.ts'
+import { touchControls } from './touch.ts'
 import './ui.css'
 import { Grasp } from './grasp.ts'
 import { Stay, memories, dishes } from './life.ts'
@@ -42,7 +44,8 @@ const music = get<HTMLInputElement>('music'),
 const diagnostics = get<HTMLInputElement>('diagnostics')
 const vertical = get<HTMLInputElement>('vertical')
 const angle = get<HTMLInputElement>('angle')
-const adaptive = new Resolution()
+// Phones mostly wait for draw calls. Fewer pixels only blur their picture.
+const adaptive = new Resolution(handheld ? 0.72 : 0.55)
 const clock = new FrameClock()
 const gameKey = 'inari.evening.1',
   optionsKey = 'inari.options.1'
@@ -55,7 +58,7 @@ const defaults = {
   snow: 72,
   camera: { ...factoryOptics },
   hints: true,
-  quality: 'high',
+  quality: handheld ? 'eco' : 'high',
   muted: false,
   vertical: false,
   angle: 64,
@@ -147,6 +150,17 @@ function pixelBudget() {
         ? 980000
         : 3350000
 }
+// The share only ever grows, so parallel jobs cannot pull the bar back.
+let loaded = 0
+function progress(share: number, message?: string) {
+  loaded = Math.max(loaded, Math.min(1, share))
+  const percent = Math.floor(loaded * 100 + 1e-6)
+  const bar = get('progress')
+  get('percent').textContent = String(percent)
+  bar.setAttribute('aria-valuenow', String(percent))
+  bar.querySelector('i')!.style.transform = `translateX(${percent - 100}%)`
+  if (message) get('phase').textContent = message
+}
 async function run() {
   configure()
   // Resizing a canvas after linking starts can drain the entire GL submission queue.
@@ -157,9 +171,7 @@ async function run() {
   const [world, bank] = await Promise.all([
     landscape(
       canvas,
-      (phase) => {
-        title.textContent = phase
-      },
+      progress,
       quality.value !== 'eco',
     ),
     loadRecordings()
@@ -475,10 +487,12 @@ async function run() {
     if (!muted) sound()
     preferences()
   }
+  // A phone also lowers the resolution of the light mode when it gets warm.
+  const scaled = () => quality.value === 'adaptive' || (handheld && quality.value === 'eco')
   function resize() {
     const cap = pixelBudget()
     const pixels =
-      quality.value === 'adaptive'
+      scaled()
         ? Math.min(innerWidth * innerHeight * devicePixelRatio ** 2, cap) * adaptive.scale ** 2
         : cap
     world.resize(quality.value !== 'eco', pixels)
@@ -566,7 +580,7 @@ async function run() {
     if (id && id !== 'pack') get('return').focus()
   }
   function capture() {
-    if (document.pointerLockElement === canvas || !canvas.requestPointerLock) return
+    if (touch.active || document.pointerLockElement === canvas || !canvas.requestPointerLock) return
     try {
       Promise.resolve(canvas.requestPointerLock()).catch(() => {})
     } catch {
@@ -596,6 +610,7 @@ async function run() {
     if (!playing) return
     if (grasp.active?.device && grasp.active.kind !== 'withdraw') grasp.cancel(stay, player)
     playing = false
+    touch.rest()
     get('lens').hidden = true
     drag = false
     player.stop()
@@ -874,6 +889,7 @@ async function run() {
   })
   window.addEventListener('keydown', (e) => {
     if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return
+    if (document.body.classList.contains('loading')) return
     if (bindings.capture(e)) return
     const code = bindings.code(e.code)
     if (playing && stay.black && code !== 'Escape' && code !== 'KeyM') return
@@ -1023,6 +1039,18 @@ async function run() {
     if (code === 'KeyG') grasp.up('keyboard')
     player.keys.delete(code)
   })
+  const touch = touchControls(canvas, {
+    press(code, down) {
+      const key = code.startsWith('Key') ? 'Key' + bindings.key(code[3]) : code
+      window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code: key }))
+    },
+    look(dx, dy) {
+      if (!playing) return
+      const rate = (sense.valueAsNumber * 0.00005 * player.view.fov) / 64
+      player.look(dx * rate, dy * rate * (vertical.checked ? -1 : 1))
+    },
+  })
+  if (handheld) touch.show()
   canvas.oncontextmenu = (e) => e.preventDefault()
   canvas.onmousedown = (e) => {
     if (!playing) return
@@ -1199,7 +1227,7 @@ async function run() {
       const conditions = weather.light.clock + ' · ' + weather.light.frost + ' °C'
       if (!playing && get('conditions').textContent !== conditions) get('conditions').textContent = conditions
       stats.hidden = !diagnostics.checked || !playing || player.photo || minimal
-      if (playing && !player.photo && quality.value === 'adaptive' && adaptive.sample(elapsed)) resize()
+      if (playing && !player.photo && scaled() && adaptive.sample(elapsed)) resize()
       timing.begin()
       const nearby = world.render(
         player.s,
@@ -1268,9 +1296,19 @@ async function run() {
   updateVolume()
   draw(performance.now())
   home()
+  // Let the light probes and the accumulated picture settle out of sight.
+  const settle = 14
+  for (let i = 1; i <= settle; i++) {
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    if (quality.value === 'eco' && i > 3) break
+    progress(0.96 + (0.04 * i) / settle)
+  }
+  // Show the full bar for a moment before the title screen takes over.
+  progress(1)
+  await new Promise((resolve) => setTimeout(resolve, 220))
   start.disabled = false
+  document.body.classList.remove('loading')
   performance.mark('moekki-ready')
-  get('arrival').classList.add('ready')
 }
 run().catch((error) => {
   console.error(error)

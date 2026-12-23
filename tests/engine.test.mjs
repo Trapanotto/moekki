@@ -36,6 +36,39 @@ test('a moving or resized reflection is never served from the idle cache', () =>
   lake.updateReflection(pose, 44)
   lake.reflections.value = true
   assert.equal(lake.updateReflection(pose, 45), true)
+  // The light mode keeps it for one more frame, but never longer.
+  assert.equal(lake.updateReflection(pose.setPosition(0, 0.002, 0), 80, true), false)
+  assert.equal(lake.updateReflection(pose, 91, true), true)
+})
+
+test('resting matrices are kept and follow every move, turn, scale and new parent', () => {
+  const root = new Group(),
+    arm = new Group(),
+    hand = new Group(),
+    other = new Group()
+  root.add(arm, other)
+  arm.add(hand)
+  hand.position.set(1, 0, 0)
+  other.position.set(0, 0, 9)
+  const at = () => {
+    root.updateWorldMatrix(false, true)
+    const m = hand.matrixWorld.elements
+    return [m[12], m[13], m[14]].map((n) => Math.round(n * 1e4) / 1e4 + 0)
+  }
+  assert.deepEqual(at(), [1, 0, 0])
+  assert.deepEqual(at(), [1, 0, 0])
+  root.position.set(0, 2, 0)
+  assert.deepEqual(at(), [1, 2, 0])
+  arm.rotation.set(0, 0, Math.PI / 2)
+  assert.deepEqual(at(), [0, 3, 0])
+  arm.scale.set(2, 2, 2)
+  assert.deepEqual(at(), [0, 4, 0])
+  // A move seen first through the child alone still reaches the whole tree.
+  root.position.set(0, 0, 0)
+  hand.updateWorldMatrix(true, false)
+  assert.deepEqual(at(), [0, 2, 0])
+  other.add(hand)
+  assert.deepEqual(at(), [1, 0, 9])
 })
 
 test('reflection culling retains a wave margin and follows the camera pitch', () => {
