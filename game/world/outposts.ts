@@ -17,10 +17,11 @@ export function outposts(
   red.color.set('#a43b2e')
   const amber = p.light.clone()
   amber.color.set('#eda542')
+  const frost = new SurfaceMaterial({ color: '#8fb0cf', roughness: 0.17 })
   const lights: Point[] = []
   function post(x: number, y: number, z: number, h: number) {
     b.pole(p.rail, x, y + h * 0.5 - 0.14, z, 0.118, h + 0.28, 0, 0, 0.1, 11)
-    b.pole(p.snow, x, y + h, z, 0.129, 0.046)
+    b.oval(p.snow, x, y + h - 0.004, z, 0.137, 0.044, 0.131, 14)
     b.pole(p.iron, x, y + h - 0.132, z, 0.116, 0.068)
     lantern(b, p, scene, x, y + h, z)
     lights.push([x, y + h + 0.19, z])
@@ -136,7 +137,7 @@ export function outposts(
         9,
       )
       if (j % 3 === 2)
-        b.pole(p.aspen, u, y + 1.004, z + 0.182, 0.001, 0.043 + seatNoise() * 0.06, 0, 0, 0.009, 6)
+        b.pole(frost, u, y + 1.004, z + 0.182, 0.001, 0.043 + seatNoise() * 0.06, 0, 0, 0.009, 6)
     }
     shade(x, z, 1.7, 0.62)
   }
@@ -203,7 +204,7 @@ export function outposts(
     for (let j = 0; j < 76; j++) {
       const u = x + 4.82 * (rand() - 0.5),
         d = 0.036 + 0.234 * rand() ** 3
-      b.pole(p.aspen, u, y + 2.33 - d * 0.5, z - 2.869, 0.001, d, 0, 0, 0.013, 6)
+      b.pole(frost, u, y + 2.33 - d * 0.5, z - 2.869, 0.001, d, 0, 0, 0.013, 6)
     }
     for (let j = 0; j < 4; j++)
       for (let k = 0; k < 5 - j; k++) {
@@ -291,7 +292,7 @@ export function outposts(
       dx = Math.sin(a),
       dz = Math.cos(a)
     b.stick(
-      p.aspen,
+      frost,
       [x + 1.23 * dx, y + 0.45, z + 1.23 * dz],
       [x + 0.66 * dx, y + 5.81, z + 0.66 * dz],
       0.017,

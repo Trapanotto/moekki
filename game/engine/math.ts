@@ -58,6 +58,9 @@ export class Vector3 {
   add(v: Vector3) {
     return this.set(this.x + v.x, this.y + v.y, this.z + v.z)
   }
+  addScaledVector(v: Vector3, s: number) {
+    return this.set(this.x + v.x * s, this.y + v.y * s, this.z + v.z * s)
+  }
   sub(v: Vector3) {
     return this.set(this.x - v.x, this.y - v.y, this.z - v.z)
   }

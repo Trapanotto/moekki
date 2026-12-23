@@ -49,6 +49,11 @@ import { banks, lakesidePath } from './snowbanks.ts'
 import { Batch, sequence, random, type Maps, type Palette } from './kit.ts'
 import { island, northCoast, isleSnow, isleRadius } from '../region.ts'
 import { backcountry } from './backcountry.ts'
+import { horizon } from './horizon.ts'
+import { pasture } from '../reindeer.ts'
+import { woods } from './woods.ts'
+import { pineSheet } from './pine.ts'
+import { daylit } from './woodlight.ts'
 import { sway } from './sway.ts'
 import { woodlandWind } from './wind.ts'
 
@@ -150,6 +155,33 @@ export function snowAtlas(p: Palette) {
       diffuseColor.rgb*=mix(vec3(1.),vec3(.899,.93,.969),compacted);
       diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.62,.72),glaze)*(1.-.41*wet);
       float reliefHeight=nearSnow*(edge*(.018+.011*mantle.x)+(.008*crust+.0012*dust.r)*(1.-.68*compacted))*(1.-.72*wet);
+      // Beyond the reach of single grains, wind crust and soft pockets
+      // still break up an open slope. Mipmaps fade them with distance.
+      vec2 windward=vec2(soil.x*.83+soil.y*.56,soil.y*.83-soil.x*.56);
+      vec2 weave=texture(map,windward*.021).rg-.6;
+      vec2 crestA=windward*vec2(.055,.19)+weave*.21,crestB=windward*vec2(.017,.043)+weave*.13;
+      float sastrugi=texture(map,crestA).r;
+      float scour=texture(map,crestB).g;
+      // The map has 256 levels stretched over metres. Neighbouring pixels
+      // see its steps, so take the slope across a hand's width instead.
+      const float span=.13;
+      vec2 rise=vec2(
+        .052*(texture(map,crestA+vec2(span*.055,0.)).r-sastrugi)+.03*(texture(map,crestB+vec2(span*.017,0.)).g-scour),
+        .052*(texture(map,crestA+vec2(0.,span*.19)).r-sastrugi)+.03*(texture(map,crestB+vec2(0.,span*.043)).g-scour))/span;
+      float open=smoothstep(3.,11.,length(vViewPosition))*(1.-.8*compacted);
+      // Overlapping, half-filled footprints break up the trodden floor.
+      vec2 tread=soil*vec2(.61,.53)+.09*flow;
+      float hollow=texture(map,tread).g;
+      float steps=hollow*.6+fineSnow.r*.4;
+      float trodden=packedTrail*(1.-foot.a);
+      vec2 pressed=.05*trodden*vec2(
+        texture(map,tread+vec2(.03,0.)).g-hollow,
+        texture(map,tread+vec2(0.,.03)).g-hollow)/.05;
+      diffuseColor.rgb*=1.+trodden*(.34*(steps-.62));
+      diffuseColor.r*=1.+.05*trodden;
+      vec2 broadSlope=open*vec2(dot(rise,dFdx(windward)),dot(rise,dFdy(windward)))
+        +vec2(dot(pressed,dFdx(soil)),dot(pressed,dFdy(soil)));
+      diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.84,.885,.95),vec3(1.05,1.045,1.03),smoothstep(.42,.8,.5*sastrugi+.5*scour)),open);
       // Tiny facets fixed in world space glint only near their reflection angle.
       vec2 facet=soil*89.;
       vec2 iceCell=floor(facet);
@@ -171,7 +203,7 @@ export function snowAtlas(p: Palette) {
         .replace(
           'float grain=roughness;',
           `
-        surfaceNormal=raisedNormal(surfaceNormal,vec2(dFdx(reliefHeight),dFdy(reliefHeight)),.43);
+        surfaceNormal=raisedNormal(surfaceNormal,vec2(dFdx(reliefHeight),dFdy(reliefHeight))+broadSlope,.43);
         float grain=max(.095,roughness-.287*compacted-.115*crustIce*nearSnow-.32*wet-.16*glaze);`,
         )
         .replace(
@@ -246,8 +278,7 @@ export function grove(
   const edges = banks(scene, p, pos, columns + 1)
 
   const reflected = new Batch()
-  const stands = new Batch(),
-    trunks = new Batch(),
+  const trunks = new Batch(),
     brush = new Batch()
   // Bake broad contact shadows under trunks, stones and posts into the vertex colours.
   const contacts: { x: number; z: number; r: number; opacity: number }[] = []
@@ -305,27 +336,14 @@ export function grove(
           vColor*=(.47+1.12*uv.y)*(.82+.42*uv.x);
         `,
           )
+      daylit(shader)
     }
   }
-  const edge = sequence(679)
-  function remoteTree(x: number, y: number, z: number, w: number, h: number, tint: UnlitMaterial) {
-    const yaw = Math.atan2(-x, -z) + (edge() - 0.5) * 0.54
-    const g = new PlaneGeometry(w, h, 2, 3)
-    const points = g.attributes.position,
-      tex = g.attributes.uv
-    const lean = (edge() - 0.5) * 0.14
-    for (let j = 0; j < points.count; j++) {
-      const u = tex.getX(j),
-        v = tex.getY(j)
-      points.setXYZ(j, points.getX(j) + v * v * lean * h, points.getY(j), Math.sin(Math.PI * u) * w * 0.21)
-    }
-    stands.add(g, tint, x, y + h * 0.46, z, 0, yaw)
-  }
-  function pine(x: number, y: number, z: number, height: number, far = false) {
+  function pine(x: number, y: number, z: number, height: number) {
     const size = height * (0.35 + random() * 0.19)
     const angle = random() * Math.PI
     const tint = random() < 0.38 ? shade : spruce
-    if (!far && Math.hypot(x, z) < 17) {
+    if (Math.hypot(x, z) < 17) {
       if (!branches.plant(x, y, z, height, size * (height < 3 ? 0.746 : 0.55))) return
       const reflectedWidth = Math.min(1.7 * clearance(x, z), size * 0.964)
       for (const turn of [0, Math.PI / 2])
@@ -338,14 +356,12 @@ export function grove(
           0,
           angle + turn,
         )
-    } else if (far) {
-      remoteTree(x, y, z, size, height, tint)
     } else {
       // The wider forest replaces flat tree cards outside the yard.
       return
     }
-    if (!far) shadeUnder(x, z, 0.66 + size * 0.68, 0.72)
-    if (!far && Math.hypot(x, z) < 21) grounds.add(x, z, size * 0.27, size * 0.27)
+    shadeUnder(x, z, 0.66 + size * 0.68, 0.72)
+    if (Math.hypot(x, z) < 21) grounds.add(x, z, size * 0.27, size * 0.27)
   }
   for (let i = 0; i < 820; i++) {
     const x = (random() - 0.5) * 77,
@@ -366,38 +382,21 @@ export function grove(
       vColor*=bank*mix(vec3(.18,.26,.34),vec3(.96,.98,1.),waterline);
     `,
     )
+    daylit(shader)
   }
   const rand = sequence(4172)
   const beach = northCoast
   for (let j = -56; j <= 56; j++) {
-    const x = j * 2.89,
-      z = beach(x)
-    const h = 0.54 + 0.46 * rand() + 0.31 * Math.cos(x * 0.27)
-    mineral(trunks, frost, x, -0.4, z - 3.6, 5.13, h + 0.26, 5.89, true, 2)
-    mineral(trunks, frost, x, 0.075, z - 1.869, 3.85, h * 0.67, 4.74, true, 2)
-    for (let i = 0; i < 6; i++) {
-      const u = x + edge() * 2.89
-      const size = (0.59 + edge() ** 2 * 2.45) * (0.87 + 0.29 * Math.sin(u * 0.97))
-      remoteTree(
-        u,
-        0.13,
-        beach(u) + edge() * 2.5 - 1.85,
-        size * (0.54 + 0.33 * edge()),
-        size + 0.41,
-        edge() < 0.36 ? spruce : shade,
-      )
-    }
+    const x = j * 2.89
     for (let k = 0; k < 6; k++) {
       const xx = x + rand() * 2.89,
         zz = beach(xx) + rand() * 2.64
       mineral(trunks, frost, xx, 0.021, zz, 0.34 + rand() * 0.921, 0.134 + rand() * 0.341, 0.82, true, 1)
     }
   }
-  for (let i = 0; i < 560; i++) {
-    const x = (random() - 0.5) * 301,
-      z = beach(x) - 1.5 - 21 * random()
-    pine(x, 0.072, z, 1.64 + random() * (4.51 + 1.53 * Math.cos(x * 0.24)), true)
-  }
+  // The far forest once drew from this stream. Keep the later, hand-placed
+  // trees around the yard exactly where they are.
+  for (let i = 0; i < 560 * 6; i++) random()
   const flurries: number[][] = []
   for (const [x, z, h] of [
     [10.7, -3.6, 11],
@@ -423,7 +422,6 @@ export function grove(
   }
   reflected.finish(scene, false).traverse((node) => node.layers.set(2))
   branches.finish(scene)
-  stands.finish(scene, false)
   trunks.finish(scene)
   const stems = p.end.clone()
   stems.outdoor = true
@@ -448,11 +446,17 @@ export function grove(
     const approach = x > -7.94 && x < 6 && z > -2.6 && z < 7.9
     const r = Math.min(approach ? 0.187 : 0.8, 0.11 + random() ** 3 * 0.69),
       y = snow(x, z)
-    shadeUnder(x, z, 0.21 + r * 1.5, 0.86)
-    mineral(brush, random() < 0.55 ? p.fieldstone : p.rock, x, y, z, r, r * 0.64, r * 0.79)
-    mineral(brush, p.snow, x, y + r * 0.31, z, r, r * 0.54, r * 0.81, true, 2)
-    edges.rock(x, z, r)
-    if (r > 0.45) grounds.add(x, z, r * 1.26, r * 1.04)
+    // The reindeer browse in a loop. Nothing may lie under their hooves.
+    const loop = Math.hypot((x - pasture.x) / 1.61, (z - pasture.z) / 1.32)
+    const clear = Math.abs(loop - 1) > 0.42 + r * 0.7
+    const stone = random() < 0.55 ? p.fieldstone : p.rock
+    if (clear) {
+      shadeUnder(x, z, 0.21 + r * 1.5, 0.86)
+      mineral(brush, stone, x, y, z, r, r * 0.64, r * 0.79)
+      mineral(brush, p.snow, x, y + r * 0.31, z, r, r * 0.54, r * 0.81, true, 3)
+      edges.rock(x, z, r)
+      if (r > 0.45) grounds.add(x, z, r * 1.26, r * 1.04)
+    }
     const tuftX = x + r * 0.92
     const tuftZ = z + (tufts() - 0.5) * r * 1.14
     const base = snow(tuftX, tuftZ)
@@ -471,6 +475,7 @@ export function grove(
         brush.stick(stems, tip, [tip[0] + dx * 0.14, tip[1] + 0.038, tip[2] + dz * 0.19], 0.009, 0.002, 4)
     }
   }
+  const trees = woods(scene, p)
   for (let i = 0; i < 70; i++) {
     const x = (random() - 0.5) * 39,
       z = shore(x) + random() * 27
@@ -485,44 +490,18 @@ export function grove(
       continue
     const y = snow(x, z),
       h = 3.4 + random() * 7
-    brush.stick(p.white, [x, y - 0.2, z], [x + 0.4, y + h, z], 0.105, 0.017)
-    for (let k = 0; k < 95; k++) {
-      const f = random()
-      const a = k * 2.49,
-        r = 0.105 - 0.088 * f
-      brush.oval(
-        p.rail,
-        x + 0.4 * f + Math.sin(a) * r,
-        y + h * f,
-        z + Math.cos(a) * r,
-        0.016 + random() * 0.045,
-        0.003 + random() * 0.023,
-        0.021,
-        5,
-      )
-    }
-    for (let j = 0; j < 22; j++) {
-      const a = j * 2.4,
-        f = 0.38 + random() * 0.55
-      const tx = x + Math.cos(a) * h * (1 - f) * 0.46,
-        tz = z + Math.sin(a) * h * (1 - f) * 0.46,
-        ty = y + f * h + 0.39 + random() * 0.72
-      brush.stick(p.rail, [x + 0.4 * f, y + h * f, z], [tx, ty, tz], 0.027, 0.006, 5)
-      for (let k = 0; k < 5; k++)
-        brush.stick(
-          p.rail,
-          [tx, ty, tz],
-          [tx + random() - 0.5, ty + random() * 0.71, tz + random() - 0.5],
-          0.008,
-          0.001,
-          3,
-        )
-    }
+    // The old model took this many draws from the shared stream.
+    for (let k = 0; k < 95 * 3 + 22 * 17; k++) random()
+    if (h > 5.2 || Math.hypot(x, z) > 13) trees.birch(x, y - 0.05, z, h * 0.94, x * 1.7 + z)
+    shadeUnder(x, z, 0.6, 0.6)
     grounds.add(x, z, 0.25, 0.25)
   }
   brush.finish(scene, false)
   edges.finish()
-  const forest = backcountry(scene, m, p, grounds, shadeUnder)
+  const pines = pineSheet()
+  const distance = horizon(scene, m, p, pines)
+  const forest = backcountry(scene, m, p, grounds, shadeUnder, trees)
+  trees.finish()
   const isle = new PlaneGeometry(30, 24, 148, 116)
   const islandPoints = isle.attributes.position
   const tint = []
@@ -850,6 +829,8 @@ export function grove(
   resetTracks()
   function animate(t: number, weather: Weather, x: number, z: number, fuel = 0, dt = 0, sled?: Sled) {
     forest(x, z, t, weather.wind)
+    distance(t, weather.wind)
+    trees.animate(t, weather.wind)
     wind.value = weather.wind
     clock.value = t
     sedges.value.set(t, weather.wind)

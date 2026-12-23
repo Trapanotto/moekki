@@ -49,7 +49,7 @@ export function snowfield() {
       const rough = field()
       last = field()
       const a =
-        (0.59 + 0.41 * clamp(occlusion, 0, 1)) * (0.97 + 0.05 * rough - path * (0.185 + 0.143 * last)) * shade
+        (0.59 + 0.41 * clamp(occlusion, 0, 1)) * (0.97 + 0.05 * (Math.hypot(x, z) > 16 ? 0.4 + 0.2 * rough : rough) - path * (Math.hypot(x, z) > 16 ? 0.06 + 0.07 * last : 0.185 + 0.143 * last)) * shade
       color[i * 3] = a * (1 - 0.08 * path)
       color[i * 3 + 1] = a
       color[i * 3 + 2] = a * (1 + 0.05 * path)

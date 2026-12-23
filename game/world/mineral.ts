@@ -31,7 +31,9 @@ export function mineral(
         (snow ? 0.36 : 1)
     const f = snow ? 1 : 1.098
     pos.setXYZ(i, w * (a * r * f + v * twist), h * (v * r + twist * c), d * c * r)
-    uv.setXY(i, (a + c * 0.4) * w + 0.4 * bias, (v - c * 0.75) * h + 0.2 * bias)
+    // Snow is mapped from above. A side projection leaves rings on the cap.
+    if (snow) uv.setXY(i, 0.42 * a * w + 0.4 * bias, 0.42 * c * d + 0.2 * bias)
+    else uv.setXY(i, (a + c * 0.4) * w + 0.4 * bias, (v - c * 0.75) * h + 0.2 * bias)
     const normal = geom.attributes.normal
     normal.setXYZ(i, a / w, (v - twist * a) / h, c / d)
   }

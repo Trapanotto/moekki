@@ -6,7 +6,7 @@ Am See bei Inari steht ein Feuer unter der Kaffeekanne. Wer am Steg einen Fisch 
 
 ![Verschneiter Hof mit Sauna, Feuerstelle und Nordlicht](docs/winterhof.jpg)
 
-[Schneemobil am Waldweg](docs/kelkka.jpg) · [Am Holzofen](docs/kalakeitto.jpg) · [Auf dem Weg nach Kaarna](docs/kaarna.jpg) · [Nordlicht am See](docs/kaamos.jpg) · [Früherer Rundgang mit Spielton](docs/lichtgang.mp4) · [Entwicklung des Lichts](docs/vergleich/index.html)
+[Schneemobil am Waldweg](docs/kelkka.jpg) · [Am Holzofen](docs/kalakeitto.jpg) · [Auf dem Weg nach Kaarna](docs/kaarna.jpg) · [Nordlicht am See](docs/kaamos.jpg) · [Blick von der Anhöhe](docs/hoehe.jpg) · [Rentiere vor bereiften Birken](docs/rentiere.jpg) · [Früherer Rundgang mit Spielton](docs/lichtgang.mp4) · [Entwicklung des Lichts](docs/vergleich/index.html)
 
 ## Spielen
 

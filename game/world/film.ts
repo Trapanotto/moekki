@@ -92,6 +92,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
   const shafts = { value: true }
   const depthMap = { value: sceneTarget.depthTexture }
   const optics = { value: new Vector4() }
+  const mount = { value: 0 }
   const volumes = shader(air, { cameraPose, weather, depthMap, unproject: projection })
   const radiance = flare.clone()
   radiance.mipmapped = true
@@ -220,7 +221,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
           scatter(vec3(2.11,.985,5.6),ray,stop,.73)*.059+
           scatter(vec3(-1.12,1.18,7.93),ray,stop,.76)*.059);
         if(pos.z< -3.||ray.z<-.4){
-          fog+=honey*.058*(scatter(vec3(-7.2,1.12,-14.),ray,stop,.63)+
+          fog+=honey*.021*(scatter(vec3(-7.2,1.12,-14.),ray,stop,.63)+
             scatter(vec3(-9.2,1.12,-14.),ray,stop,.63));
         }
         fog+=vec3(1.,.275,.06)*weather.z*scatter(vec3(-2.7,.932,1.2),ray,stop,.88)*.103;
@@ -341,7 +342,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       vec3 broad=texture(softMap,v).rgb;
       // The short lobe is almost neutral. Halation through the rear
       // layers of the negative returns a warmer, much wider fringe.
-      c+=halo*vec3(.238,.228,.221)+broad*vec3(.173,.107,.067);
+      c+=halo*vec3(.238,.228,.221)+broad*vec3(.118,.076,.05);
       c*=exp2(texelFetch(measurements,ivec2(0),0).r);
       pixel=vec4(negative(c),1.);
       /*display*/
@@ -358,6 +359,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       previousProjection,
       shutter,
       optics,
+      mount,
       lightMap: { value: blur.texture },
       softMap: { value: diffusion.texture },
       radiance: { value: radiance.texture },
@@ -384,7 +386,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       pixel.rgb=develop(pixel.rgb,st);
     }
   `,
-    { source: { value: small.texture }, size, optics, measurements },
+    { source: { value: small.texture }, size, optics, mount, measurements },
     'st',
   )
   let active = true
@@ -460,7 +462,9 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       walking: boolean,
       time: number,
       dt: number,
+      photo = false,
     ) {
+      mount.value = Number(photo)
       optics.value.set(settings.distortion * 0.01, settings.sharpness * 0.01, time, Number(settings.glare))
       weather.value.set(cover, drift, Math.min(1, flame / 14), aperture)
       if (!hdr) {

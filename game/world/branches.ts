@@ -17,6 +17,7 @@ import { gust } from '../weather.ts'
 import { dockX, doors, homes, start } from '../grounds.ts'
 import { Batch, sequence, tau, type Maps, type Palette } from './kit.ts'
 import { woodlandWind } from './wind.ts'
+import { daylit } from './woodlight.ts'
 
 // Shorten in the direction of a building instead of clipping vegetation with the camera.
 // Include the porch and the overhanging eaves in the exclusion volume.
@@ -146,6 +147,7 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
         vColor*=1.+(wind.z-.38)*.43*smoothstep(-.14,.12,position.y);
       `,
         )
+    daylit(shader)
     shader.fragmentShader = shader.fragmentShader.replace(
       '/*pigment*/',
       `

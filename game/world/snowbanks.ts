@@ -14,6 +14,34 @@ import { sequence, tau, type Palette } from './kit.ts'
 const crest = (d: number) => Math.max(0, 1 - d * d) ** 2
 export const lakesidePath = (z: number) => Math.max(dockX, -5.96 - 0.065 * (z - 2.96) ** 2)
 
+const lattice = (x: number, z: number) => {
+  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453
+  return s - Math.floor(s)
+}
+function swell(x: number, z: number) {
+  const i = Math.floor(x),
+    j = Math.floor(z)
+  const u = (x - i) ** 2 * (3 - 2 * (x - i)),
+    v = (z - j) ** 2 * (3 - 2 * (z - j))
+  const a = lattice(i, j) + (lattice(i + 1, j) - lattice(i, j)) * u
+  const b = lattice(i, j + 1) + (lattice(i + 1, j + 1) - lattice(i, j + 1)) * u
+  return a + (b - a) * v
+}
+// Wind-packed drifts on open ground. Long dunes lie across the prevailing
+// north-westerly, with a gentle windward side and a steeper lee. Shorter
+// tongues of crust run along it.
+export function drifts(x: number, z: number) {
+  const along = x * 0.83 + z * 0.56,
+    across = z * 0.83 - x * 0.56
+  const warp = 2.6 * swell(along * 0.13 + 7, across * 0.11)
+  const wave = along * 0.19 + warp * 0.62 + 0.4 * swell(along * 0.31, across * 0.24)
+  const phase = wave - Math.floor(wave)
+  const dune = phase < 0.74 ? smoothstep(phase, 0, 0.74) : 1 - smoothstep(phase, 0.74, 1)
+  const reach = smoothstep(swell(x * 0.062 + 3, z * 0.07 + 11), 0.3, 0.68)
+  const tongue = Math.max(0, swell(along * 0.36 + 21, across * 1.13) - 0.42)
+  return 0.15 * dune * reach + 0.08 * tongue * (0.35 + 0.65 * reach)
+}
+
 // Sculpt the existing heightfield, preserving one continuous surface for
 // footprints, accumulation and shadows. All distances are in metres.
 export function settledSnow(x: number, z: number, trail: number, fleck: number) {
@@ -23,9 +51,14 @@ export function settledSnow(x: number, z: number, trail: number, fleck: number) 
     const path = 1 - smoothstep(verge, 0.42, 1.22)
     const berm = crest((verge - 1.28) / 0.51)
     return {
-      y: base + fleck * 0.028 - 0.051 * path + 0.083 * berm,
+      y:
+        base +
+        fleck * 0.0015 +
+        drifts(x, z) * smoothstep(verge, 0.9, 3.4) * smoothstep(base, 0.05, 0.4) -
+        0.095 * path +
+        0.1 * berm,
       path,
-      shade: 1 - 0.103 * berm - 0.205 * path,
+      shade: 1 - 0.03 * berm - 0.07 * path,
     }
   }
   const billow =

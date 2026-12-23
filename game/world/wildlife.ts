@@ -2,7 +2,6 @@ import {
   Geometry,
   CatmullRomCurve3,
   Color,
-  ConeGeometry,
   DoubleSide,
   Float32BufferAttribute,
   Group,
@@ -312,7 +311,7 @@ export function fox(scene: Scene, shadow: Vector4) {
       [0.323, 0.056, 0.013, 0.012],
     ],
     (u, h) =>
-      h < -0.61 || (u > 0.76 && h < 0.27)
+      h < -0.72 || (u > 0.84 && h < -0.38)
         ? cream
         : h > 0.78 && u < 0.76
           ? 0x934325
@@ -345,7 +344,7 @@ export function fox(scene: Scene, shadow: Vector4) {
       [0.122, 0.132, 0.101, 0.081],
       [0.182, 0.139, 0.076, 0.056],
     ],
-    (_, h) => (h < -0.12 ? cream : rust),
+    (u, h) => (h < -0.7 + 0.42 * u ? 0xf6dcbb : h < -0.42 + 0.42 * u ? 0xdf9a60 : rust),
     0.018,
   )
   const head = joint(neck, 0.145, 0.139)
@@ -526,23 +525,20 @@ export function wildlife(scene: Scene, shadow: Vector4, hareShade: Vector3) {
   const visit = bullfinch(scene)
   const wander = fox(scene, shadow)
   const flock: { bird: Group; wings: { wing: Group; tip: Group; sign: number }[] }[] = []
-  const ink = new UnlitMaterial({ color: 0x10192c, side: DoubleSide })
-  for (let i = 0; i < 6; i++) {
+  const ink = new UnlitMaterial({ color: 0x1b2433, side: DoubleSide })
+  for (let i = 0; i < 3; i++) {
     const bird = joint(scene)
     const body = new Mesh(new SphereGeometry(1, 9, 6).scale(0.267, 0.071, 0.083), ink)
     bird.add(body)
     const tail = new Mesh(
-      new ConeGeometry(0.125, 0.464, 6)
-        .scale(1, 1, 0.17)
-        .rotateX(Math.PI / 2)
-        .rotateY(Math.PI / 2),
+      new SphereGeometry(1, 8, 6).scale(0.17, 0.02, 0.085),
       ink,
     )
-    tail.position.x = -0.196
+    tail.position.x = -0.33
     bird.add(tail)
     const wings = [-1, 1].map((sign) => {
       const wing = joint(bird)
-      const arm = new Mesh(new SphereGeometry(1, 9, 6).scale(0.172, 0.036, 0.28), ink)
+      const arm = new Mesh(new SphereGeometry(1, 9, 6).scale(0.15, 0.03, 0.32), ink)
       arm.position.set(0.014, 0, sign * 0.244)
       wing.add(arm)
       const tip = joint(wing, 0.018, 0, 0.44 * sign)
@@ -550,12 +546,12 @@ export function wildlife(scene: Scene, shadow: Vector4, hareShade: Vector3) {
       for (let j = 0; j < 6; j++)
         feathers.ell(
           0x10192c,
-          0.089 - j * 0.049,
+          0.085 - j * 0.05,
           0,
-          sign * (0.099 - 0.011 * j),
-          0.041,
-          0.018,
-          0.199 - j * 0.016,
+          sign * (0.2 - 0.034 * j),
+          0.034,
+          0.012,
+          0.36 - j * 0.044,
         )
       const fan: Mesh = feathers.finish(tip)
       fan.material = ink

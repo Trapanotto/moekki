@@ -28,6 +28,8 @@ import { Batch, sequence, tau, type Maps, type Palette } from './kit.ts'
 import { mineral } from './mineral.ts'
 import { sway } from './sway.ts'
 import { woodlandWind } from './wind.ts'
+import { daylit } from './woodlight.ts'
+import type { Woods } from './woods.ts'
 import { outposts } from './outposts.ts'
 
 type Tree = { x: number; z: number; h: number; y: number; w: number; a: number; tint: number }
@@ -77,12 +79,12 @@ function crown() {
   const sprays = []
   for (let l = 0; l < 17; l++) {
     const f = l / 16
-    const n = 6 - Math.floor(f * 3)
+    const n = 6 - Math.floor(f * 2)
     for (let j = 0; j < n; j++) {
       const a = 2.39 * l + (j * tau) / n + rand() * 0.37
       const reach = 0.56 * (1 - 0.87 * f ** 1.31) * (0.66 + rand() * 0.42)
-      const y = 0.109 + 0.887 * f + 0.046 * (rand() - 0.5)
-      const geo = new PlaneGeometry(1, 1, 3, 2)
+      const y = 0.109 + 0.85 * f ** 0.93 + 0.046 * (rand() - 0.5)
+      const geo = new PlaneGeometry(1, 1, 6, 2)
       const pos = geo.attributes.position
       for (let k = 0; k < pos.count; k++) {
         const u = pos.getX(k) + 0.5,
@@ -96,13 +98,25 @@ function crown() {
           0.031 * u * (1 - f)
         pos.setXYZ(
           k,
-          Math.cos(a) * d + Math.sin(a) * across + 0.036 * f * f,
+          Math.cos(a) * d + Math.sin(a) * across,
           high,
           Math.sin(a) * d - Math.cos(a) * across,
         )
       }
       sprays.push(geo)
     }
+  }
+  // Three upright sprays carry the leading shoot past the last whorl.
+  for (let j = 0; j < 3; j++) {
+    const geo = new PlaneGeometry(1, 1, 1, 1),
+      pos = geo.attributes.position
+    const a = j * 1.05
+    for (let k = 0; k < pos.count; k++) {
+      const u = pos.getX(k) + 0.5,
+        v = pos.getY(k) * 0.11 * (1 - 0.8 * u)
+      pos.setXYZ(k, v * Math.cos(a), 0.87 + 0.15 * u, v * Math.sin(a))
+    }
+    sprays.push(geo)
   }
   return mergeGeometries(sprays)
 }
@@ -112,8 +126,19 @@ export function backcountry(
   p: Palette,
   grounds: Grounds,
   shade: (x: number, z: number, r: number, k: number) => void,
+  wood: Woods,
 ) {
-  const trees = randTree()
+  // Pines hold the dry crests and the thin soil of the island, spruces the
+  // hollows. Take them out of the spruce stand after it has been laid out.
+  const trees = randTree().filter((t) => {
+    const ridge = Math.sin(t.x * 0.083 + 1.9) * Math.cos(t.z * 0.071 - 0.6)
+    const pick = Math.abs(Math.sin(t.x * 91.7 + t.z * 47.3))
+    if (pick > (t.z < -40 ? 0.42 : 0.13 + 0.42 * Math.max(0, ridge))) return true
+    wood.pine(t.x, t.y + 0.1, t.z, t.h * (1 + 0.24 * pick), t.a, 0.8 + 0.4 * t.tint)
+    if (Math.hypot(t.x, t.z) < radius + 2) grounds.scatter(t.x, t.z, 0.034 * t.h)
+    shade(t.x, t.z, 0.9 + t.w * 0.3, 0.52)
+    return false
+  })
   shade(forestCabin.x, forestCabin.z - 0.9, 5.02, 0.85)
   for (const side of [-1, 1]) shade(forestCabin.x + 2.278 * side, forestCabin.z - 3.283, 0.7, 0.53)
   const clock = { value: new Vector2() }
@@ -146,6 +171,17 @@ export function backcountry(
             'st=uv;',
             `st=uv;vColor*=` + (detail ? '(.46+.64*uv.x+.31*position.y);' : '(.54+.94*uv.y);'),
           )
+      daylit(s)
+      if (detail)
+        s.fragmentShader = s.fragmentShader.replace(
+          '/*pigment*/',
+          `/*pigment*/
+          // Needles lose their green in twilight, as they do in the far cards.
+          float dim=dot(diffuseColor.rgb,vec3(.21,.71,.08));
+          diffuseColor.rgb=mix(vec3(dim)*vec3(.92,1.04,1.13),diffuseColor.rgb,.68);
+          vec3 face=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
+          diffuseColor.a*=smoothstep(.03,.2,abs(dot(face,normalize(vViewPosition))));`,
+        )
     }
   }
   const rng = sequence(891)
@@ -163,7 +199,10 @@ export function backcountry(
       .makeRotationY(t.a + turn)
       .scale(scale.set(t.w, t.h, t.w))
       .setPosition(t.x, t.y, t.z)
-  const tint = (t: Tree) => new Color(0.255 * t.tint, 0.401 * t.tint, 0.59 * t.tint)
+  const tint = (t: Tree, far = false) =>
+    far
+      ? new Color(0.285 * t.tint, 0.392 * t.tint, 0.495 * t.tint)
+      : new Color(0.262 * t.tint, 0.392 * t.tint, 0.56 * t.tint)
   const stones = new Batch()
   trees.forEach((tree, index) => {
     const { x, y, z, h, w } = tree
@@ -175,12 +214,12 @@ export function backcountry(
       index,
       mat
         .makeRotationY(tree.a)
-        .scale(scale.set(thickness, h * 0.81, thickness))
-        .setPosition(x, y + h * 0.405, z),
+        .scale(scale.set(thickness, h * 0.91, thickness))
+        .setPosition(x, y + h * 0.455, z),
     )
     for (let j = 0; j < 2; j++) {
       far.setMatrixAt(index * 2 + j, transform(tree, j * Math.PI * 0.5))
-      far.setColorAt(index * 2 + j, tint(tree))
+      far.setColorAt(index * 2 + j, tint(tree, true))
     }
     if (rng() < 0.31 && Math.hypot(x, z) < radius + 1) {
       const r = 0.28 + 0.83 * rng(),
@@ -189,7 +228,7 @@ export function backcountry(
       if (pathDistance(u, v) < 1.83 || z < -40) return
       const base = snow(u, v)
       mineral(stones, p.rock, u, base, v, r, 0.77 * r, 0.89 * r, false, 1)
-      mineral(stones, p.snow, u, base + 0.29 * r, v, 0.99 * r, 0.64 * r, 0.89 * r, true, 1)
+      mineral(stones, p.snow, u, base + 0.29 * r, v, 0.99 * r, 0.64 * r, 0.89 * r, true, 3)
       shade(u, v, 1.4 * r, 0.76)
       if (r > 0.5) grounds.scatter(u, v, 1.35 * r)
     }
@@ -198,6 +237,54 @@ export function backcountry(
   close.layers.set(1)
   close.frustumCulled = far.frustumCulled = trunks.frustumCulled = false
   for (const mesh of [trunks, far, close]) scene.add(mesh)
+  // Frosted birches gather along the shore, beside the trails and at the
+  // upper edge of the forest. Their saplings and a few buried boulders give
+  // the open slopes a scale.
+  const granite = p.fieldstone.clone()
+  granite.color.set('#f1f4fa')
+  granite.outdoor = true
+  const wild = sequence(70241)
+  const open = (x: number, z: number, gap: number) =>
+    Math.hypot(x, z) > 17 &&
+    z > shore(x) + 1.4 &&
+    pathDistance(x, z) > gap &&
+    Math.hypot(x - headland.x, z - headland.z) > 5.5 &&
+    Math.hypot(x - cove.x, z) > 7 &&
+    Math.hypot(x - summit.x, z - summit.z) > 6.5 &&
+    Math.hypot(x - forestCabin.x, z - forestCabin.z) > 7.5
+  const view = (x: number, z: number) =>
+    (z < headland.z && Math.abs(x - headland.x + 0.28 * (z - headland.z)) < 7) ||
+    (z < summit.z && z > 14 && Math.abs(x - 4) < 4 + (summit.z - z) * 0.29)
+  for (let i = 0; i < 1500; i++) {
+    const x = 210 * (wild() - 0.5)
+    const d = wild() < 0.3 ? 1.5 + 7 * wild() : 3 + 100 * wild()
+    const z = shore(x) + d
+    const roll = wild(),
+      a = tau * wild(),
+      size = wild()
+    if (Math.hypot(x, z) > 118 || !open(x, z, 2.2)) continue
+    const clump = Math.sin(x * 0.19 + 2.1) * Math.cos(z * 0.17 + x * 0.05)
+    const edge = d < 9 || pathDistance(x, z) < 6
+    if (roll > (edge ? 0.2 : 0.09) + 0.2 * Math.max(0, clump)) continue
+    const low = view(x, z)
+    const h = low ? 0.7 + 0.9 * size : 2.6 + 5.6 * size ** 1.3
+    const plant = h < 2.9 ? wood.sapling : wood.birch
+    plant(x, snow(x, z) - 0.05, z, h < 2.9 ? h * 0.7 : h, a, 0.88 + 0.24 * roll)
+    shade(x, z, 0.24 + 0.05 * h, 0.4)
+    if (h > 2) grounds.scatter(x, z, 0.02 * h + 0.06)
+  }
+  for (let i = 0; i < 24; i++) {
+    const x = 4 + 74 * (wild() - 0.5),
+      z = 18 + 40 * wild(),
+      r = 0.34 + 0.75 * wild() ** 2
+    if (!open(x, z, 2.4) || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.6)) continue
+    const y = snow(x, z)
+    // Frosted granite, set well into the snow. Wind keeps one flank bare.
+    mineral(stones, granite, x, y + 0.02 * r, z, r, 0.62 * r, 0.84 * r, false, 2)
+    mineral(stones, p.snow, x + 0.13 * r, y + 0.24 * r, z + 0.1 * r, 1.04 * r, 0.52 * r, 0.93 * r, true, 3)
+    shade(x - 0.3 * r, z - 0.2 * r, 1.4 * r, 0.42)
+    grounds.scatter(x, z, 0.9 * r)
+  }
   stones.finish(scene, false)
   // Frozen willow shoots and low grass form irregular bands along the
   // waterline and the two shoulders of the trail. The tips follow the wind.

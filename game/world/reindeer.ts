@@ -29,8 +29,8 @@ type Ring = [x: number, y: number, z: number, radius: number, width?: number]
 type Tint = number | ((length: number, height: number) => number)
 const ivory = 0xf1e7d6,
   cream = 0xd9c9b1,
-  umber = 0x594436,
-  seal = 0x382d27,
+  umber = 0x5f5045,
+  seal = 0x4c4038,
   hoof = 0x211b1a
 
 // Repeating brushed undercoat. Long streaks, smaller tufts and individual
@@ -381,9 +381,9 @@ function antlers(rig: Skeleton, head: Group, sign: number, calf: boolean) {
 function build(calf: boolean) {
   const rig = new Skeleton()
   const body = rig.joint(rig.root)
-  const saddle = calf ? 0xbd8b58 : 0x94775a,
-    brown = calf ? 0x976742 : 0x735841,
-    mantle = calf ? 0xcda679 : 0xbda78b
+  const saddle = calf ? 0xa8957f : 0x9b8a77,
+    brown = calf ? 0x7d6957 : 0x6a594b,
+    mantle = calf ? 0xd3c7b5 : 0xcfc4b3
   const shoulder = rig.joint(body, 0.408, 0.036)
   shoulder.rotation.z = 0.5
   rig.loft(
@@ -393,11 +393,11 @@ function build(calf: boolean) {
       [-0.655, 0.012, 0, 0.134, 0.129],
       [-0.563, 0.02, 0, 0.224, 0.183],
       [-0.407, 0.022, 0, 0.256, 0.218],
-      [-0.234, 0.007, 0, 0.248, 0.212],
-      [-0.06, -0.014, 0, 0.272, 0.219],
-      [0.115, -0.012, 0, 0.292, 0.232],
-      [0.265, 0.008, 0, 0.301, 0.231],
-      [0.385, 0.021, 0, 0.291, 0.213],
+      [-0.234, -0.002, 0, 0.264, 0.224],
+      [-0.06, -0.028, 0, 0.294, 0.24],
+      [0.115, -0.028, 0, 0.314, 0.25],
+      [0.265, -0.006, 0, 0.32, 0.246],
+      [0.385, 0.011, 0, 0.305, 0.224],
       [0.502, 0.018, 0, 0.241, 0.186],
       [0.582, 0.011, 0, 0.165, 0.137],
       [0.63, 0.005, 0, 0.009],
@@ -406,9 +406,9 @@ function build(calf: boolean) {
       // Grizzled dorsal stripe, a dark flank border and lighter belly.
       const top = mix(saddle, brown, smoothstep(h, 0.33, 0.88))
       const border = -0.47 + 0.061 * Math.cos(11 * u) - 0.035 * Math.sin(u * 19)
-      let c = mix(top, umber, 1 - smoothstep(h, border - 0.15, border + 0.22))
+      let c = mix(top, umber, 0.62 * (1 - smoothstep(h, border - 0.15, border + 0.22)))
       c = mix(c, cream, 1 - smoothstep(h, border - 0.35, border - 0.14))
-      c = mix(c, ivory, 1 - smoothstep(u + 0.085 * h, 0.136, 0.221))
+      c = mix(c, ivory, 1 - smoothstep(u + 0.07 * h, 0.06, 0.15))
       c = mix(c, mantle, smoothstep(u + 0.053 * h, 0.56, 0.82))
       return mix(c, cream, smoothstep(u + 0.036 * h, 0.76, 0.98))
     },
@@ -434,11 +434,11 @@ function build(calf: boolean) {
   rig.loft(
     neck,
     [
-      [-0.185, 0, 0, 0.123, 0.137],
-      [-0.045, 0.003, 0, 0.248, 0.196],
-      [0.108, -0.018, 0, 0.263, 0.199],
-      [0.231, -0.034, 0, 0.238, 0.168],
-      [0.36, -0.016, 0, 0.19, 0.135],
+      [-0.185, -0.03, 0, 0.1, 0.12],
+      [-0.045, -0.018, 0, 0.226, 0.19],
+      [0.108, -0.036, 0, 0.282, 0.202],
+      [0.231, -0.062, 0, 0.266, 0.17],
+      [0.36, -0.042, 0, 0.217, 0.138],
       [0.459, 0.015, 0, 0.148, 0.117],
       [0.554, 0.018, 0, 0.123, 0.109],
       [0.628, 0.016, 0, 0.093, 0.092],
@@ -448,11 +448,11 @@ function build(calf: boolean) {
       const silk = mix(ivory, cream, smoothstep(h, -0.47, 0.13))
       const ridge = mix(mantle, brown, smoothstep(h, 0.66, 0.97))
       const ruff = mix(silk, ridge, smoothstep(h + u * 0.26, 0.22, 0.83))
-      const base = mix(saddle, mantle, smoothstep(h, -0.55, 0.12))
-      return mix(mix(base, ruff, smoothstep(u, 0.17, 0.5)), brown, smoothstep(u + 0.09 * h, 0.52, 0.83))
+      const base = mantle
+      return mix(mix(base, ruff, smoothstep(u, 0.17, 0.5)), mix(mantle, brown, smoothstep(h, -0.2, 0.7)), smoothstep(u + 0.09 * h, 0.52, 0.83))
     },
-    3740,
-    0.083,
+    4700,
+    0.105,
     26,
     { slope: 0.09, sway: (u) => [shoulder, 1 - smoothstep(u, 0.08, 0.39)] },
   )
@@ -470,9 +470,9 @@ function build(calf: boolean) {
       [0.066, -0.037, 0, 0.144, 0.119],
       [0.117, -0.045, 0, 0.111, 0.095],
       [0.164, -0.06, 0, 0.091, 0.082],
-      [0.232, -0.087, 0, 0.085, 0.078],
-      [0.291, -0.11, 0, 0.077, 0.08],
-      [0.329, -0.119, 0, 0.056, 0.066],
+      [0.232, -0.085, 0, 0.086, 0.08],
+      [0.291, -0.106, 0, 0.083, 0.084],
+      [0.329, -0.115, 0, 0.069, 0.074],
       [0.353, -0.124, 0, 0.017, 0.034],
     ],
     (u, h) => {
@@ -487,6 +487,8 @@ function build(calf: boolean) {
       const eye = smoothstep(u, 0.25, 0.38) * (1 - smoothstep(u, 0.43, 0.6))
       mask = mix(mask, seal, eye * (1 - smoothstep(Math.abs(arch - 0.03), 0, 0.17)))
       mask = mix(mask, mantle, eye * (1 - smoothstep(Math.abs(arch - 0.27), 0.03, 0.2)))
+      // The nose is furred to its tip, and paler than the bridge.
+      mask = mix(mask, 0xb9ab9a, 0.8 * smoothstep(u - 0.05 * h, 0.8, 0.93))
       return mix(mantle, mask, smoothstep(u + 0.06 * h, 0.07, 0.37))
     },
     1560,
@@ -494,7 +496,7 @@ function build(calf: boolean) {
     26,
     { density: 1.84, nap: 0.78, slope: -0.11, sway: (u) => [nape, 1 - smoothstep(u, 0.018, 0.26)] },
   )
-  rig.oval(head, 0x312b29, 0.321, -0.111, 0, 0.047, 0.044, 0.074, -0.34)
+  rig.oval(head, 0x8d7f72, 0.321, -0.109, 0, 0.049, 0.046, 0.074, -0.34)
   const jaw = rig.joint(head, 0.078, -0.115)
   rig.loft(
     jaw,
@@ -594,17 +596,17 @@ function build(calf: boolean) {
           [fold * 0.32, -0.349, 0, fore ? 0.044 : 0.057, 0.044],
           [fold * 0.06, -0.418, 0, 0.041, 0.036],
           [fore ? 0.001 : -0.006, -0.464, 0, 0.046, 0.036],
-          [0, -0.518, 0, 0.036, 0.032],
-          [-0.008, -0.624, 0, 0.031, 0.025],
-          [-0.014, -0.729, 0, 0.029, 0.026],
+          [0, -0.518, 0, 0.042, 0.037],
+          [-0.008, -0.624, 0, 0.037, 0.031],
+          [-0.014, -0.729, 0, 0.036, 0.032],
           [-0.017, -0.775, 0, 0.04, 0.037],
           [0, -0.818, 0, 0.042, 0.039],
           [0.01, -0.842, 0, 0.038, 0.031],
           [0.01, -0.859, 0, 0.009],
         ],
         (u, h) => {
-          const pelt = mix(saddle, fore ? 0xaa9277 : mix(saddle, brown, 0.46), smoothstep(u, 0.05, 0.21))
-          const dusk = mix(0x3c322c, 0x6c5845, smoothstep(h, 0.5, 1))
+          const pelt = mix(saddle, fore ? 0xb0a18e : mix(saddle, brown, 0.46), smoothstep(u, 0.05, 0.21))
+          const dusk = mix(0x5a4b40, 0x8a7763, smoothstep(h, 0.3, 1))
           const fringe = mix(pelt, cream, smoothstep(h, 0.41, 0.94) * smoothstep(u, 0.18, 0.34))
           return mix(
             mix(fringe, dusk, smoothstep(u - 0.02 * h, 0.187, 0.489)),
@@ -699,18 +701,22 @@ function breath(scene: Scene) {
     vertexShader: `
     layout(location=10) in vec3 shape;
     uniform float screenHeight;
-    out float opacity;
+    out float opacity;out vec2 drift;
     void main(){
+      drift=vec2(float(gl_VertexID)*3.7,shape.x*9.);
       vec4 view=modelViewMatrix*vec4(position,1.);
       gl_Position=projectionMatrix*view;
       gl_PointSize=clamp(screenHeight*projectionMatrix[1][1]*shape.x/max(.1,-view.z),1.,210.);
       opacity=shape.y;
     }`,
     fragmentShader: `
-      in float opacity;
+      in float opacity;in vec2 drift;
       void main(){
-        float edge=1.-smoothstep(.08,.5,length(gl_PointCoord-.5));
-        pixel=vec4(.69,.81,.97,edge*opacity);
+        // Curls thin the puff out unevenly as it cools.
+        vec2 q=gl_PointCoord-.5;
+        float curl=sin(q.x*13.+drift.x+2.*sin(q.y*9.-drift.y))*sin(q.y*12.-drift.x+drift.y);
+        float edge=1.-smoothstep(.0,.5,length(q)*(1.+.16*curl));
+        pixel=vec4(.69,.79,.92,edge*edge*(.8+.42*curl)*opacity);
         /*display*/
       }`,
   })

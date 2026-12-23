@@ -138,6 +138,8 @@ float block(int layer,vec3 n){
    sum+=layer==0?textureGrad(sunDepth,vec4(uv,0.,z),vec2(0.),vec2(0.)):textureGrad(indoorDepth,vec4(uv,float(layer-1),z),vec2(0.),vec2(0.));
  }
  float visible=.125*sum;
+ // The yard atlas ends in the open. Let long tree shadows fade out there.
+ if(layer==0)visible=mix(visible,1.,smoothstep(.27,.49,max(max(abs(at.x-.5),abs(at.y-.5)),at.z-.5)+.028*sin(worldSurface.x*.83+worldSurface.z*.41)+.019*sin(worldSurface.z*1.37-worldSurface.x*.52)));
  if(layer==0 && p.w>0. && visible>.0 && worldSurface.y<4.){
    // The animal atlas uses exactly the same sun transform at lower
    // resolution. Four bilinear comparisons soften moving silhouettes.

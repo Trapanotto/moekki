@@ -32,6 +32,7 @@ import { terrainLoad } from './terrainLoad.ts'
 import { grove, snowAtlas } from './grove.ts'
 import { factoryOptics, sensorFov, shoulderCamera } from '../camera.ts'
 import { heavens, lunarAxis } from './polar.ts'
+import { woodlight } from './woodlight.ts'
 import { lodge } from './lodge.ts'
 import { shoreLife } from './shore.ts'
 import { light, palette, textures } from './kit.ts'
@@ -98,11 +99,11 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   Object.assign(moon.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 0.1, far: 63 })
   moon.shadow.normalBias = 0.026
   moon.shadow.bias = -0.00018
-  moon.shadow.radius = 3
+  moon.shadow.radius = 4.5
   const ambient = new HemisphereLight(0x9dbeff, 0x4f5874, 1.12)
   const duskMoon = new Color(0xbfdbff),
     dayMoon = new Color(0xffe6d5),
-    winterDawn = new Color(0xe4beaf)
+    winterDawn = new Color(0xb9c4dc)
   const skyBlue = new Color(0x9dbeff),
     skyDay = new Color(0xe1f0ff)
   const night = new Color(0x365575),
@@ -294,13 +295,18 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     ambient.color.r -= 0.014 * aurora
     ambient.intensity = (0.773 + veil * 0.69) * (1 - 0.32 * midnight) + blue * 1.38 + peach * 0.15
     moon.intensity = (4.35 - veil * 3.82) * (1 - 0.48 * midnight - 0.5 * blue)
+    // Twilight comes from half the sky and leaves only broad, faint shadows.
+    moon.shadow.radius = 4.5 + 17 * blue
     if (scene.fog instanceof FogExp2) {
-      scene.fog.density = 0.0171 + veil * 0.041
+      // Dry arctic air. The far shore keeps its contrast until snow moves in.
+      scene.fog.density = 0.0044 + veil * 0.0537
       scene.fog.color.lerpColors(night, whiteout, veil)
       scene.fog.color.lerpColors(scene.fog.color, winterDawn, 0.34 * blue + 0.22 * peach)
       scene.fog.color.multiplyScalar(1 - 0.31 * midnight)
-      scene.fog.density += 0.003 * peach
+      scene.fog.density += 0.0008 * peach
     }
+    const lift = 1 - 0.3 * midnight + 0.95 * blue + 0.1 * veil
+    woodlight.value.set(lift * (1 + 0.24 * blue + 0.13 * peach), lift * (1 + 0.1 * blue), lift * (1 - 0.07 * peach))
     house(s, t, dt, weather.wind, action, weather.light.frost, stay.dish >= 0 ? stay.simmer : 0, stay.time(s))
     steamHouse(s, t, dt, weather.wind, action, weather.light.frost)
     yard.update(s, t, weather.wind, action)
@@ -349,6 +355,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
       !photo && !action && view?.mode === 'walk' && view.speed > 0.08,
       t,
       dt,
+      photo,
     )
     return nearby
   }

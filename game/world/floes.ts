@@ -44,7 +44,8 @@ export function iceGeometry() {
     indices: number[] = []
   for (const { x, z, r } of icePlates()) {
     const seed = random()
-    const n = 5 + Math.floor(random() * 4)
+    // Slivers stay simple. Broad pans carry enough corners to look worn.
+    const n = 4 + Math.round(19 * r) + Math.floor(random() * 2)
     const h = 0.014 + 0.055 * r + 0.015 * random()
     const squash = 0.48 + 0.52 * random()
     const a = tau * random()
@@ -54,10 +55,13 @@ export function iceGeometry() {
       uv.push(light, lip)
     }
     const start = xyz.length / 3
+    const turn = random() * tau,
+      lobe = random() * tau
     put(0, h + 0.004, 0, 1, 0)
     for (let j = 0; j < n; j++) {
       const b = ((j + 0.23 * random()) * tau) / n,
-        reach = r * (0.65 + 0.35 * random())
+        // Pans grind against each other until their corners are gone.
+        reach = r * (0.81 + 0.1 * Math.sin(2 * b + turn) + 0.055 * Math.sin(3 * b + lobe) + 0.035 * random())
       const dx = reach * Math.cos(b),
         dz = reach * squash * Math.sin(b)
       put(dx * 0.89, h, dz * 0.89, 0.93, 0.11)

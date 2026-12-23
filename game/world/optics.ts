@@ -89,6 +89,7 @@ void main(){
 export const opticsShader = `
 uniform vec2 size;
 uniform vec4 optics; // lens strength, detail, time, glare
+uniform float mount; // slide frame around photographs
 uniform sampler2D source;
 vec2 v;
 vec2 lensUV(vec2 uv){
@@ -142,7 +143,7 @@ float gate(vec2 uv){
   float mask=1.-smoothstep(-.014,.005,sdf+.008*p.x*p.y);
   float r=dot(p,p);
   float falloff=1.-.27*r*r/(.85+r);
-  return mix(1.,mask*falloff,optics.x);
+  return mix(1.,falloff,optics.x)*mix(1.,mask,mount);
 }
 vec3 develop(vec3 color,vec2 uv){
   float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))
@@ -158,12 +159,13 @@ uniform sampler2D measurements;
 vec3 starbursts(){
   if(optics.w<.5)return vec3(0.);
   vec3 sum=vec3(0.);
-  for(int i=1;i<=7;i++){
+  // The moon only blooms. Bare lamps keep a faint trace of the aperture.
+  for(int i=2;i<=7;i++){
     vec4 point=texelFetch(measurements,ivec2(i,0),0);
     if(point.z<.005)continue;
     vec2 q=(v-point.xy)*size/size.y;
     float r=length(q);
-    float reach=i==1?.174:.12;
+    float reach=.085;
     if(r>reach)continue;
     // Four pairs of diffraction spikes in the plane of the aperture.
     vec2 a=abs(mat2(.99156,-.12963,.12963,.99156)*q);
@@ -172,7 +174,7 @@ vec3 starbursts(){
     vec2 spike=exp(-sep/width);
     float power=point.z*(spike.x+.59*spike.y)*(1.-smoothstep(.0,reach,r));
     power*=smoothstep(.3,1.3,r/max(.0001,point.w))/(1.+48.*r);
-    sum+=power*(i==1?vec3(.83,.87,1.):vec3(1.08,.68,.31));
+    sum+=power*vec3(.38,.24,.11);
   }
   return sum;
 }

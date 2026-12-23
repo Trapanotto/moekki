@@ -102,32 +102,107 @@ export function heavens(scene: Scene, sky: Texture) {
                     stars(dome-2.1,338.,.15)*(.054+band*.24);
         return (points+cloud)*smoothstep(.091,.394,el);
       }
-      // Bright lower edge, overlapping folds and filaments with distinct drift speeds.
-      vec3 curtain(float x,float y,float k){
-        float t=time*.063+k*12.;
-        float tilt=.078+.12*sin(x*2.37+.45*t);
-        float u=x+.057*sin(x*5.+t)+.08*cos(x*3.1-t*.7)+tilt*y;
-        u+=.022*sin(22.*x-t*.62+.91*y)+.014*cos(31.*x+2.8*y-.34*t);
-        float bend=.133*sin(u*3.5-t*.51)+.055*sin(u*8.-t*.73)+.022*cos(17.*u+t)
-                +.092*(noise(vec2(u*13.,t*.34))-.5)+.014*cos(41.*u-t*.2);
-        float ripple=noise(vec2(u*46.+t,t*.83))-.5;
-        float h=y-(.248+.144*k+bend*.83+.021*ripple);
-        float wave=.20+.80*noise(vec2(u*6.+t*.86,t*.5));
-        float fibres=noise(vec2(u*147.+t*1.85,t*.46));
-        float threads=noise(vec2(u*475.-t*1.54,t+.62*y));
-        float ray=pow(fibres*.72+threads*.28,3.);
-        float gap=noise(vec2(24.*u+t*.41,y*2.8+.074*t));
-        float shafts=wave*(.53+.22*fibres+.12*threads+.14*cos(55.*u+t)+.74*ray)*(.56+.85*gap);
-        float edge=exp(-abs(h)*mix(128.,16.,smoothstep(-.009,.008,h)));
-        float w=smoothstep(-.034,.019,h)*exp(-max(0.,h)*(8.1-2.48*fibres));
-        float rim=exp(-abs(h+.007)*139.);
-        float fold=exp(-abs(h-.041-.028*sin(10.*u-t)-.011*ripple)*48.);
-        vec3 green=vec3(.088,1.11,.428);
-        vec3 crest=mix(green,vec3(.039,.436,.496),smoothstep(.012,.193,h));
-        vec3 tail=vec3(.198,.052,.371)*smoothstep(.067,.28,h)*exp(-abs(h-.26)*6.);
-        vec3 light=crest*(.526*edge+.651*w+.151*fold)+tail;
-        light+=vec3(.118,.326,.101)*rim+vec3(.049,.197,.193)*ray*w;
-        return shafts*light+vec3(.004,.072,.052)*exp(-abs(h)*5.)*wave;
+      // An auroral arc is a thin sheet of light, a hundred kilometres up and
+      // hundreds long. March the view ray through that layer. The sheet
+      // follows a warped line across the ground, so its folds, the pale
+      // lower hem and the converging rays all follow from perspective.
+      vec2 fold(vec2 q,float t){
+        q.x+=1.22*sin(q.y*1.33+t*1.1+.6)+.21*sin(q.y*3.1-t*1.9);
+        q.y+=.62*sin(q.x*.83-t*.8+.4)+.19*sin(q.x*2.05+t*1.4)+.045*sin(q.x*5.1-t*2.3);
+        return q;
+      }
+      // Mean of a thin sech^2 sheet between two samples. Integrating it
+      // keeps the ribbon smooth where one step is longer than its width.
+      float crossing(float a,float b,float w){
+        float span=b-a;
+        if(abs(span)<.02*w){a=1./cosh(min(1.2*abs(a)/w,20.));return a*a;}
+        return w*.8333*(tanh(1.2*b/w)-tanh(1.2*a/w))/span;
+      }
+      vec3 aurora(vec3 d){
+        if(d.y<.07)return vec3(0.);
+        float t=time*.021;
+        const int steps=40;
+        float dh=1.1/float(steps);
+        vec2 flat2=d.xz/d.y;
+        float px=length(fwidth(flat2));
+        vec3 sum=vec3(0.);
+        vec2 q0=fold(flat2,t);
+        vec2 m0=vec2(q0.y+3.05-.2*q0.x,q0.y+5.6+.3*q0.x);
+        for(int i=0;i<steps;i++){
+          vec2 q1=fold(flat2*(1.+float(i+1)*dh),t);
+          vec2 m1=vec2(q1.y+3.05-.2*q1.x,q1.y+5.6+.3*q1.x);
+          float sheet=2.1*crossing(m0.x,m1.x,.062);
+          float second=.42*crossing(m0.y,m1.y,.13);
+          float centre=m0.x+m1.x;
+          float veil=.04/(1.+1.1*centre*centre);
+          if(sheet+second+veil>.002){
+            // Shade the ribbon where the ray meets it, not at the step.
+            // Rays run through the full thickness of the sheet. Neighbouring
+            // steps extrapolate to the same centre line, or the curtain
+            // would show each step of the march as a faint layer.
+            vec3 way=second>sheet?vec3(m0.y,m1.y,.13):vec3(m0.x,m1.x,.062);
+            float gap=way.y-way.x;
+            float s=clamp(-way.x/(abs(gap)>1e-4?gap:1e-4),-1.,2.);
+            s=mix(.5,s,smoothstep(.3,1.2,abs(gap)/way.z));
+            float a=(float(i)+s)*dh;
+            vec2 q=fold(flat2*(1.+a),t);
+            float lively=noise(vec2(q.x*.83-t*.9,t*.7+3.));
+            float fine=1.-smoothstep(.01,.05,px);
+            float rays=mix(.5,noise(vec2(q.x*9.+t*2.,t*2.6)),.62)+(noise(vec2(q.x*25.-t*3.,t*3.1))-.5)*.4*fine;
+            // Looking along a fold, many rays overlap into an even glow.
+            rays=mix(.5,rays,smoothstep(.7,2.6,abs(gap)/way.z));
+            float striped=smoothstep(.42,.76,noise(vec2(q.x*.71+7.,t*.5)));
+            float hem=smoothstep(0.,.06,a);
+            float height=mix(8.,2.7,striped*rays);
+            float column=hem*exp(-a*height)*mix(1.,.3+2.3*rays*rays,striped*.8);
+            float strength=(sheet+second)*(.16+2.1*lively*lively)*column+veil*exp(-(float(i)+.5)*dh*3.)*(.35+.65*lively);
+            vec3 tone=mix(vec3(.22,1.,.42),vec3(.12,.62,.52),smoothstep(.12,.6,a));
+            tone=mix(tone,vec3(.4,.2,.5),smoothstep(.45,1.1,a)*.6*striped);
+            sum+=tone*strength;
+          }
+          m0=m1;
+        }
+        return sum*dh*2.6*pow(min(1./d.y,4.),.42)*smoothstep(.07,.2,d.y);
+      }
+      // Fells and forest on the horizon. They take their light from the sky
+      // behind them, so dusk, noon and an approaching front all agree.
+      float crest(vec2 n,float f,float seed){
+        return noise(n*f+seed)*.61+noise(n*f*2.31+seed*1.7)*.27+noise(n*f*5.3-seed)*.12;
+      }
+      // Value noise that closes on itself around the compass.
+      float ring(float turn,float y,float cells){
+        vec2 p=vec2(turn*cells,y),i=floor(p),f=fract(p);
+        f=f*f*(3.-2.*f);
+        float l=mod(i.x,cells),r=mod(i.x+1.,cells);
+        return mix(mix(hash(vec2(l,i.y)),hash(vec2(r,i.y)),f.x),mix(hash(vec2(l,i.y+1.)),hash(vec2(r,i.y+1.)),f.x),f.y);
+      }
+      vec3 fells(vec3 d,float el,vec3 air,float veil){
+        float turn=atan(d.x,-d.z)/6.2831853+.5;
+        vec2 n=normalize(d.xz+vec2(1e-5));
+        float px=max(fwidth(el),1e-4);
+        vec3 c=air;
+        vec3 glow=air+vec3(.012,.02,.034);
+        for(int i=0;i<3;i++){
+          float k=float(i);
+          float r=smoothstep(.3,.72,crest(n,1.9+1.1*k,11.3+7.9*k));
+          float top=(i==0?.02+.1*r:i==1?.012+.062*r:.004+.022*r);
+          // Single crowns only where they are wider than a pixel.
+          float fuzz=(noise(n*(240.+150.*k))-.5)*.0016+(noise(n*(610.+260.*k))-.5)*.0013;
+          top+=fuzz*(1.-smoothstep(.0011,.003,px))*(i==0?.35:1.);
+          float cover=smoothstep(-px*.7,px*.7,top-el);
+          if(cover<=0.)continue;
+          float patches=ring(turn,el*64.+k*9.,130.+40.*k)*.5+ring(turn,el*190.,411.+90.*k)*.3+ring(turn,el*620.,1310.)*.2;
+          // Bald, wind-packed summits rise above the last birches.
+          float bald=i==2?0.:smoothstep(.022,.066,el+.03*(patches-.5));
+          float mire=smoothstep(.56,.9,patches)*.3;
+          float slope=.8+.4*ring(turn+el*.35,3.+k,57.);
+          vec3 wood=glow*vec3(.3,.31,.36);
+          vec3 snowy=glow*vec3(.7,.79,.93)*slope;
+          vec3 rock=mix(wood,snowy,max(bald*.88,mire));
+          float haze=clamp((i==0?.5:i==1?.33:.16)+.18*exp(-max(el,0.)*90.)+veil,0.,1.);
+          c=mix(c,mix(rock,air,haze),cover);
+        }
+        return c;
       }
       vec3 lunar(vec3 d, vec3 skyColor) {
         vec3 axis=normalize(moonAxis);
@@ -139,9 +214,9 @@ export function heavens(scene: Scene, sky: Texture) {
         // Forward scatter is concentrated around the disc. Ice crystals
         // make a very faint, irregular lunar corona with a warmer outer rim.
         float halo=offset+dot(d.xz,vec2(.00085,-.00047));
-        skyColor+=vec3(.082,.117,.167)*exp(-haze*haze*.53)
-                  +silver*(.261*exp(-offset*49.)+.021*exp(-abs(halo-.059)*183.))
-                  +vec3(.013,.026,.042)*exp(-abs(halo-.052)*134.);
+        skyColor+=vec3(.06,.087,.126)*exp(-haze*1.15)
+                  +silver*(.261*exp(-offset*49.)+.012*exp(-pow((halo-.066)*52.,2.)))
+                  ;
         if(offset<radius+edge){
           vec3 x=normalize(cross(axis,vec3(0.,1.,0.))), y=cross(x,axis);
           vec2 p=vec2(dot(d,x),dot(d,y))/radius;
@@ -159,12 +234,15 @@ export function heavens(scene: Scene, sky: Texture) {
       void main(){
         vec3 d=normalize(dir);
         float a=atan(d.x,-d.z),el=asin(clamp(d.y,-1.,1.));
-        vec2 coord=vec2(.5+a/3.141593,.017+el*.87);
-        vec3 base=texture(sky,coord).rgb;
+        // The painted hills at the foot of the picture stay out of frame.
+        vec2 coord=vec2(.5+a/3.141593,max(.094,.017+el*.87));
+        // Blur the lowest rows, or single pixels of cloud would run down
+        // to the horizon as vertical streaks.
+        vec3 base=mix(textureLod(sky,vec2(coord.x,.15),6.5).rgb,texture(sky,coord).rgb,smoothstep(.1,.19,coord.y));
         base=mix(base,vec3(.002,.008,.037),smoothstep(.74,1.,coord.y));
-        base=base*vec3(.604,.635,.693)+vec3(.001,.004,.009);
+        base=mix(vec3(dot(base,vec3(.21,.71,.08))),base,.56)*vec3(.49,.52,.6)+vec3(.001,.004,.009);
         base*=1.-.46*smoothstep(.075,.51,el);
-        base+=vec3(.148,.054,.019)*exp(-abs(el-.049)*18.)*max(0.,cos(a+.48));
+        base+=vec3(.07,.03,.016)*exp(-abs(el-.02)*15.)*max(0.,cos(a+.48));
         base+=nightSky(d,el);
         base=lunar(d,base);
         base*=1.-.54*daylight.z;
@@ -173,13 +251,7 @@ export function heavens(scene: Scene, sky: Texture) {
         float haze=vapour(wind*vec2(2.1,4.7)-vec2(climate.x*.0026,0.));
         float cloud=smoothstep(.49,.856,haze)*smoothstep(.04,.128,el)*(1.-smoothstep(.13,.47,el));
         base+=vec3(.047,.035,.046)*cloud;
-        float f=smoothstep(.054,.175,el)*(1.-smoothstep(.92,1.45,el));
-        if(f>0.){
-          // Fade both branches together behind the viewer at the azimuth seam.
-          float az=sin(a*.5)*2.;
-          vec3 emission=curtain(az,el,0.)+curtain(az+.84,el,1.)*.31+curtain(az-.435,el+.19,2.)*.144;
-          base+=emission*f*activity*(.12+.88*smoothstep(-.6,.52,cos(a)))*smoothstep(-1.,-.88,cos(a));
-        }
+        base+=aurora(d)*activity*(1.-daylight.x);
         // Low stratocumulus moves faster than the high ice veil. Backlighting
         // from the aurora colours the windward edges through thin sections.
         vec2 lower=wind*vec2(2.41,3.66)-vec2(climate.x*.017,climate.x*.003);
@@ -213,6 +285,11 @@ export function heavens(scene: Scene, sky: Texture) {
         float dawn=daylight.x,rose=daylight.y;
         float rays=pow(lit,24.)*exp(-abs(el)*5.);
         vec3 twilight=mix(vec3(.77,.612,.564),vec3(.108,.285,.582),smoothstep(-.045,.43,el));
+        // Opposite the sun the shadow of the earth lies blue on the horizon,
+        // below the rose belt.
+        float away=smoothstep(.35,-.5,dot(d,south));
+        twilight=mix(twilight,vec3(.33,.43,.6),away*.86*(1.-smoothstep(.0,.15,el)));
+        twilight+=vec3(.1,.02,.02)*away*exp(-pow((el-.2)*9.,2.));
         twilight+=vec3(.302,.161,.078)*lit*exp(-abs(el)*9.);
         twilight=mix(twilight,vec3(.025,.115,.292),smoothstep(.39,1.45,el));
         twilight+=vec3(.21,.135,.108)*cloud+vec3(.47,.226,.09)*rays;
@@ -241,6 +318,7 @@ export function heavens(scene: Scene, sky: Texture) {
         mist+=dawn*vec3(.25,.27,.286)+rose*.12*vec3(1.,.48,.24);
         base=mix(base,mist,extinction);
         base=mix(base,vec3(.125,.212,.321),sheet*.71*exp(-abs(el)*4.5));
+        if(el<.13)base=fells(d,el,base,sheet*.8);
         pixel=vec4(base,1.);
         /*display*/
       }`,
@@ -380,14 +458,14 @@ export function heavens(scene: Scene, sky: Texture) {
             float bias=seed*5.6+sin(.53*climate.x+seed*102.)*.15;
             part=mat2(cos(bias),-sin(bias),sin(bias),cos(bias))*part;
             float bound=max(abs(part.y)*1.36,max(abs(part.x),dot(abs(part),vec2(.87,.71))));
-            float contour=bound-.316*seed+.06*noise(p*12.);
+            float contour=mix(bound,length(part)*1.13,.75)-.316*seed+.13*noise(p*3.7)+.05*noise(p*14.);
             float patchiness=smoothstep(.52-.19*freeze,.85,seed)*(1.-smoothstep(.88,2.04+1.34*freeze,depth));
             patchiness*=channel*(1.-slush)*(.22+.66*freeze)*smoothstep(.86,1.42,radial);
             float width=max(fwidth(contour),.003);
             float floe=patchiness*(1.-smoothstep(-width,width,contour));
             vec3 crust=ice*.68+vec3(.16,.15,.142)*broken+result*.25;
             result=mix(result,crust,floe);
-            result+=vec3(.124,.164,.185)*patchiness*exp(-abs(contour)*42.);
+            result+=vec3(.05,.066,.075)*patchiness*exp(-abs(contour)*42.);
           }
         }
         pixel=vec4(result,1.);
