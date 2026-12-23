@@ -2,23 +2,23 @@ import { DataTexture, SRGBColorSpace } from '../engine/index.ts'
 import { sequence, tau } from './kit.ts'
 
 // Scots pine seen from the side: a bare, slightly crooked stem, amber bark
-// towards the top and flat, snow-laden clouds of needles. Two individuals
+// towards the top and flat, snow-laden clouds of needles. Four individuals
 // share the sheet. The colour is bled under the cut-out so that the small
 // mip levels keep their pale snow instead of picking up a black fringe.
 export function pineSheet() {
-  const w = 768,
+  const w = 1536,
     h = 768,
-    cell = w / 2
+    cell = w / 4
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
   const c = canvas.getContext('2d', { willReadFrequently: true })!
   c.lineCap = 'round'
-  for (const tree of [0, 1]) {
+  for (const tree of [0, 1, 2, 3]) {
     const r = sequence(9177 + tree * 511)
     const mid = cell * (tree + 0.5)
     const sway = (u: number) =>
-      mid + (tree ? -1 : 1) * (13 * Math.sin(u * 3.1) + 7 * Math.sin(u * 7.3 + tree)) * u
+      mid + (tree % 2 ? -1 : 1) * (13 * Math.sin(u * 3.1) + 7 * Math.sin(u * 7.3 + tree)) * u
     const at = (u: number) => h - 4 - u * (h - 46)
     for (let i = 0; i < 90; i++) {
       const u = i / 90
@@ -37,14 +37,16 @@ export function pineSheet() {
       c.lineTo(sway(u + 0.014) - 5.4 * (1 - u), at(u + 0.014))
       c.stroke()
     }
-    const first = tree ? 0.36 : 0.24
+    const first = [0.52, 0.4, 0.6, 0.34][tree]
+    const thin = tree % 2 ? 1 : -1
     const clumps: number[][] = []
-    for (let i = 0; i < 31; i++) {
-      const f = i / 30
-      const u = first + (0.985 - first) * f ** 0.86
+    for (let i = 0; i < 25; i++) {
+      const f = i / 24
+      // Whorls crowd together and leave gaps of sky between them.
+      const u = first + (0.985 - first) * (f ** 0.86 + 0.034 * Math.sin(f * 19 + tree * 2.1))
       const side = i % 2 ? 1 : -1
       const spread = (0.16 + 0.84 * (1 - f) ** 0.7 * Math.min(1, 0.45 + 3 * f)) * cell * 0.43
-      const reach = side * spread * (0.3 + 0.72 * r())
+      const reach = side * spread * (0.3 + 0.72 * r()) * (side === thin ? 0.62 : 1)
       const x = sway(u) + reach,
         y = at(u) - Math.abs(reach) * (0.06 + 0.26 * f) + 12 * (r() - 0.5)
       c.strokeStyle = '#6a5144'
@@ -61,7 +63,7 @@ export function pineSheet() {
         const a = r() * tau,
           d = Math.sqrt(r())
         const px = x + Math.cos(a) * d * size * 1.22,
-          py = y + Math.sin(a) * d * size * 0.36
+          py = y + Math.sin(a) * d * size * 0.5
         const tone = 0.62 + 0.62 * r() - 0.25 * Math.sin(a) * d
         c.strokeStyle = `rgba(${[46, 64, 55].map((v) => Math.round(v * tone)).join()},.94)`
         c.lineWidth = 1.5
@@ -75,7 +77,7 @@ export function pineSheet() {
       for (let k = 0; k < size * 1.7; k++) {
         const t = 2 * r() - 1
         const px = x + t * size * 1.16
-        const top = y - size * 0.38 * Math.sqrt(1 - t * t)
+        const top = y - size * 0.5 * Math.sqrt(1 - t * t)
         const tone = Math.round(188 + 42 * r())
         c.fillStyle = `rgba(${tone - 9},${tone},${Math.min(255, tone + 15)},.9)`
         c.beginPath()

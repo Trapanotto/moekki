@@ -1,3 +1,4 @@
+import { roofSnow } from './roofsnow.ts'
 import { cushion, drape } from './textiles.ts'
 import { survey } from '../survey.ts'
 import {
@@ -311,7 +312,7 @@ function shell(root: Group, b: Batch, p: Palette) {
       b.box(bark(i), 0, 2.61 + 0.181 * i, s * 2, Math.max(0.05, 5.21 - 0.68 * i), 0.184, 0.17)
     const mid = 3.93 - 1.511 * slope
     b.board(p.smoked, s * 1.511, mid, -0.65, 3.484, 0.164, 6.28, 0.017, 0, 0, -s * pitch)
-    b.board(p.snow, s * 1.586, mid + 0.229, -0.65, 3.621, 0.321, 6.368, 0.104, 0, 0, -s * pitch)
+    b.add(roofSnow(3.7, 0.4, 6.5, s, s * 2.3), p.snow, s * 1.53, mid + 0.262, -0.65, 0, 0, -s * pitch)
     b.board(trim, s * 1.505, mid, -3.799, 3.392, 0.214, 0.081, 0.015, 0, 0, -s * pitch)
     for (let i = 0; i < 42; i++) {
       const u = 0.086 + 2.942 * rand(),
@@ -330,7 +331,6 @@ function shell(root: Group, b: Batch, p: Palette) {
       )
     }
   }
-  b.board(p.snow, 0, 4.149, -0.656, 0.471, 0.302, 6.355, 0.12)
   const sign = painted(640, 150, (c) => {
     c.fillStyle = '#392319'
     c.fillRect(0, 0, 640, 150)

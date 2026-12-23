@@ -65,12 +65,14 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
   const spray = (detailed: boolean) =>
     mergeGeometries(
       [-1, 1].map((side) => {
-        const g = new PlaneGeometry(1, 2, 3, detailed ? 2 : 1)
+        const g = new PlaneGeometry(1, 2, detailed ? 6 : 3, detailed ? 2 : 1)
         const { position: pts, uv } = g.attributes
         for (let j = 0; j < pts.count; j++) {
           const u = pts.getX(j) + 0.5,
             v = pts.getY(j)
-          const mid = [0.56, 0.64, 0.56, 0.21][j % 4]
+          const knot = Math.min(2, Math.floor(u * 3 + 1e-6))
+          const rib = [0.56, 0.64, 0.56, 0.21]
+          const mid = rib[knot] + (rib[knot + 1] - rib[knot]) * (u * 3 - knot)
           if (!v) uv.setY(j, mid)
           const ridge = spine(u)
           // Offset opposite fans so their tips do not meet in a mirror seam.
@@ -159,9 +161,15 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
         float crust=sin(2.41*drift.y-.63*drift.z+ridge)*.07+.087*ridge;
         diffuseColor.rgb*=mix(vec3(1.04,1.21,1.22),vec3(1.37,1.32,1.28),snow);
         diffuseColor.rgb*=1.+crust*snow*nearBranch;
+        // With distance these crowns take on the dull green of the forest.
+        float away=length(vViewPosition);
+        diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.21,.71,.08))*vec3(.9,1.01,1.17),.55*smoothstep(7.,28.,away));
+        // Up close, a spray seen from its edge would smear into a blade.
+        vec3 face=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
+        if(cut>0.)diffuseColor.a*=mix(smoothstep(.06,.24,abs(dot(face,normalize(vViewPosition)))),1.,smoothstep(2.,4.,away));
         // An extra optical gap for the lens when ducking under a low bough.
         if(length(vViewPosition)<.18) discard;
-        if(cut>0.)diffuseColor.a*=smoothstep(.16,.47,length(vViewPosition));
+        if(cut>0.)diffuseColor.a*=smoothstep(.34,.9,length(vViewPosition));
       #endif
     `,
     )
@@ -236,7 +244,7 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
     for (const indices of cells.values()) {
       const close = indices.filter((index) => {
         const m = matrices[index].elements
-        return m[13] < 3.47 && Math.hypot(m[12], m[14]) < 13.7 && index % 3 === 1
+        return m[13] < 3.47 && Math.hypot(m[12], m[14]) < 13.7 && index % 3 === 1 && Math.hypot(m[0], m[1], m[2]) > 0.55
       })
       const mesh = new InstancedMesh(close.length ? branch : canopy, foliage, indices.length)
       indices.forEach((index, i) => {

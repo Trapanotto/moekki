@@ -30,7 +30,7 @@ const fur = new SurfaceMaterial({ vertexColors: true, roughness: 1 })
 const guard = fur.clone()
 Object.assign(guard, { transparent: true, opacity: 0.76, depthWrite: false })
 const coat = new SurfaceMaterial({ vertexColors: true, roughness: 0.95, side: DoubleSide })
-const rust = 0xe16a25,
+const rust = 0xc8683a,
   umber = 0x6c3428,
   cream = 0xfff1db,
   boot = 0x281a1a

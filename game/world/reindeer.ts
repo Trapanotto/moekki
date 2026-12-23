@@ -318,12 +318,12 @@ function antlers(rig: Skeleton, head: Group, sign: number, calf: boolean) {
       y * (sign > 0 ? 1 : 0.965),
       z * sign,
       r,
-      d,
+      d ?? r * 0.68,
     ])
     rig.loft(
       head,
       rings,
-      (u, h) => mix(mix(0x735237, 0x987349, 0.5 + 0.5 * h), 0xe4cea8, smoothstep(u, 0.33, 0.96)),
+      (u, h) => mix(mix(0x705a47, 0x957e66, 0.5 + 0.5 * h), 0xc9b697, smoothstep(u, 0.62, 1)),
       0,
       0,
       9,
@@ -393,12 +393,12 @@ function build(calf: boolean) {
       [-0.655, 0.012, 0, 0.134, 0.129],
       [-0.563, 0.02, 0, 0.224, 0.183],
       [-0.407, 0.022, 0, 0.256, 0.218],
-      [-0.234, -0.002, 0, 0.264, 0.224],
-      [-0.06, -0.028, 0, 0.294, 0.24],
-      [0.115, -0.028, 0, 0.314, 0.25],
+      [-0.234, 0.016, 0, 0.25, 0.22],
+      [-0.06, -0.008, 0, 0.274, 0.234],
+      [0.115, -0.014, 0, 0.299, 0.244],
       [0.265, -0.006, 0, 0.32, 0.246],
-      [0.385, 0.011, 0, 0.305, 0.224],
-      [0.502, 0.018, 0, 0.241, 0.186],
+      [0.385, 0.027, 0, 0.316, 0.224],
+      [0.502, 0.042, 0, 0.265, 0.19],
       [0.582, 0.011, 0, 0.165, 0.137],
       [0.63, 0.005, 0, 0.009],
     ],
@@ -435,8 +435,8 @@ function build(calf: boolean) {
     neck,
     [
       [-0.185, -0.03, 0, 0.1, 0.12],
-      [-0.045, -0.018, 0, 0.226, 0.19],
-      [0.108, -0.036, 0, 0.282, 0.202],
+      [-0.045, -0.024, 0, 0.206, 0.182],
+      [0.108, -0.046, 0, 0.264, 0.198],
       [0.231, -0.062, 0, 0.266, 0.17],
       [0.36, -0.042, 0, 0.217, 0.138],
       [0.459, 0.015, 0, 0.148, 0.117],
@@ -454,7 +454,7 @@ function build(calf: boolean) {
     4700,
     0.105,
     26,
-    { slope: 0.09, sway: (u) => [shoulder, 1 - smoothstep(u, 0.08, 0.39)] },
+    { slope: 0.09, sway: (u) => [shoulder, 1 - smoothstep(u, 0.14, 0.62)] },
   )
   const head = rig.joint(neck, 0.595, 0.005)
   if (calf) head.scale.set(1.016, 1.107, 1.11)
@@ -587,39 +587,39 @@ function build(calf: boolean) {
       rig.loft(
         thigh,
         [
-          [0, 0.142, -s * 0.055, 0.024],
-          [0, 0.052, -s * 0.028, fore ? 0.126 : 0.148, 0.097],
-          [fold * 0.18, -0.068, -s * 0.013, fore ? 0.133 : 0.17, 0.094],
-          [fold * 0.41, -0.149, -s * 0.012, fore ? 0.112 : 0.146, 0.076],
-          [fold * 0.68, -0.213, -s * 0.005, fore ? 0.076 : 0.107, 0.065],
-          [fold * 0.72, -0.261, 0, fore ? 0.057 : 0.081, 0.056],
-          [fold * 0.32, -0.349, 0, fore ? 0.044 : 0.057, 0.044],
-          [fold * 0.06, -0.418, 0, 0.041, 0.036],
-          [fore ? 0.001 : -0.006, -0.464, 0, 0.046, 0.036],
-          [0, -0.518, 0, 0.042, 0.037],
-          [-0.008, -0.624, 0, 0.037, 0.031],
-          [-0.014, -0.729, 0, 0.036, 0.032],
+          [0, fore ? 0.05 : 0.142, -s * (fore ? 0.1 : 0.055), 0.024],
+          [0, fore ? 0.01 : 0.052, -s * (fore ? 0.088 : 0.028), fore ? 0.122 : 0.178, 0.114],
+          [fold * 0.18, -0.068, -s * (fore ? 0.055 : 0.013), fore ? 0.146 : 0.204, 0.118],
+          [fold * 0.41, -0.149, -s * (fore ? 0.026 : 0.012), fore ? 0.137 : 0.181, 0.103],
+          [fold * 0.68, -0.213, -s * 0.005, fore ? 0.101 : 0.134, 0.082],
+          [fold * 0.72, -0.261, 0, fore ? 0.075 : 0.099, 0.068],
+          [fold * 0.32, -0.349, 0, fore ? 0.057 : 0.069, 0.053],
+          [fold * 0.06, -0.418, 0, 0.049, 0.042],
+          [fore ? 0.001 : -0.006, -0.464, 0, 0.052, 0.042],
+          [0, -0.518, 0, 0.047, 0.041],
+          [-0.008, -0.624, 0, 0.041, 0.035],
+          [-0.014, -0.729, 0, 0.041, 0.037],
           [-0.017, -0.775, 0, 0.04, 0.037],
           [0, -0.818, 0, 0.042, 0.039],
           [0.01, -0.842, 0, 0.038, 0.031],
           [0.01, -0.859, 0, 0.009],
         ],
         (u, h) => {
-          const pelt = mix(saddle, fore ? 0xb0a18e : mix(saddle, brown, 0.46), smoothstep(u, 0.05, 0.21))
-          const dusk = mix(0x5a4b40, 0x8a7763, smoothstep(h, 0.3, 1))
+          const pelt = mix(saddle, fore ? mantle : mix(saddle, brown, 0.46), smoothstep(u, 0.05, 0.21))
+          const dusk = mix(0x6b5b4e, 0x9a8771, smoothstep(h, 0.3, 1))
           const fringe = mix(pelt, cream, smoothstep(h, 0.41, 0.94) * smoothstep(u, 0.18, 0.34))
           return mix(
-            mix(fringe, dusk, smoothstep(u - 0.02 * h, 0.187, 0.489)),
+            mix(fringe, dusk, smoothstep(u - 0.02 * h, fore ? 0.29 : 0.187, fore ? 0.55 : 0.489)),
             cream,
             smoothstep(u + h * 0.019, 0.805, 0.893),
           )
         },
-        0,
-        0,
-        12,
+        620,
+        0.034,
+        14,
         {
           nap: 0.82,
-          slope: 0.035,
+          slope: 0.42,
           density: 1.53,
           sway: (_, y) =>
             y < -0.318
@@ -892,7 +892,7 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
       }
       planted[i] = f
       const raised = walk * lift * 0.137 + rake * 0.11 * Math.max(0, Math.cos(time * 6))
-      const hoofY = ground(hip + forward, side + lateral) + 0.078 + raised
+      const hoofY = ground(hip + forward, side + lateral) + 0.032 + raised
       const hipY = height + hip * body.rotation.z
       const down = hipY - hoofY
       const drop = Math.hypot(lateral, down),

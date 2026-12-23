@@ -484,6 +484,9 @@ export function palette(m: Maps) {
     bumpScale: 0.015,
     roughness: 0.84,
   })
+  // The low eaves reach into the box that marks each room. Without this the
+  // snow on them would be lit as if it lay on the floor inside.
+  snow.outdoor = true
   return {
     standardFinish: standardFinish(m),
     yarn: m.yarn,

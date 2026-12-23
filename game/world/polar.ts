@@ -59,8 +59,9 @@ export function heavens(scene: Scene, sky: Texture) {
         `
       uniform sampler2D sky;
       uniform float time,activity,cover;
-      uniform vec4 daylight,climate;
+      uniform vec4 daylight,climate,haze;
       in vec3 dir;
+      vec3 groundAir(){return haze.rgb;}
       // Angularly stable points. The filter radius tracks a pixel in the current
       // projection, including the lower-resolution view reflected in the lake.
       vec3 stars(vec2 uv,float spacing,float density){
@@ -106,6 +107,8 @@ export function heavens(scene: Scene, sky: Texture) {
       // hundreds long. March the view ray through that layer. The sheet
       // follows a warped line across the ground, so its folds, the pale
       // lower hem and the converging rays all follow from perspective.
+      // The field lines lean, so an edge seen along a fold is never plumb.
+      vec2 lean(vec2 q,float a){return q*(1.+a)+vec2(.26,-.34)*a;}
       vec2 fold(vec2 q,float t){
         q.x+=1.22*sin(q.y*1.33+t*1.1+.6)+.21*sin(q.y*3.1-t*1.9);
         q.y+=.62*sin(q.x*.83-t*.8+.4)+.19*sin(q.x*2.05+t*1.4)+.045*sin(q.x*5.1-t*2.3);
@@ -129,7 +132,7 @@ export function heavens(scene: Scene, sky: Texture) {
         vec2 q0=fold(flat2,t);
         vec2 m0=vec2(q0.y+3.05-.2*q0.x,q0.y+5.6+.3*q0.x);
         for(int i=0;i<steps;i++){
-          vec2 q1=fold(flat2*(1.+float(i+1)*dh),t);
+          vec2 q1=fold(lean(flat2,float(i+1)*dh),t);
           vec2 m1=vec2(q1.y+3.05-.2*q1.x,q1.y+5.6+.3*q1.x);
           float sheet=2.1*crossing(m0.x,m1.x,.062);
           float second=.42*crossing(m0.y,m1.y,.13);
@@ -145,7 +148,7 @@ export function heavens(scene: Scene, sky: Texture) {
             float s=clamp(-way.x/(abs(gap)>1e-4?gap:1e-4),-1.,2.);
             s=mix(.5,s,smoothstep(.3,1.2,abs(gap)/way.z));
             float a=(float(i)+s)*dh;
-            vec2 q=fold(flat2*(1.+a),t);
+            vec2 q=fold(lean(flat2,a),t);
             float lively=noise(vec2(q.x*.83-t*.9,t*.7+3.));
             float fine=1.-smoothstep(.01,.05,px);
             float rays=mix(.5,noise(vec2(q.x*9.+t*2.,t*2.6)),.62)+(noise(vec2(q.x*25.-t*3.,t*3.1))-.5)*.4*fine;
@@ -318,7 +321,11 @@ export function heavens(scene: Scene, sky: Texture) {
         mist+=dawn*vec3(.25,.27,.286)+rose*.12*vec3(1.,.48,.24);
         base=mix(base,mist,extinction);
         base=mix(base,vec3(.125,.212,.321),sheet*.71*exp(-abs(el)*4.5));
-        if(el<.13)base=fells(d,el,base,sheet*.8);
+        // The same falling snow that hides the far shore hides the fells behind it.
+        float murk=1.-exp(-pow(cover*cover*10.5,2.));
+        if(el<.13)base=fells(d,el,base,max(sheet*.8,murk));
+        // Forest, water and cloud base dissolve into one and the same grey.
+        base=mix(base,groundAir(),murk*(1.-smoothstep(.02,.34,el)));
         pixel=vec4(base,1.);
         /*display*/
       }`,
@@ -357,7 +364,7 @@ export function heavens(scene: Scene, sky: Texture) {
         wakeShader +
         `
       uniform bool reflections;
-      uniform sampler2D tDiffuse;uniform vec4 boat,climate;uniform float cover,lakeWind; uniform vec4 daylight;
+      uniform sampler2D tDiffuse;uniform vec4 boat,climate;uniform float cover,lakeWind; uniform vec4 daylight,haze;
       uniform float time;
       in vec4 proj;in vec3 world;
       void main(){
@@ -380,18 +387,23 @@ export function heavens(scene: Scene, sky: Texture) {
         n+=.55*(noise(k*2.47-vec2(.17,.67)*time)-.5);
         n+=.47*(noise(k*vec2(6.3,5.8)+time*.62)-.5)*(.41+nearWave);
         n+=.077*sin(p.x*5.+p.y*17.+time*2.44+wind*9.3);
+        // The finest chop only roughens the surface. Were it to bend the
+        // mirror image as well, trees would fold into marbled loops.
+        float smoothN=n;
         n+=.059*sin(p.y*37.-p.x*8.-time*2.7+wind*11.8)*nearWave;
         n+=.127*(noise(vec2(21.,97.)*p+time*1.37)-.5)*nearWave;
         // Two crossing swell trains travel at different phase speeds.
         float swell=sin(dot(p,vec2(1.1,3.4))+time*2.85)+.47*sin(dot(p,vec2(3.86,-1.2))-time*3.3);
-        n=n*(.685+wind*.47+lakeWind*.19)+swell*.059*lakeWind+ripple;
+        float force=.685+wind*.47+lakeWind*.19;
+        smoothN=smoothN*force+swell*.059*lakeWind+ripple;
+        n=n*force+swell*.059*lakeWind+ripple;
         float lateral=noise(k*vec2(2.42,1.43)+time*.52)-.5;
         vec3 waves=vec3(0.);
         if(d<12. || length(off)<6.)waves=wavePacket(p,time);
         vec2 uv=proj.xy/proj.w;
         // Wind-aligned wavelets and the wakes share one reflection normal.
         vec3 normal=normalize(vec3(.027*lateral+.086*waves.x,1.,.156*n+.086*waves.y));
-        vec2 refractUV=vec2(.009*lateral,.044*n)+waves.xy*.029;
+        vec2 refractUV=vec2(.0045*lateral,mix(.044,.013,nearWave)*smoothN)+waves.xy*.029;
         uv+=clamp(refractUV*(.57+v.y),vec2(-.093),vec2(.093));
         // Filter the stretched reflection vertically along each capillary
         // wave. Keep a narrow horizontal footprint for slender silhouettes.
@@ -412,7 +424,9 @@ export function heavens(scene: Scene, sky: Texture) {
             +lanternTrail(ray,vec3(-9.2,1.136,-14.),world);
         }
         float fresnel=.12+.74*pow(1.-clamp(dot(v,normal),0.,1.),3.88);
-        vec3 diffuse=vec3(.003,.019,.041)*(1.+.57*n);
+        // Peat stains Inari's water. By day the deep parts look slate, not navy.
+        c=mix(c,vec3(dot(c,vec3(.21,.71,.08)))*vec3(.97,1.,1.06),.5*daylight.x);
+        vec3 diffuse=mix(vec3(.003,.019,.041),vec3(.016,.023,.029),daylight.x)*(1.+.57*n);
         vec3 foam=vec3(.16,.29,.34)*(.58*wash+cover*cover*.2)*smoothstep(.61,1.12,n)*(.34+.66*noise(p*45.+time*.38));
         diffuse=mix(diffuse,vec3(.095,.157,.244),cover*cover*smoothstep(2.,38.,d)*.72);
         vec3 result=diffuse+fresnel*(reflections?c:vec3(.033,.066,.111))+foam+vec3(.028,.054,.077)*waves.z;
@@ -468,6 +482,8 @@ export function heavens(scene: Scene, sky: Texture) {
             result+=vec3(.05,.066,.075)*patchiness*exp(-abs(contour)*42.);
           }
         }
+        // Distant water sinks into the same air as the shore behind it.
+        result=mix(haze.rgb,result,exp(-haze.w*haze.w*d*d));
         pixel=vec4(result,1.);
         /*display*/
       }`,

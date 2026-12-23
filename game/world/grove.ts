@@ -44,7 +44,7 @@ import {
 } from './snowprint.ts'
 import { boughs, clearance } from './branches.ts'
 import { berryBeds, willows } from './understory.ts'
-import { mineral } from './mineral.ts'
+import { boulder, mineral } from './mineral.ts'
 import { banks, lakesidePath } from './snowbanks.ts'
 import { Batch, sequence, random, type Maps, type Palette } from './kit.ts'
 import { island, northCoast, isleSnow, isleRadius } from '../region.ts'
@@ -154,7 +154,7 @@ export function snowAtlas(p: Palette) {
       diffuseColor.rgb*=1.+nearSnow*(crust-.66)*.78;
       diffuseColor.rgb*=mix(vec3(1.),vec3(.899,.93,.969),compacted);
       diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.62,.72),glaze)*(1.-.41*wet);
-      float reliefHeight=nearSnow*(edge*(.018+.011*mantle.x)+(.008*crust+.0012*dust.r)*(1.-.68*compacted))*(1.-.72*wet);
+      float reliefHeight=nearSnow*(edge*(.018+.011*mantle.x)+(.0045*crust+.0012*dust.r)*(1.-.68*compacted))*(1.-.72*wet);
       // Beyond the reach of single grains, wind crust and soft pockets
       // still break up an open slope. Mipmaps fade them with distance.
       vec2 windward=vec2(soil.x*.83+soil.y*.56,soil.y*.83-soil.x*.56);
@@ -167,7 +167,7 @@ export function snowAtlas(p: Palette) {
       const float span=.13;
       vec2 rise=vec2(
         .052*(texture(map,crestA+vec2(span*.055,0.)).r-sastrugi)+.03*(texture(map,crestB+vec2(span*.017,0.)).g-scour),
-        .052*(texture(map,crestA+vec2(0.,span*.19)).r-sastrugi)+.03*(texture(map,crestB+vec2(0.,span*.043)).g-scour))/span;
+        .078*(texture(map,crestA+vec2(0.,span*.19)).r-sastrugi)+.042*(texture(map,crestB+vec2(0.,span*.043)).g-scour))/span;
       float open=smoothstep(3.,11.,length(vViewPosition))*(1.-.8*compacted);
       // Overlapping, half-filled footprints break up the trodden floor.
       vec2 tread=soil*vec2(.61,.53)+.09*flow;
@@ -178,10 +178,9 @@ export function snowAtlas(p: Palette) {
         texture(map,tread+vec2(.03,0.)).g-hollow,
         texture(map,tread+vec2(0.,.03)).g-hollow)/.05;
       diffuseColor.rgb*=1.+trodden*(.34*(steps-.62));
-      diffuseColor.r*=1.+.05*trodden;
       vec2 broadSlope=open*vec2(dot(rise,dFdx(windward)),dot(rise,dFdy(windward)))
         +vec2(dot(pressed,dFdx(soil)),dot(pressed,dFdy(soil)));
-      diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.84,.885,.95),vec3(1.05,1.045,1.03),smoothstep(.42,.8,.5*sastrugi+.5*scour)),open);
+      diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.9,.93,.97),vec3(1.03,1.03,1.02),smoothstep(.42,.8,.5*sastrugi+.5*scour)),open);
       // Tiny facets fixed in world space glint only near their reflection angle.
       vec2 facet=soil*89.;
       vec2 iceCell=floor(facet);
@@ -449,11 +448,10 @@ export function grove(
     // The reindeer browse in a loop. Nothing may lie under their hooves.
     const loop = Math.hypot((x - pasture.x) / 1.61, (z - pasture.z) / 1.32)
     const clear = Math.abs(loop - 1) > 0.42 + r * 0.7
-    const stone = random() < 0.55 ? p.fieldstone : p.rock
+    random()
     if (clear) {
       shadeUnder(x, z, 0.21 + r * 1.5, 0.86)
-      mineral(brush, stone, x, y, z, r, r * 0.64, r * 0.79)
-      mineral(brush, p.snow, x, y + r * 0.31, z, r, r * 0.54, r * 0.81, true, 3)
+      boulder(brush, p, x, y - r * (r < 0.35 ? 0.24 : 0.08), z, r)
       edges.rock(x, z, r)
       if (r > 0.45) grounds.add(x, z, r * 1.26, r * 1.04)
     }

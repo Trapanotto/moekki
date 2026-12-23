@@ -3,7 +3,8 @@ import { snow, type Grounds, type Point } from '../grounds.ts'
 import { headland, summit, cove, signal, landing, isleSnow, paths, isleRadius } from '../region.ts'
 import { Batch, half, sequence, tau, light, glow, painted, type Palette } from './kit.ts'
 import { lantern } from './hearth.ts'
-import { mineral } from './mineral.ts'
+import { boulder, mineral } from './mineral.ts'
+import { roofSnow } from './roofsnow.ts'
 
 export function outposts(
   scene: Scene,
@@ -199,7 +200,7 @@ export function outposts(
       b.pole(p.bark, x + j * 0.56, y + 2.076, z - 0.655, 0.081, 4.35, half + 0.162)
     }
     b.board(p.smoked, x, y + 2.16, z - 0.66, 4.97, 0.117, 4.34, 0.021, 0, 0.162)
-    b.board(p.snow, x, y + 2.324, z - 0.637, 5.07, 0.265, 4.47, 0.093, 0, 0.162)
+    b.add(roofSnow(4.52, 0.36, 5.14, -1, x), p.snow, x, y + 2.366, z - 0.637, 0, half, 0.162)
     b.board(p.dark, x, y + 2.4, z - 2.81, 4.99, 0.25, 0.106)
     for (let j = 0; j < 76; j++) {
       const u = x + 4.82 * (rand() - 0.5),
@@ -265,7 +266,7 @@ export function outposts(
       for (let j = 0; j <= 3; j++) {
         const v = z + ((d - 0.18) * j) / 3
         b.pole(p.bark, x + side * 0.97, 0.17, v, 0.117, 1.19)
-        b.pole(p.snow, x + side * 0.97, 0.79, v, 0.13, 0.07)
+        b.oval(p.snow, x + side * 0.97, 0.772, v, 0.138, 0.046, 0.132, 14)
         b.pole(p.iron, x + side * 0.97, 0.648, v, 0.118, 0.054)
       }
     }
@@ -327,8 +328,7 @@ export function outposts(
       v = -61 + 9.62 * Math.cos(a)
     if (Math.abs(u - landing.x) < 2.91 || isleRadius(u, v) < 0.885) continue
     const r = 0.4 + rand() * 0.84
-    mineral(b, p.rock, u, -0.071, v, r, 0.52 * r, 0.94 * r, false, 2)
-    mineral(b, p.snow, u, 0.21 * r, v, 0.92 * r, 0.39 * r, 0.86 * r, true, 2)
+    boulder(b, p, u, -0.02, v, r, 0.62)
   }
   // Amber bands repeat along the same route that is printed on the map.
   for (const path of paths)

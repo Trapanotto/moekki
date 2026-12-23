@@ -300,13 +300,14 @@ function birch(seed: number, stems: number) {
       const p = (t: number) =>
         root
           .clone()
-          .addScaledVector(out, reach * (t + 0.07 * Math.sin(t * 6 + i)))
+          .addScaledVector(out, reach * (t + 0.07 * (Math.sin(t * 6 + i) - Math.sin(i))))
           .add(vec(0, reach * (rise * t * 1.25 - 0.62 * t ** 2.4), 0))
       const thin = girth(f) * 0.47 + 0.0011
       wood.tube(
-        [0, 0.3, 0.6, 1].map(p),
-        [thin, thin * 0.75, thin * 0.52, 0.0008],
-        5,
+        // The limb flares into a collar where it leaves the stem.
+        [0, 0.05, 0.13, 0.32, 0.6, 1].map(p),
+        [Math.min(girth(f) * 0.9, thin * 1.7), thin * 1.35, thin, thin * 0.75, thin * 0.52, 0.0008],
+        6,
         // Snow and rime lie on the upper side of each limb.
         (_, up) => (up > 0 ? [0.86, 0.92, 1] : [0.46, 0.44, 0.47]),
       )

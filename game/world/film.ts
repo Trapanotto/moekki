@@ -325,6 +325,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       // Nearest depth under radial distortion duplicates or skips texels.
       // Estimate the tangent on the source grid, choosing the continuous
       // side of each silhouette. Derivatives in display space alias in rings.
+      float contact=1.;
       if(p.z> -29.){
         vec2 pixelSize=1./size;
         vec2 dx=vec2(pixelSize.x,0.),dy=vec2(0.,pixelSize.y);
@@ -334,8 +335,16 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
         vec3 w=abs(b.z)<abs(a.z)?b:a;
         float gradient=max(abs(u.z),abs(w.z));
         float continuity=1.-smoothstep(1.8,4.,gradient*size.y/max(.05,-p.z));
-        c*=mix(1.,occlusion(p,normalize(cross(u,w)),grain*6.283),continuity);
+        // Far away the depth buffer only resolves whole triangles.
+        continuity*=1.-smoothstep(13.,27.,-p.z);
+        contact=mix(1.,occlusion(p,normalize(cross(u,w)),grain*1.3),continuity);
       }
+      // Every pixel turns its samples differently. Average each block of
+      // four, or soft shade would show the pattern as a woven screen.
+      vec2 odd=step(.5,fract(gl_FragCoord.xy*.5));
+      contact+=clamp(dFdx(contact)*(.5-odd.x),-.12,.12);
+      contact+=clamp(dFdy(contact)*(.5-odd.y),-.12,.12);
+      c*=contact;
       c=localContrast(c);
       vec3 halo=texture(lightMap,v).rgb;
       c=atmosphere(p,c)+volume(v,length(p))+starbursts();

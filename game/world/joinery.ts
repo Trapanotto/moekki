@@ -145,16 +145,7 @@ export function corners(b: Batch, p: Palette, a: number, f: number, h: number, s
         for (let j = 0; j < 4; j++) grain.setXY(j, du + grain.getX(j) * 0.74, dv + grain.getY(j) * 0.74)
         b.add(cap, end, x + X * (length + 0.001), y, z + Z * (length + 0.001), 0, yaw)
         if (i % 5 === 2)
-          b.oval(
-            p.snow,
-            x + X * (length - 0.048),
-            y + height * 0.46,
-            z + Z * (length - 0.048),
-            0.088,
-            0.019 + rnd() * 0.012,
-            0.084,
-            6,
-          )
+          b.board(p.snow, x + X * (length - 0.083), y + height * 0.49, z + Z * (length - 0.083), 0.16, 0.036 + rnd() * 0.02, 0.16, 0.017)
       }
     }
 }

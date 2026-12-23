@@ -1,3 +1,4 @@
+import { roofSnow } from './roofsnow.ts'
 import {
   BoxGeometry,
   CatmullRomCurve3,
@@ -356,11 +357,17 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
     for (let i = 0; i < 16; i++) {
       const h = 0.56 + j * 0.19,
         zz = -0.4 + i * 0.207
-      b.pole(p.rail, 7.98, h, zz, 0.11, 0.83, 0, half)
-      b.pole(p.end, 8.39 + random() * 0.06, h, zz, 0.091, 0.058, 0, half)
+      // No two billets share a girth, and none lies in a perfect row.
+      const odd = Math.sin(i * 12.99 + j * 78.23) * 43.7
+      const k = odd - Math.floor(odd)
+      const r = 0.086 + 0.027 * k,
+        lift = 0.021 * Math.sin(odd * 3),
+        out = 8.37 + random() * 0.06 + 0.04 * k
+      b.pole(p.rail, 7.98 + (out - 8.4), h + lift, zz, r, 0.83, 0, half)
+      b.pole(p.end, out, h + lift, zz, 0.84 * r, 0.058, 0, half, 0.84 * r, k > 0.5 ? 12 : 5)
     }
   b.box(p.dark, 7.97, 1.977, 1.18, 1.32, 0.086, 3.8, 0, 0, -0.16)
-  b.box(p.snow, 7.97, 2.073, 1.18, 1.38, 0.133, 3.83, 0, 0, -0.16)
+  b.add(roofSnow(1.52, 0.27, 4, 1, 4), p.snow, 7.97, 2.135, 1.18, 0, 0, -0.16)
   for (const [lx, lz, ht] of [
     [-1.12, 7.93, 0.64],
     [-4.97, -1.67, 0.64],

@@ -132,6 +132,8 @@ float block(int layer,vec3 n){
  vec3 at=clip.xyz/clip.w*.5+.5;
  if(any(greaterThan(abs(at-.5),vec3(.5))))return 1.;
  float z=at.z+p.y;
+ // The edge of the roof's long shadow blurs with its distance from the eaves.
+ if(layer==0)p.z*=1.+2.6*smoothstep(8.5,14.,worldSurface.z);
  float sum=0.;
  for(int i=0;i<8;i++){
    vec2 uv=at.xy+disk[i]*p.z;
@@ -174,7 +176,7 @@ void illuminate(vec3 n,vec3 view,bool indoor,vec3 center,vec3 boxSize){
  vec3 env=mix(vec3(.039,.041,.058),vec3(.143,.168,.205),r.y*.5+.5);
  env+=vec3(.63,.392,.171)*pow(max(0.,dot(r,normalize(vec3(.66,.31,.67)))),mix(24.,2.,surfaceRoughness));
  lightSum.indirectSpecular=mix(f0,vec3(1.),edge*.74)*env;
- if(dot(n,sunAxis)>0.)direct(n,view,sunAxis,sunTint*(indoor?indoorTransmission:block(0,n)));
+ if(dot(n,sunAxis)>0.)direct(n,view,sunAxis,sunTint*(indoor?indoorTransmission:block(0,n)*smoothstep(0.,.07,dot(n,sunAxis))));
  for(int i=0;i<lights;i++){
    vec3 ray=lightPosition[i].xyz-worldSurface;
    float d2=dot(ray,ray),range=lightPosition[i].w;

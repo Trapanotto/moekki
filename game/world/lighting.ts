@@ -593,7 +593,7 @@ if(worldSurface.y<3.37&&abs(worldSurface.x)<12.&&abs(worldSurface.z)<12.){
     float halo=band*(.21+.79*beam)*(1.-smoothstep(.49,1.11,p.y));
     bounce+=vec3(1.16,.483,.123)*halo*n.y;
   }
-  if(bounced)lightSum.indirectDiffuse+=albedo*bounce*(1.-smoothstep(3.1,3.37,p.y));
+  if(bounced)lightSum.indirectDiffuse+=albedo*bounce*(1.-smoothstep(2.2,3.37,p.y));
 }
 if(fineLight && !mirrored){
   vec3 n=normalize(worldNormal)*(gl_FrontFacing?1.:-1.);
@@ -601,12 +601,16 @@ if(fineLight && !mirrored){
   vec3 cellC=(cP+roomOffset)*roomScale, cellS=(sP+roomOffset)*roomScale;
   if(all(lessThan(abs(cP.xz-vec2(0.,.62)),vec2(3.82,4.41))) && cP.y<3.46){
     occ=visibility(cabinField,cellC,n,roomTexel);
+    // The grid ends below the ridge. Outside, let its contacts fade out
+    // before that height would draw a line across the snowy roof.
+    if(!interior)occ=mix(occ,1.,smoothstep(2.2,2.9,cP.y));
     if(cabinRoom) {
       occ*=sole(cabinField,cellC,n,roomTexel);
       lit=practical(cabinField,cellC,n,(vec3(-.24,2.29,.23)-cP)*roomScale,roomTexel);
     }
   }else if(all(lessThan(abs(sP.xz-vec2(0.,.62)),vec2(2.84,3.49))) && sP.y<3.24){
     occ=visibility(saunaField,cellS,n,roomTexel);
+    if(!interior)occ=mix(occ,1.,smoothstep(2.,2.7,sP.y));
     if(saunaRoom) {
       occ*=sole(saunaField,cellS,n,roomTexel);
       lit=practical(saunaField,cellS,n,(vec3(.084,1.68,.29)-sP)*roomScale,roomTexel);

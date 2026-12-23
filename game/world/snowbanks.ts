@@ -92,15 +92,15 @@ export function settledSnow(x: number, z: number, trail: number, fleck: number) 
     const stair = Math.max(dx - 1.22, Math.abs(dz - front - 0.24) - 0.255)
     const shoulder = smoothstep(stair, -0.04, 0.52)
     const corner = crest((dx - half) / 0.75) * crest((dz - front) / 0.94)
-    const depth = 0.093 + 0.067 * wind + 0.101 * billow + 0.055 * corner
-    const bank = crest((wall - 0.14 - 0.165 * billow) / (0.57 + 0.35 * wind))
+    const depth = 0.15 + 0.08 * wind + 0.101 * billow + 0.055 * corner
+    const bank = crest((wall - 0.07 - 0.13 * billow) / (0.57 + 0.35 * wind))
     y += bank * depth * shoulder
     // Hard ceiling beneath both floors, fading out beyond the fascia.
-    y = Math.min(y, h.floor - 0.053 + Math.max(0, wall - 0.085) * 0.91)
+    y = Math.min(y, h.floor - 0.053 + Math.max(0, wall - 0.085) * 2.3)
     const apron = 1 - smoothstep(stair, 0.073, 0.39)
     const packed = h.floor - 0.22 + 0.019 * billow + 0.008 * fleck
     y += (packed - y) * apron
-    shade *= 0.62 + 0.38 * smoothstep(Math.min(wall, stair), 0, 0.33)
+    shade *= 0.74 + 0.26 * smoothstep(Math.min(wall, stair), 0, 0.33)
   }
   // Settle powder against the log and block. Heat opens a shallow basin
   // between the dark ring of stones and the crest of refrozen slush.

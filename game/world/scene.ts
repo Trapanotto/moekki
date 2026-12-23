@@ -102,10 +102,10 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   moon.shadow.radius = 4.5
   const ambient = new HemisphereLight(0x9dbeff, 0x4f5874, 1.12)
   const duskMoon = new Color(0xbfdbff),
-    dayMoon = new Color(0xffe6d5),
-    winterDawn = new Color(0xb9c4dc)
+    dayMoon = new Color(0xf1e2e4),
+    winterDawn = new Color(0xbfc2d6)
   const skyBlue = new Color(0x9dbeff),
-    skyDay = new Color(0xe1f0ff)
+    skyDay = new Color(0xc6dcff)
   const night = new Color(0x365575),
     whiteout = new Color(0x6685a4)
   scene.add(ambient, moon)
@@ -299,9 +299,9 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     moon.shadow.radius = 4.5 + 17 * blue
     if (scene.fog instanceof FogExp2) {
       // Dry arctic air. The far shore keeps its contrast until snow moves in.
-      scene.fog.density = 0.0044 + veil * 0.0537
+      scene.fog.density = 0.0044 - 0.0009 * blue + veil * 0.0537
       scene.fog.color.lerpColors(night, whiteout, veil)
-      scene.fog.color.lerpColors(scene.fog.color, winterDawn, 0.34 * blue + 0.22 * peach)
+      scene.fog.color.lerpColors(scene.fog.color, winterDawn, 0.74 * blue + 0.22 * peach)
       scene.fog.color.multiplyScalar(1 - 0.31 * midnight)
       scene.fog.density += 0.0008 * peach
     }

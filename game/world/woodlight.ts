@@ -8,4 +8,9 @@ export function daylit(s: Shader) {
   s.vertexShader =
     'uniform vec3 woodlight;\n' +
     s.vertexShader.replace('worldSurface=(model', 'vColor*=woodlight;\n worldSurface=(model')
+  // A bough right in front of the eye thins out instead of smearing.
+  s.fragmentShader = s.fragmentShader.replace(
+    '/*pigment*/',
+    '/*pigment*/\n diffuseColor.a*=smoothstep(.22,.55,length(vViewPosition));',
+  )
 }

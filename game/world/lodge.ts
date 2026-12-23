@@ -11,7 +11,6 @@ import {
   UnlitMaterial,
   SurfaceMaterial,
   PlaneGeometry,
-  RoundedBoxGeometry,
   Scene,
   SphereGeometry,
   TorusGeometry,
@@ -22,6 +21,7 @@ import { corners, course, joinery, timber } from './joinery.ts'
 import { durations, envelope, smooth, type Gesture } from '../gesture.ts'
 import { homes } from '../grounds.ts'
 import type { Door, Evening } from '../evening.ts'
+import { roofSnow } from './roofsnow.ts'
 import { drift, entry } from './porch.ts'
 import { glassSurface } from './glass.ts'
 import { downlight } from './lighting.ts'
@@ -270,27 +270,8 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       depth = d + 2.14
     b.box(p.dark, mx, my, 0.51, length + 0.06, 0.22, depth, 0, 0, angle)
     b.box(p.light, mx, my - 0.034, f + 1.602, length + 0.22, 0.17, 0.09, 0, 0, angle)
-    const blanket = new RoundedBoxGeometry(length + 0.24, 0.406, depth + 0.19, 5, 0.172)
-    const pos = blanket.attributes.position
-    for (let j = 0; j < pos.count; j++) {
-      const u = pos.getX(j),
-        v = pos.getZ(j)
-      const exposed = Math.max(0, (s * u) / length + 0.5)
-      const bank = 0.045 * Math.sin(v * 2.2 + s * 3.6) + 0.027 * Math.cos(v * 4.8 + u * 3.7)
-      pos.setXYZ(
-        j,
-        u + s * exposed * bank,
-        pos.getY(j) +
-          0.038 * Math.sin(u * 3.4 + v * 2.7) +
-          0.025 * Math.cos(v * 7 - u) +
-          exposed * bank * 0.71,
-        v,
-      )
-      blanket.attributes.uv.setXY(j, u * 0.63, (v + pos.getY(j)) * 0.63)
-    }
-    blanket.computeVertexNormals()
+    const blanket = roofSnow(length + 0.24, 0.43, depth + 0.31, s, s * 1.7 + w)
     b.add(blanket, p.snow, mx, my + 0.261, 0.51, 0, 0, angle)
-    drift(b, p, mx, my + 0.224, f + 1.605, length + 0.256, 0.117, 0.183, 0, angle, s * a)
     for (let i = 0; i < 65; i++) {
       const t = random() * (a + 0.56)
       const top = peak - t * slope

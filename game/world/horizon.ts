@@ -131,7 +131,7 @@ export function treeCards(map: Texture, half: boolean, clock: { value: Vector2 }
           `st=uv;
         float flip=instanceMatrix[1].x;
         if(flip>0.)st.x=1.-st.x;` +
-            (half ? 'st.x=.5*(st.x+step(.5,fract(base.x*7.31+base.z*3.17)));' : '') +
+            (half ? 'st.x=.25*(st.x+floor(3.999*fract(base.x*7.31+base.z*3.17)));' : '') +
             'vColor*=.5+.86*uv.y;',
         )
     daylit(s)
@@ -184,9 +184,9 @@ export function horizon(scene: Scene, m: Maps, p: Palette, pines: Texture) {
     const depth = inland > 1.6 ? inland : 30
     const density = farForest(x, z)
     if (rnd() > 0.1 + 0.95 * Math.max(density, 0.8 * (1 - ease((depth - 2) / 14)))) continue
-    const pine = rnd() < 0.3 + 0.24 * Math.sin(x * 0.04 + z * 0.03)
+    const pine = rnd() < 0.46 + 0.3 * Math.sin(x * 0.04 + z * 0.03)
     const age = rnd()
-    const h = (2.6 + 7.4 * age ** 1.25) * (0.62 + 0.38 * ease(depth / 9)) * (rnd() < 0.05 ? 1.28 : 1)
+    const h = (2.6 + 7.4 * age ** 1.25) * (0.62 + 0.38 * ease(depth / 9)) * (rnd() < 0.05 ? 1.28 : 1) * (0.86 + 0.24 * Math.sin(x * 0.11 + 1.4) * Math.cos(z * 0.09))
     const w = h * (pine ? 0.33 + 0.11 * rnd() : 0.27 + 0.17 * rnd())
     const y = farHeight(x, z) - 0.2
     ;(pine ? firs : spruces).push({ x, y, z, w, h, tint: 0.62 + 0.62 * rnd() * rnd() + 0.1 * age, pine })

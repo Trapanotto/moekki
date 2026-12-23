@@ -25,7 +25,7 @@ import {
   radius,
 } from '../region.ts'
 import { Batch, sequence, tau, type Maps, type Palette } from './kit.ts'
-import { mineral } from './mineral.ts'
+import { boulder } from './mineral.ts'
 import { sway } from './sway.ts'
 import { woodlandWind } from './wind.ts'
 import { daylit } from './woodlight.ts'
@@ -82,9 +82,9 @@ function crown() {
     const n = 6 - Math.floor(f * 2)
     for (let j = 0; j < n; j++) {
       const a = 2.39 * l + (j * tau) / n + rand() * 0.37
-      const reach = 0.56 * (1 - 0.87 * f ** 1.31) * (0.66 + rand() * 0.42)
+      const reach = 0.56 * (1 - 0.87 * f ** 1.31) * (0.66 + rand() * 0.42) * (l < 2 ? 0.8 : 1)
       const y = 0.109 + 0.85 * f ** 0.93 + 0.046 * (rand() - 0.5)
-      const geo = new PlaneGeometry(1, 1, 6, 2)
+      const geo = new PlaneGeometry(1, 1, 6, 4)
       const pos = geo.attributes.position
       for (let k = 0; k < pos.count; k++) {
         const u = pos.getX(k) + 0.5,
@@ -94,7 +94,7 @@ function crown() {
         const high =
           y +
           d * (0.048 + 0.17 * f - 0.13 * Math.sin(u * Math.PI)) +
-          reach * (v * 0.205 - 0.16 * Math.abs(v)) -
+          reach * (v * 0.205 - 0.34 * v * v) -
           0.031 * u * (1 - f)
         pos.setXYZ(
           k,
@@ -179,17 +179,36 @@ export function backcountry(
           // Needles lose their green in twilight, as they do in the far cards.
           float dim=dot(diffuseColor.rgb,vec3(.21,.71,.08));
           diffuseColor.rgb=mix(vec3(dim)*vec3(.92,1.04,1.13),diffuseColor.rgb,.68);
-          vec3 face=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
-          diffuseColor.a*=smoothstep(.03,.2,abs(dot(face,normalize(vViewPosition))));`,
+          `,
         )
+      // Cards seen from the edge collapse into slivers. Their partner stays.
+      s.fragmentShader = s.fragmentShader.replace(
+        '/*pigment*/',
+        `/*pigment*/
+        vec3 face=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
+        diffuseColor.a*=smoothstep(${detail ? '.08,.32' : '.3,.62'},abs(dot(face,normalize(vViewPosition))));
+        ${detail ? '// The photograph runs off its sheet. Let twigs end before the border does.\n        diffuseColor.a*=smoothstep(.0,.07,min(st.y,1.-st.y))*smoothstep(.0,.06,1.-st.x);' : ''}`,
+      )
     }
   }
   const rng = sequence(891)
-  const trunks = new InstancedMesh(new CylinderGeometry(0.013, 0.131, 1, 7), p.bark, trees.length)
+  // The painted crowns further off already hide their stems.
+  const pole = p.bark.clone()
+  const finish = p.bark.customize
+  pole.customize = (s) => {
+    finish?.(s)
+    s.vertexShader = s.vertexShader.replace(
+      '/*deform*/',
+      `/*deform*/
+      float far=smoothstep(15.,22.,length(instanceMatrix[3].xz-cameraPosition.xz));
+      transformed.y=(transformed.y+.5)*(1.-.84*far)-.5;`,
+    )
+  }
+  const trunks = new InstancedMesh(new CylinderGeometry(0.013, 0.131, 1, 7), pole, trees.length)
   const card = new PlaneGeometry(1, 1, 2, 2)
   const v = card.attributes.position
   for (let i = 0; i < v.count; i++)
-    v.setXYZ(i, v.getX(i), v.getY(i) + 0.5, 0.12 * Math.cos(v.getX(i) * Math.PI))
+    v.setXYZ(i, v.getX(i), v.getY(i) + 0.5, 0.12 * Math.cos(v.getX(i) * Math.PI) * (0.5 - v.getY(i)))
   const far = new InstancedMesh(card, distant, 2 * trees.length)
   const close = new InstancedMesh(crown(), near, 400)
   const mat = new Matrix4(),
@@ -204,6 +223,12 @@ export function backcountry(
       ? new Color(0.285 * t.tint, 0.392 * t.tint, 0.495 * t.tint)
       : new Color(0.262 * t.tint, 0.392 * t.tint, 0.56 * t.tint)
   const stones = new Batch()
+  // On a slope a stone sits as deep as its lowest edge needs. The drift
+  // buries the uphill side.
+  const seated = (x: number, y: number, z: number, r: number) => {
+    const low = Math.min(snow(x + r, z), snow(x - r, z), snow(x, z + r), snow(x, z - r))
+    return y - 0.06 * r - Math.min(0.9 * r, 0.95 * Math.max(0, y - low))
+  }
   trees.forEach((tree, index) => {
     const { x, y, z, h, w } = tree
     if (Math.hypot(x, z) < radius + 2) grounds.scatter(x, z, 0.038 * h)
@@ -227,8 +252,7 @@ export function backcountry(
         v = z + 0.43
       if (pathDistance(u, v) < 1.83 || z < -40) return
       const base = snow(u, v)
-      mineral(stones, p.rock, u, base, v, r, 0.77 * r, 0.89 * r, false, 1)
-      mineral(stones, p.snow, u, base + 0.29 * r, v, 0.99 * r, 0.64 * r, 0.89 * r, true, 3)
+      boulder(stones, p, u, seated(u, base, v, r), v, r)
       shade(u, v, 1.4 * r, 0.76)
       if (r > 0.5) grounds.scatter(u, v, 1.35 * r)
     }
@@ -240,9 +264,6 @@ export function backcountry(
   // Frosted birches gather along the shore, beside the trails and at the
   // upper edge of the forest. Their saplings and a few buried boulders give
   // the open slopes a scale.
-  const granite = p.fieldstone.clone()
-  granite.color.set('#f1f4fa')
-  granite.outdoor = true
   const wild = sequence(70241)
   const open = (x: number, z: number, gap: number) =>
     Math.hypot(x, z) > 17 &&
@@ -279,36 +300,58 @@ export function backcountry(
       r = 0.34 + 0.75 * wild() ** 2
     if (!open(x, z, 2.4) || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.6)) continue
     const y = snow(x, z)
-    // Frosted granite, set well into the snow. Wind keeps one flank bare.
-    mineral(stones, granite, x, y + 0.02 * r, z, r, 0.62 * r, 0.84 * r, false, 2)
-    mineral(stones, p.snow, x + 0.13 * r, y + 0.24 * r, z + 0.1 * r, 1.04 * r, 0.52 * r, 0.93 * r, true, 3)
+    boulder(stones, p, x, seated(x, y, z, r), z, r)
     shade(x - 0.3 * r, z - 0.2 * r, 1.4 * r, 0.42)
     grounds.scatter(x, z, 0.9 * r)
+  }
+  // Rock and wind-clipped birch break through the snow of the headland.
+  for (const [dx, dz, r, h] of [
+    [6.4, 1.2, 0.95, 0],
+    [7.6, -1.6, 0.6, 1.5],
+    [5.7, -4.1, 0.42, 0],
+    [8.9, 2.7, 0, 3.6],
+    [-6.8, -1.1, 0.8, 1.2],
+    [9.6, -0.2, 0.5, 1.1],
+    [4.6, -5.6, 0, 0.9],
+  ]) {
+    const x = headland.x + dx,
+      z = headland.z + dz
+    if (z < shore(x) + 0.8) continue
+    const y = snow(x, z)
+    if (r) {
+      boulder(stones, p, x, seated(x, y, z, r), z, r, 0.8)
+      shade(x - 0.2 * r, z - 0.2 * r, 1.4 * r, 0.5)
+      grounds.scatter(x, z, 0.9 * r)
+    }
+    if (h) (h > 2 ? wood.birch : wood.sapling)(x + 0.5 * r, y - 0.05, z - 0.7 * r, h, dx * 2, 1)
   }
   stones.finish(scene, false)
   // Frozen willow shoots and low grass form irregular bands along the
   // waterline and the two shoulders of the trail. The tips follow the wind.
   const shoots = []
   const grass = sequence(1206)
-  for (let j = 0; j < 11; j++) {
+  for (let j = 0; j < 34; j++) {
     const a = grass() * tau,
       lean = 0.13 + 0.29 * grass(),
-      h = 0.3 + grass() * 0.67
+      h = 0.3 + grass() * 0.67,
+      root = 0.05 * grass() + 0.11 * (j / 34)
     const stalk = new PlaneGeometry(1, 1, 1, 3)
     const pos = stalk.attributes.position
     for (let k = 0; k < pos.count; k++) {
       const f = pos.getY(k) + 0.5
-      const r = 0.14 * grass() + 0.39 * (j / 11) + lean * f * f
-      const w = 0.032 * pos.getX(k) * (1 - 0.86 * f)
+      const r = root + lean * f * f
+      const w = 0.011 * pos.getX(k) * (1 - 0.86 * f)
       pos.setXYZ(k, r * Math.cos(a) - w * Math.sin(a), h * f, r * Math.sin(a) + w * Math.cos(a))
     }
     shoots.push(stalk)
   }
-  const stems = p.rail.clone()
+  const stems = p.light.clone()
+  // Bleached by frost. The timber scan underneath is far too warm.
+  stems.color = new Color(0.5, 0.72, 1.12)
   stems.side = DoubleSide
   stems.outdoor = true
   stems.lightingModel = fibreLight
-  stems.customize = sway('reed', clock, p.rail.map!)
+  stems.customize = sway('reed', clock, p.light.map!)
   const reeds = new InstancedMesh(mergeGeometries(shoots), stems, 1350)
   let n = 0
   for (let k = 0; k < 5100 && n < 1350; k++) {
@@ -319,6 +362,8 @@ export function backcountry(
     if (
       Math.hypot(x, z) < 16 ||
       distance < 1.16 ||
+      // Sedge stands in patches and leaves long stretches of shore bare.
+      (d < 4 && Math.sin(x * 0.37 + 1.3) + 0.7 * Math.sin(x * 0.91) < 0.15) ||
       (d > 3 && distance > 3 && grass() > 0.24) ||
       (Math.abs(x - 49) < 1.58 && z < 4)
     )
