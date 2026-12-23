@@ -144,7 +144,8 @@ test('walls prevent interaction and movement, an open door allows passing', () =
     s = arrive()
   assert.ok(!world.blocked(start.x, start.z, s))
   for (const id of ['cabin', 'sauna']) {
-    const { x, z, d } = homes[id]
+    const { z, d, door } = homes[id],
+      x = homes[id].x + door
     s.door[id] = false
     assert.ok(world.blocked(x, z + d / 2, s))
     assert.ok(!world.visible(x, z + d / 2 + 0.6, x, z, s, 'ladle'))
@@ -188,6 +189,7 @@ test('all stations can be targeted, including kettle and fire beneath it', () =>
     ['chop', 0.25, 6.6],
     ['candle', 4.2, 0.2],
     ['chair', 3.4, 1.4],
+    ['sofa', 7.1, -0.9],
     ['hearth', 3.54, -0.66],
     ['kiuas', -2.55, -5.71],
     ['bench', -2.1, -5.62],
@@ -259,4 +261,32 @@ test('older automatic brews continue after loading, staged logs and paused brewi
   assert.equal(migrated.brew, brewingTime)
   assert.equal(restore(encode({ ...migrated, kettle: 'water' })), null)
   assert.equal(restore(encode({ ...migrated, laid: { ...migrated.laid, pit: true } })), null)
+})
+
+test('the parlour can be walked from the door to the sofa and rests a player facing the lake', () => {
+  const world = new Grounds(),
+    s = arrive()
+  const path = [
+    [4, 2.2],
+    [4.75, 1.2],
+    [7.1, 1.2],
+    [7.1, -0.9],
+    [8.4, -0.85],
+  ]
+  for (let i = 1; i < path.length; i++)
+    for (let t = 0; t <= 1; t += 0.05) {
+      const x = path[i - 1][0] + t * (path[i][0] - path[i - 1][0]),
+        z = path[i - 1][1] + t * (path[i][1] - path[i - 1][1])
+      assert.ok(!world.blocked(x, z, s), x.toFixed(2) + ', ' + z.toFixed(2))
+      assert.equal(floor(x, z), homes.cabin.floor)
+    }
+  assert.ok(world.blocked(10, 0, s))
+  const p = walker(7.1, -0.9, 'sofa')
+  p.interact()
+  for (let i = 0; i < 120; i++) p.update(1 / 60, false)
+  assert.equal(p.view.mode, 'sofa')
+  assert.ok(Math.abs(Math.sin(p.view.yaw)) < 0.05 && Math.cos(p.view.yaw) > 0.99)
+  p.interact()
+  assert.equal(p.view.mode, 'walk')
+  assert.ok(!world.blocked(p.view.x, p.view.z, p.s))
 })

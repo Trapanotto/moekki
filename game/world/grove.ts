@@ -31,6 +31,8 @@ import {
   shore,
   snow,
   type Grounds,
+  aside,
+  lakeView,
 } from '../grounds.ts'
 import {
   SnowMarks,
@@ -353,6 +355,7 @@ export async function grove(
     const size = height * (0.35 + random() * 0.19)
     const angle = random() * Math.PI
     const tint = random() < 0.38 ? shade : spruce
+    if (lakeView(x, z)) return
     if (Math.hypot(x, z) < 17) {
       if (!branches.plant(x, y, z, height, size * (height < 3 ? 0.746 : 0.55))) return
       const reflectedWidth = Math.min(1.7 * clearance(x, z), size * 0.964)
@@ -410,11 +413,11 @@ export async function grove(
   for (let i = 0; i < 560 * 6; i++) random()
   const flurries: number[][] = []
   for (const [x, z, h] of [
-    [10.7, -3.6, 11],
-    [10.33, 0.83, 8.8],
-    [10.3, 2.9, 4.4],
+    [13.9, -4.3, 11],
+    [14.2, 0.6, 8.8],
+    [13.6, 3.7, 4.4],
     [12, 6, 9.4],
-    [7, -6, 8.6],
+    [12.4, -7.4, 8.6],
     [2.22, -6.02, 7.6],
     [1.96, -7.2, 4.6],
     [-6.19, -4.8, 5.1],
@@ -443,8 +446,9 @@ export async function grove(
   stems.customize = sway('bank', sedges, p.end.map!)
   const tufts = sequence(224)
   for (let i = 0; i < 440; i++) {
-    const x = (random() - 0.5) * 43,
-      z = shore(x) + random() ** 3 * 25
+    let x = (random() - 0.5) * 43
+    const z = shore(x) + random() ** 3 * 25
+    x = aside(x, z, 1.5)
     if (
       (Math.abs(x - dockX) < 1.46 && z < 0.6) ||
       onPier(x, z) ||
@@ -490,8 +494,9 @@ export async function grove(
   await pause(0.5)
   const trees = woods(scene, p)
   for (let i = 0; i < 70; i++) {
-    const x = (random() - 0.5) * 39,
-      z = shore(x) + random() * 27
+    let x = (random() - 0.5) * 39
+    const z = shore(x) + random() * 27
+    x = lakeView(x, z) && Math.abs(z) >= 5.3 ? x + 3.9 : aside(x, z, 2.5, 3)
     if (
       (x < 7 && z < 14) ||
       track(x, z) < 1.6 ||

@@ -14,7 +14,7 @@ test('precomputed occlusion volumes keep all three layers with one bit per voxel
   assert.deepEqual(
     fields.map((t) => [t.width, t.height, t.depth]),
     [
-      [192, 96, 224],
+      [256, 96, 224],
       [192, 96, 224],
       [224, 48, 240],
     ],

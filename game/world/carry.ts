@@ -342,6 +342,7 @@ export function handGesture(action?: Gesture) {
     case 'ridge':
     case 'jetty':
     case 'chair':
+    case 'sofa':
     case 'pier':
       return
     default:

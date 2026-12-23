@@ -10,6 +10,7 @@ import {
 import { Batch, glow, light, painted, sequence, half, tau, plain, type Palette, type Mat } from './kit.ts'
 import { cushion, drape, wool } from './textiles.ts'
 import { rugFold } from '../thaw.ts'
+import { parlourX, type Point } from '../grounds.ts'
 
 function carpet(b: Batch, p: Palette) {
   // Warp-faced raanu rug with offset weft, stepped diamonds and knotted fringe.
@@ -63,28 +64,38 @@ function carpet(b: Batch, p: Palette) {
     bumpScale: 0.03,
     roughness: 0.93,
   })
-  const rug = new PlaneGeometry(1.56, 2.34, 42, 88)
-  const pos = rug.attributes.position
-  for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i),
-      v = pos.getY(i)
-    pos.setZ(i, rugFold(u, v))
-  }
-  rug.computeVertexNormals()
-  b.add(rug, cloth, 0, 0.018, 0.11, -half)
-  for (let i = 0; i < 175; i++)
-    for (const end of [-1, 1]) {
-      const x = -0.776 + i * 0.0089,
-        z = 0.11 + end * 1.166
-      b.stick(
-        i % 3 ? p.linen : p.ash,
-        [x, 0.019, z],
-        [x + 0.024 * (rand() - 0.5), 0.005, z + end * (0.049 + rand() * 0.031)],
-        0.0038,
-        0.0023,
-        4,
-      )
+  // The parlour rug lies crosswise and was dyed in a cooler bath.
+  const cool = cloth.clone()
+  cool.color.set('#a9bcc4')
+  for (const [mat, cx, cz, turned] of [
+    [cloth, 0, 0.11, false],
+    [cool, parlourX, -0.93, true],
+  ] as const) {
+    const rug = new PlaneGeometry(1.56, 2.34, 42, 88)
+    const pos = rug.attributes.position
+    for (let i = 0; i < pos.count; i++) {
+      const u = pos.getX(i),
+        v = pos.getY(i)
+      pos.setZ(i, rugFold(u, v))
     }
+    rug.computeVertexNormals()
+    b.add(rug, mat, cx, 0.018, cz, -half, turned ? half : 0)
+    const at = (u: number, y: number, v: number): Point =>
+      turned ? [cx + v, y, cz - u] : [cx + u, y, cz + v]
+    for (let i = 0; i < 175; i++)
+      for (const end of [-1, 1]) {
+        const x = -0.776 + i * 0.0089,
+          z = end * 1.166
+        b.stick(
+          i % 3 ? p.linen : p.ash,
+          at(x, 0.019, z),
+          at(x + 0.024 * (rand() - 0.5), 0.005, z + end * (0.049 + rand() * 0.031)),
+          0.0038,
+          0.0023,
+          4,
+        )
+      }
+  }
 }
 function bed(base: Group, b: Batch, p: Palette) {
   for (const x of [0.787, 2.794]) {

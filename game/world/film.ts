@@ -139,13 +139,14 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       float depth=weather.x;
       float drift=weather.y;
       vec3 honey=vec3(1.,.434,.124);
-      vec2 cabin=abs(pos.xz-vec2(4.,0.))-vec2(3.2,2.8);
+      vec2 cabin=abs(pos.xz-vec2(5.4,0.))-vec2(4.6,2.8);
       vec2 sauna=abs(pos.xz-vec2(-2.2,-6.1))-vec2(2.2,1.8);
       float outside=smoothstep(-.33,.32,min(max(cabin.x,cabin.y),max(sauna.x,sauna.y)));
       if(outside<1. && shafts){
         float lampBeams;
         if(pos.z> -3.85){
           lampBeams=.077*shaft(vec3(3.78,2.798,.24)-pos,vec2(0.),ray,stop)
+            +.064*shaft(vec3(8.45,2.798,1.42)-pos,vec2(0.),ray,stop)
             +.041*shaft(vec3(2.799,3.25,-.683)-pos,vec2(-.25,-.22),ray,stop)
             +.041*shaft(vec3(5.825,3.25,.017)-pos,vec2(0.),ray,stop);
         }else{
@@ -186,7 +187,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       vec3 pos=cameraPose[3].xyz;
       float stop=length(p);
       vec3 ray=mat3(cameraPose)*p/stop;
-      vec2 cabin=abs(pos.xz-vec2(4.,0.))-vec2(3.2,2.8);
+      vec2 cabin=abs(pos.xz-vec2(5.4,0.))-vec2(4.6,2.8);
       vec2 sauna=abs(pos.xz-vec2(-2.2,-6.1))-vec2(2.2,1.8);
       vec2 refuge=abs(pos.xz-vec2(-26.,91.))-vec2(2.5,2.);
       float outside=smoothstep(-.33,.32,min(max(refuge.x,refuge.y),min(max(cabin.x,cabin.y),max(sauna.x,sauna.y))));

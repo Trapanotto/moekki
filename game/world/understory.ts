@@ -10,7 +10,7 @@ import {
   type Texture,
 } from '../engine/index.ts'
 import { fibreLight } from './fibreLight.ts'
-import { inHome, shore, snow, onPier, type Point } from '../grounds.ts'
+import { aside, inHome, shore, snow, onPier, type Point } from '../grounds.ts'
 import { Batch, sequence, tau, type Palette } from './kit.ts'
 import { sway } from './sway.ts'
 
@@ -24,7 +24,7 @@ export const willows = [
   [-6.11, -8.58, 0.79],
   [-11.83, -3.78, 0.75],
   [-12.44, 1.33, 0.84],
-  [8.89, 4.22, 0.74],
+  [12.3, 4.6, 0.74],
   [5.12, 9.83, 0.72],
   [-1.6, 11.39, 0.93],
   [-8.61, 9.75, 0.85],
@@ -38,7 +38,7 @@ export const berryBeds = [
   [-7.36, 3.76, 0.49],
   [-3.48, 5.78, 0.36],
   [-5.84, -4.07, 0.6],
-  [7.66, 3.54, 0.75],
+  [12.1, 3.1, 0.75],
   [9.41, -3.91, 1.01],
   [-10.4, 0.47, 0.81],
   [-2, 10.2, 0.75],
@@ -209,8 +209,9 @@ export function understory(scene: Scene, p: Palette, surface: { texture: Texture
   }
   for (const [x, z, h] of berryBeds) berries(x, z, h)
   for (let i = 0; i < 135; i++) {
-    const x = 34 * rnd() - 17,
-      z = shore(x) + rnd() * 23
+    let x = 34 * rnd() - 17
+    const z = shore(x) + rnd() * 23
+    x = aside(x, z, 1.8)
     if (
       inHome(x, z, 'sauna', 1.64) ||
       inHome(x, z, 'cabin', 1.8) ||
@@ -228,7 +229,7 @@ export function understory(scene: Scene, p: Palette, surface: { texture: Texture
     [-3.08, 6.21],
     [-4.23, 4.01],
     [-6.37, -4.91],
-    [8.34, 3.74],
+    [11.62, 3.94],
     [1.73, 8.88],
   ])
     sedge(x, z, 0.39)

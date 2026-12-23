@@ -1,4 +1,4 @@
-import { inHome, homes, clamp } from './grounds.ts'
+import { inHome, homes, parlourX, clamp } from './grounds.ts'
 import type { Evening, Door } from './evening.ts'
 export const printLimit = 16
 type Imprint = { x: number; z: number; yaw: number; mass: number; room: Door; age: number }
@@ -48,11 +48,15 @@ export function rugFold(u: number, v: number) {
 }
 export function soleHeight(room: Door, x: number, z: number) {
   const h = homes[room],
-    u = x - h.x,
+    u = x - h.x - h.door,
     v = h.z + 0.11 - z
   return (
     h.floor +
     0.003 +
-    (room === 'cabin' && Math.abs(u) < 0.78 && Math.abs(v) < 1.17 ? 0.018 + rugFold(u, v) : 0)
+    (room === 'cabin' && Math.abs(u) < 0.78 && Math.abs(v) < 1.17
+      ? 0.018 + rugFold(u, v)
+      : room === 'cabin' && Math.abs(u - parlourX) < 1.17 && Math.abs(z - h.z + 0.93) < 0.78
+        ? 0.026
+        : 0)
   )
 }

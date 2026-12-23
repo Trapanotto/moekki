@@ -40,6 +40,8 @@ Auf der Kommode am Fenster liegt eine kleine Ablage zwischen Kerzen und Zeitung.
 
 ## Holz und Wärme
 
+Die Seehütte hat neben dem Wohnraum mit Bett und Esstisch eine Wohnecke mit Bücherregal, Leselampe und Sofa. Schau auf das Sofa und drücke **E**, um dich mit Blick auf den See zu setzen.
+
 Die Seehütte kühlt aus, wenn der Kamin nicht brennt, bei offener Tür besonders schnell. In der Hütte stehen Temperatur und Holzvorrat oben links. Unter 9 °C siehst du drinnen deinen Atem, und die Scheiben vereisen.
 
 1. **Spalten** · Neben dem Hackklotz liegen anfangs fünf Stammstücke. Jedes ergibt zwei Scheite.

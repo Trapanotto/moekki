@@ -30,7 +30,7 @@ export function propagation(x: number, z: number, source: Point, open: Record<Do
     const through = inside !== other
     const outsideZ = inside ? b + dz : b
     const facing = outsideZ > d
-    const crossX = Math.abs(a + front * dx)
+    const crossX = Math.abs(a + front * dx - h.door)
     const doorPath = open[id] && through && facing
     const line = doorPath ? clamp((0.72 - crossX) / 0.36, 0, 1) : 0
     const bend = doorPath ? 0.42 / (1 + 0.29 * Math.max(0, crossX - 0.48) ** 1.45) : 0

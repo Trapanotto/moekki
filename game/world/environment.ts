@@ -148,7 +148,7 @@ export function environment(renderer: Renderer) {
   // Clear of the lamp, the stove and the furniture.
   const stands = [
     new Vector3(-6, 2.2, 6),
-    new Vector3(cabin.x - 0.35, cabin.floor + 1.45, cabin.z + 0.25),
+    new Vector3(cabin.x + cabin.door - 0.35, cabin.floor + 1.45, cabin.z + 0.25),
     new Vector3(sauna.x - 0.1, sauna.floor + 1.3, sauna.z + 0.45),
     new Vector3(forestCabin.x, forestCabin.floor + 1.5, forestCabin.z),
   ]

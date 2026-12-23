@@ -15,9 +15,20 @@ import {
 } from './region.ts'
 export type Point = [number, number, number]
 export const homes = {
-  cabin: { x: 4, z: 0, w: 6.4, d: 5.6, h: 2.88, floor: 0.54 },
-  sauna: { x: -2.2, z: -6.1, w: 4.4, d: 3.6, h: 2.43, floor: 0.44 },
+  // The entrance lies off the middle of the lake cabin. Its door is also the
+  // origin of everything built and furnished inside.
+  cabin: { x: 5.4, z: 0, w: 9.2, d: 5.6, h: 2.88, floor: 0.54, door: -1.4 },
+  sauna: { x: -2.2, z: -6.1, w: 4.4, d: 3.6, h: 2.43, floor: 0.44, door: 0 },
 }
+// Middle of the parlour windows, east of the cabin door.
+export const parlourX = 4.45
+// Trees leave a gap between the parlour window and the lake.
+export const lakeView = (x: number, z: number) =>
+  z < -2.8 && z > -13 && Math.abs(x - 8.45) < 0.9 - 0.24 * z
+// Stones and saplings scattered where the parlour stands move past its wall.
+// The plot without it was always clear.
+export const aside = (x: number, z: number, pad: number, reach = pad) =>
+  x > 7.2 && (x >= 7.2 + pad || Math.abs(z) >= 2.8 + pad) && inHome(x, z, 'cabin', reach) ? x + 3.9 : x
 export const doors: Door[] = ['cabin', 'sauna']
 export const dockX = -8.2
 // Opening view from the snow path, facing the sauna and the lakeshore.
@@ -44,6 +55,7 @@ export const targets: Partial<Record<Target, Point>> = {
   candle: [5.84, 1.56, 0.15],
   radio: [4, 1.74, -2.14],
   chair: [2.05, 1.05, 1.2],
+  sofa: [8.45, 1.04, 0.02],
   kiuas: [-3.54, 1.04, -6.98],
   ladle: [-2.48, 1.28, -7.22],
   vihta: [-0.288, 2, -7.618],
@@ -58,6 +70,7 @@ export const seats: Record<Seat, Point> = {
   ridge: [summit.x, snow(summit.x, summit.z) + 1.21, summit.z],
   jetty: [cove.x, 1.55, -9.19],
   chair: [2.05, 1.72, 1.2],
+  sofa: [8.45, 1.71, -0.06],
   bench: [-0.81, 1.98, -6.55],
   pier: [dockX, 1.37, -13.45],
   log: [-4.35, 1.34, 1.3],
@@ -116,7 +129,7 @@ export function deckHeight(x: number, z: number) {
     const depth = z - h.z - h.d / 2
     if (Math.abs(x - h.x) < h.w / 2 && depth > -h.d && depth < 1.24) return h.floor
     // Match the two wooden treads on both porches.
-    if (depth >= 1.24 && depth < 1.735 && Math.abs(x - h.x) < 1.115) {
+    if (depth >= 1.24 && depth < 1.735 && Math.abs(x - h.x - h.door) < 1.115) {
       return h.floor - (depth < 1.47 ? 0.035 : 0.114)
     }
   }
@@ -155,6 +168,7 @@ const grip: Partial<Record<Target, Point>> = {
   water: [0.24, 0.38, 0.24],
   radio: [0.44, 0.28, 0.23],
   chair: [0.36, 0.45, 0.4],
+  sofa: [0.93, 0.36, 0.4],
   candle: [0.12, 0.23, 0.11],
 }
 const stations: FocusTarget[] = (Object.keys(targets) as Target[]).map((id) => ({
@@ -227,15 +241,18 @@ export class Grounds {
   }
   constructor() {
     for (const id of doors) {
-      const { x, z, w, d } = homes[id]
+      const { x, z, w, d, door } = homes[id],
+        entrance = x + door
       this.add(x, z - d / 2, w, 0.2)
       for (const sign of [-1, 1]) {
         this.add(x + (sign * w) / 2, z, 0.2, d)
-        this.add(x + (sign * (w + 1.24)) / 4, z + d / 2, (w - 1.24) / 2, 0.2)
+        const side = w / 2 - sign * door
+        this.add(entrance + (sign * (side + 0.62)) / 2, z + d / 2, side - 0.62, 0.2)
         this.add(x + sign * (w / 2 - 0.18), z + d / 2 + 1.1, 0.18, 0.18)
-        if (id === 'cabin') this.add(x + sign * 2.05, z + d / 2 + 1.13, 2.06, 0.12)
+        if (id === 'cabin') this.add(entrance + (sign * (side + 0.9)) / 2, z + d / 2 + 1.13, side - 1.14, 0.12)
       }
-      this.add(x, z + d / 2, 1.24, 0.14, id)
+      if (id === 'cabin') this.add(entrance + 3.02, z + d / 2 + 1.1, 0.18, 0.18)
+      this.add(entrance, z + d / 2, 1.24, 0.14, id)
     }
     this.add(headland.x, headland.z, 2.38, 0.44)
     this.add(headland.x, headland.z + 1.04, 4.62, 0.24)
@@ -258,7 +275,14 @@ export class Grounds {
     this.add(2.71, -1.78, 0.62, 0.47)
     this.add(dockX - 0.72, -10.48, 0.42, 0.42)
     this.add(dockX, -13.28, 1.36, 0.38)
-    this.add(7.9, 1.18, 1.15, 3.6)
+    this.add(10.7, 2.32, 1.15, 3.6)
+    // Parlour: partition, sofa, low table, lamp, bookcase and chest.
+    this.add(7.09, -2.02, 0.1, 1.42)
+    this.add(8.45, 0.03, 2.06, 0.86)
+    this.add(8.45, -1.45, 1.12, 0.54)
+    this.add(9.6, -2.34, 0.3, 0.3)
+    this.add(9.77, 1.76, 0.38, 1.56)
+    this.add(8.45, 2.42, 1.14, 0.5)
   }
   blocked(x: number, z: number, s: Evening, ignoreVehicle = false, aloft = false) {
     if (!ignoreVehicle && this.vehicle?.contains(x, z)) return true
@@ -270,7 +294,7 @@ export class Grounds {
       return true
     for (const id of doors) {
       const h = homes[id]
-      if (s.door[id] && Math.abs(x - h.x + 0.636) < 0.27 && Math.abs(z - h.z - h.d / 2 - 0.69) < 0.78)
+      if (s.door[id] && Math.abs(x - h.x - h.door + 0.636) < 0.27 && Math.abs(z - h.z - h.d / 2 - 0.69) < 0.78)
         return true
     }
     return this.solids.some(

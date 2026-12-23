@@ -23,7 +23,7 @@ import { Batch, half, sequence, random, tau, type Palette } from './kit.ts'
 import { drift } from './porch.ts'
 import { mineral } from './mineral.ts'
 import { flames, lantern, vapor, billet, cut } from './hearth.ts'
-import { chopX, chopZ, dockX, pitX, pitZ, snow, type Grounds } from '../grounds.ts'
+import { homes, chopX, chopZ, dockX, pitX, pitZ, snow, type Grounds } from '../grounds.ts'
 import { envelope, type Gesture } from '../gesture.ts'
 import type { Evening } from '../evening.ts'
 
@@ -351,23 +351,24 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
   const splinters = new InstancedMesh(new BoxGeometry(0.042, 0.021, 0.034), p.light, 29)
   scene.add(splinters)
   splinters.frustumCulled = false
-  b.box(p.dark, 7.92, 0.435, 1.18, 0.93, 0.091, 3.61)
-  for (const v of [-1, 1]) b.box(p.dark, 7.95, 1.13, 1.18 + v * 1.77, 0.92, 1.44, 0.106)
+  const wall = homes.cabin.x + homes.cabin.w / 2
+  b.box(p.dark, wall + 0.72, 0.435, 2.32, 0.93, 0.091, 3.61)
+  for (const v of [-1, 1]) b.box(p.dark, wall + 0.75, 1.13, 2.32 + v * 1.77, 0.92, 1.44, 0.106)
   for (let j = 0; j < 7; j++)
     for (let i = 0; i < 16; i++) {
       const h = 0.56 + j * 0.19,
-        zz = -0.4 + i * 0.207
+        zz = 0.74 + i * 0.207
       // No two billets share a girth, and none lies in a perfect row.
       const odd = Math.sin(i * 12.99 + j * 78.23) * 43.7
       const k = odd - Math.floor(odd)
       const r = 0.086 + 0.027 * k,
         lift = 0.021 * Math.sin(odd * 3),
-        out = 8.37 + random() * 0.06 + 0.04 * k
-      b.pole(p.rail, 7.98 + (out - 8.4), h + lift, zz, r, 0.83, 0, half)
+        out = wall + 1.17 + random() * 0.06 + 0.04 * k
+      b.pole(p.bark, out - 0.42, h + lift, zz, r, 0.83, 0, half)
       b.pole(p.end, out, h + lift, zz, 0.84 * r, 0.058, 0, half, 0.84 * r, k > 0.5 ? 12 : 5)
     }
-  b.box(p.dark, 7.97, 1.977, 1.18, 1.32, 0.086, 3.8, 0, 0, -0.16)
-  b.add(roofSnow(1.52, 0.27, 4, 1, 4), p.snow, 7.97, 2.135, 1.18, 0, 0, -0.16)
+  b.box(p.dark, wall + 0.77, 1.977, 2.32, 1.32, 0.086, 3.8, 0, 0, -0.16)
+  b.add(roofSnow(1.52, 0.27, 4, 1, 4), p.snow, wall + 0.77, 2.135, 2.32, 0, 0, -0.16)
   for (const [lx, lz, ht] of [
     [-1.12, 7.93, 0.64],
     [-4.97, -1.67, 0.64],

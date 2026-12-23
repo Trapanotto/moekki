@@ -89,7 +89,7 @@ export function settledSnow(x: number, z: number, trail: number, fleck: number) 
       front = h.d * 0.5 + 1.24
     const wall = Math.max(dx - half, Math.abs(dz - 0.62) - h.d * 0.5 - 0.62)
     if (wall > 1.7) continue
-    const stair = Math.max(dx - 1.22, Math.abs(dz - front - 0.24) - 0.255)
+    const stair = Math.max(Math.abs(x - h.x - h.door) - 1.22, Math.abs(dz - front - 0.24) - 0.255)
     const shoulder = smoothstep(stair, -0.04, 0.52)
     const corner = crest((dx - half) / 0.75) * crest((dz - front) / 0.94)
     const depth = 0.15 + 0.08 * wind + 0.101 * billow + 0.055 * corner
@@ -337,7 +337,7 @@ export function banks(scene: Scene, p: Palette, pos: BufferAttribute, stride: nu
       // each board stays clear of the door swing and the walking line.
       for (let j = 0; j < 2; j++) {
         const y = h.floor - 0.0345 - j * 0.079
-        const center = h.x + s * (0.962 + j * 0.105)
+        const center = h.x + h.door + s * (0.962 + j * 0.105)
         const z = h.z + h.d * 0.5 + 1.35 + j * 0.232
         for (let k = 0; k < 12; k++) {
           const x = center - s * rand() ** 2 * 0.46
@@ -354,7 +354,7 @@ export function banks(scene: Scene, p: Palette, pos: BufferAttribute, stride: nu
       }
       for (let i = 0; i < 27; i++) {
         const r = rand() ** 2 * 0.17 + 0.035
-        const x = h.x + s * (1.28 + r + rand() * (h.w / 2 - 1.65))
+        const x = h.x + h.door + s * (1.28 + r + rand() * (h.w / 2 - s * h.door - 1.65))
         powder(x, h.z + h.d / 2 + 1.41 + rand() * 0.5, r, rand() * 0.78)
       }
     }

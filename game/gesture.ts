@@ -20,6 +20,7 @@ export const durations = {
   ladder: 0.94,
   boat: 0.78,
   chair: 0.4,
+  sofa: 0.4,
   log: 0.4,
   shelter: 0.4,
   ridge: 0.4,

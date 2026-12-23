@@ -1,7 +1,7 @@
 import { Group, Scene, SpotLight, Vector3, Vector4 } from '../engine/index.ts'
 import { propLighting } from './propLight.ts'
 import { occupancy } from '../engine/volume.ts'
-import { homes } from '../grounds.ts'
+import { homes, parlourX } from '../grounds.ts'
 import { forestCabin } from '../region.ts'
 import { Batch, type Palette } from './kit.ts'
 
@@ -57,6 +57,7 @@ float practical(highp sampler3D field, vec3 voxel, vec3 n,vec3 delta, vec3 inv){
 const vec3 roomScale=vec3(24.);
 const vec3 roomOffset=vec3(4.,.5,4.);
 const vec3 roomTexel=1./vec3(192.,96.,224.);
+const vec3 cabinTexel=1./vec3(256.,96.,224.);
 uniform vec3 saunaOrigin, cabinOrigin;
 uniform vec4 fireLight;
 // Lodge and sauna entries, remote refuge door and table candle.
@@ -68,7 +69,17 @@ float segmentDistance(vec3 p,float halfWidth) {
 }
 `
 
-export const panes = `
+// The parlour extends the lake cabin to the east of its door. All lengths
+// are relative to the door, like the furniture.
+export const cabinShape = `
+const float cabinMid=${(-homes.cabin.door).toFixed(3)};
+const float cabinHalf=${(homes.cabin.w / 2).toFixed(3)};
+const float cabinEast=${(homes.cabin.w / 2 - homes.cabin.door).toFixed(3)};
+const float parlourPane=${parlourX.toFixed(3)};
+const vec3 parlourLamp=vec3(${parlourX.toFixed(3)},2.28,1.42);
+`
+
+export const panes = cabinShape + `
 // Signed distance to the opening in the plane of the wall. A distant
 // receiver sees softer muntin shadows as the source subtends a larger
 // fraction of each pane.
@@ -111,6 +122,7 @@ float moonMask(vec3 p,vec3 dir,bool sauna){
      +moonPane((p-vec3(-2.2,1.512,.24)).zyx,dir.zyx,vec2(.575,.55),false);
  }
  return moonPane(p-vec3(0.,1.505,-2.8),dir,vec2(.86,.665),true)
+   +moonPane(p-vec3(parlourPane,1.505,-2.8),dir,vec2(.86,.665),true)
    +moonPane((p-vec3(-3.2,1.505,-.15)).zyx,dir.zyx,vec2(.86,.665),true);
 }
 // Trace only to the first wall, even when looking through the side pane.
@@ -174,7 +186,7 @@ float windowVisibility(highp sampler3D cabin,highp sampler3D bath,bool sauna,vec
    float s=.079+.062*float(i)+.032*float(i*i);
    float weight=1.-smoothstep(end-.09,end+.015,s);
    if(weight<=0.||obstruction>1.)break;
-   vec3 at=(coord+s*axis*24.)/vec3(192.,96.,224.);
+   vec3 at=(coord+s*axis*24.)/vec3(sauna?192.:256.,96.,224.);
    float level=.57+.23*float(i);
    obstruction+=(sauna?textureLod(bath,at,level).r:textureLod(cabin,at,level).r)*weight;
  }
@@ -313,7 +325,8 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
   // Floor bounce stays warm underneath chairs and cool light from the snow
   // catches the ceiling and the varnished edges facing the windows.
   c+=vec3(.178,.086,.039)*max(-n.y,0.)*exp(-max(.0,p.y)*.42);
-  float throughPane=exp(-abs(p.x)*.95-abs(p.z+(sauna?1.7:2.7))*.83);
+  float across=sauna?abs(p.x):min(abs(p.x),abs(p.x-parlourPane));
+  float throughPane=exp(-across*.95-abs(p.z+(sauna?1.7:2.7))*.83);
   vec3 sky=vec3(.29,.51,.96) * (.32+.52*min(1.,sunTint.b*.29))+.362*skyLight;
   // Snow outside makes the lower portion of the pane an extended source.
   // Bounce this onto the ceiling and sill, retaining the actual sky hue.
@@ -355,12 +368,27 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
     // its shade, leaving the beams at the edge of the room in shadow.
     c+=vec3(.68,.283,.085)*max(.0,-n.y)*smoothstep(2.3,2.72,p.y)
        /(1.+dot(pendant.xz,pendant.xz)*1.63);
+    // The parlour lamp, and its light returned by the rug and the sofa.
+    vec3 second=parlourLamp-p;
+    float below=max(.0,second.y);
+    float pool=1.-smoothstep(.18+.25*below,.36+.56*below,length(second.xz));
+    c+=vec3(.67,.37,.169)*pool*max(0.,dot(normalize(second),n))
+       *smoothstep(.04,.24,below)/(1.+.318*dot(second,second));
+    c+=vec3(.68,.283,.085)*max(.0,-n.y)*smoothstep(2.3,2.72,p.y)
+       /(1.+dot(second.xz,second.xz)*1.63);
+    vec3 fromSofa=p-vec3(parlourPane,.2,-.3);
+    float sofaView=max(0.,dot(-fromSofa,n)*inversesqrt(.01+dot(fromSofa,fromSofa)));
+    c+=vec3(.319,.127,.037)*(.12+.88*sofaView)/(1.+dot(fromSofa,fromSofa)*.61);
+    vec3 fromReading=p-vec3(5.6,1.5,-2.34);
+    c+=vec3(.21,.105,.038)/(1.+dot(fromReading,fromReading)*1.48);
+    c+=sky*1.42*windowFill(p-vec3(parlourPane,1.5,-2.68),n,vec2(.9,.62));
+    c+=vec3(.438,.258,.145)*windowFill(p-vec3(parlourPane,1.505,2.72),n,vec2(.72,.65));
     c+=sky*1.42*windowFill(p-vec3(0.,1.5,-2.68),n,vec2(.9,.62));
     c+=sky*1.09*windowFill((p-vec3(-3.1,1.48,-.15)).zyx,n.zyx,vec2(.78,.72));
     float distanceToBed=length(max(abs(p.xz-vec2(1.779,-1.94))-vec2(1.055,.496),vec2(0.)));
     float distanceToDesk=length(max(abs(p.xz-vec2(1.84,.15))-vec2(.569,.327),vec2(0.)));
     c*=1.-.8*(1.-smoothstep(.0,.72,p.y))*exp(-min(distanceToBed,distanceToDesk)*4.7);
-    c+=sky*1.04*windowFill((p-vec3(3.1,1.49,.15)).zyx,n.zyx,vec2(.8,.69));
+    c+=sky*1.04*windowFill((p-vec3(cabinEast-.1,1.49,.15)).zyx,n.zyx,vec2(.8,.69));
     vec3 porchPoint=vec3(abs(p.x)-1.87,p.y-1.505,p.z-2.72);
     c+=vec3(.438,.258,.145)*windowFill(porchPoint,vec3(sign(p.x)*n.x,n.yz),vec2(.72,.65));
   }
@@ -386,14 +414,15 @@ const roomInfo = `
 vec3 sP=worldSurface-saunaOrigin;
 vec3 cP=worldSurface-cabinOrigin;
 bool saunaRoom=all(lessThan(abs(sP.xz),vec2(2.135,1.735))) && sP.y<2.398 && sP.y>-.033;
-bool cabinRoom=all(lessThan(abs(cP.xz),vec2(3.135,2.735))) && cP.y<2.848 && cP.y>-.033;
+bool cabinRoom=all(lessThan(abs(cP.xz-vec2(cabinMid,0.)),vec2(cabinHalf-.065,2.735))) && cP.y<2.848 && cP.y>-.033;
 bool interior=saunaRoom||cabinRoom;
 const vec3 hutOrigin=vec3(${forestCabin.x.toFixed(2)},${forestCabin.floor.toFixed(2)},${forestCabin.z.toFixed(2)});
 vec3 hut=worldSurface-hutOrigin;
 bool refuge=abs(hut.x)<2.454 && abs(hut.z)<1.961 && hut.y>-.044 && hut.y<3.926-.523*abs(hut.x);
-vec3 center=saunaRoom?saunaOrigin:cabinOrigin;
+vec3 middle=vec3(saunaRoom?0.:cabinMid,0.,0.);
+vec3 center=(saunaRoom?saunaOrigin:cabinOrigin)+middle;
 vec3 cell=saunaRoom?sP:cP;
-vec3 boxSize=saunaRoom?vec3(2.10,2.36,1.70):vec3(3.10,2.81,2.70);
+vec3 boxSize=saunaRoom?vec3(2.10,2.36,1.70):vec3(cabinHalf-.1,2.81,2.70);
 if(refuge){
   indoorTransmission=.08+.89*forestMoon(hut,sunAxis);
   center=hutOrigin;
@@ -426,7 +455,7 @@ if(refuge) {
   }
 }else if(interior) {
   vec3 n=surfaceNormal;
-  vec3 wallDist=boxSize-abs(cell);
+  vec3 wallDist=boxSize-abs(cell-middle);
   wallDist.y=min(wallDist.y,cell.y);
   // Avoid applying corner falloff to the surface's own plane.
   vec3 edge=wallDist+abs(n)*.38;
@@ -476,7 +505,9 @@ if(refuge) {
   // Intersect the specular lobe with the actual back window plane.
   float r=max(.025,-reflected.z);
   float travel=max(0.,cell.z+boxSize.z)/r;
-  vec2 onPane=abs(cell.xy+reflected.xy*travel-vec2(0.,1.49));
+  vec2 onPane=cell.xy+reflected.xy*travel-vec2(0.,1.49);
+  if(!saunaRoom&&onPane.x>.5*parlourPane)onPane.x-=parlourPane;
+  onPane=abs(onPane);
   float softness=.021+travel*surfaceRoughness*surfaceRoughness*.61;
   float aperture=opening(onPane,saunaRoom?vec2(.86,.55):vec2(.86,.665),softness,!saunaRoom);
   vec3 glassTint=vec3(.37,.632,.986)*(.63+.45*min(1.,sunTint.b*.37))+.225*skyLight;
@@ -493,7 +524,7 @@ if(refuge) {
   // The stove, kettle and varnished floor also see the side windows.
   float side=reflected.x>0.?1.:-1.;
   if((side<0.||!saunaRoom)&&abs(reflected.x)>.04){
-    float d=max(0.,boxSize.x-side*cell.x)/abs(reflected.x);
+    float d=max(0.,boxSize.x-side*(cell.x-middle.x))/abs(reflected.x);
     float blur=.033+d*surfaceRoughness*surfaceRoughness*.62;
     vec2 hit=cell.zy+reflected.zy*d-vec2(saunaRoom?.24:.15*side,1.5);
     float window=opening(hit,saunaRoom?vec2(.56,.55):vec2(.85,.66),blur,!saunaRoom);
@@ -523,22 +554,29 @@ if(refuge) {
   }
 }`
 const yardLighting = `
-if(worldSurface.y<3.37&&abs(worldSurface.x)<12.&&abs(worldSurface.z)<12.){
+if(worldSurface.y<3.37&&worldSurface.x>-12.&&worldSurface.x<16.&&abs(worldSurface.z)<12.){
   vec3 n=surfaceNormal;
   vec3 p=worldSurface;
   float glow=0.;
   if(p.y<3.1){
-    if(abs(cP.x)>3.2){
+    float beyond=abs(cP.x-cabinMid)-cabinHalf;
+    if(beyond>0.){
       float side=sign(cP.x);
-      glow+=projectPane(vec3(cP.z-.15*side,cP.y-1.505,abs(cP.x)-3.2),
+      glow+=projectPane(vec3(cP.z-.15*side,cP.y-1.505,beyond),
          vec3(n.z,n.y,n.x*side),vec2(.86,.665),vec3(.16,1.19,1.49),true);
     }
     if(cP.z>2.8){
       glow+=projectPane(vec3(abs(cP.x)-1.87,cP.y-1.505,cP.z-2.8),
         vec3(sign(cP.x)*n.x,n.yz),vec2(.72,.665),vec3(-1.46,1.14,2.27),true);
+      glow+=projectPane(vec3(cP.x-parlourPane,cP.y-1.505,cP.z-2.8),
+        n,vec2(.72,.665),vec3(0.,1.14,1.7),true);
       glow+=.86*thresholdLight(cP-vec3(0.,0.,2.8),n,doorLight.x);
-    }else if(cP.z< -2.8)glow+=projectPane(vec3(cP.x,cP.y-1.505,-cP.z-2.8),
-      vec3(n.xy,-n.z),vec2(.86,.665),vec3(-.24,1.08,2.72),true);
+    }else if(cP.z< -2.8){
+      glow+=projectPane(vec3(cP.x,cP.y-1.505,-cP.z-2.8),
+        vec3(n.xy,-n.z),vec2(.86,.665),vec3(-.24,1.08,2.72),true);
+      glow+=projectPane(vec3(cP.x-parlourPane,cP.y-1.505,-cP.z-2.8),
+        vec3(n.xy,-n.z),vec2(.86,.665),vec3(0.,1.08,3.4),true);
+    }
     float houseGlow=glow;
     glow=0.;
     if(sP.x< -2.2)glow+=.82*projectPane(vec3(sP.z-.24,sP.y-1.512,-sP.x-2.2),
@@ -575,7 +613,7 @@ if(worldSurface.y<3.37&&abs(worldSurface.x)<12.&&abs(worldSurface.z)<12.){
   float wrap=max(0.,dot(n,fromSnow)*inversesqrt(.02+distance2));
   bounce+=vec3(1.,.395,.117)*wrap*(1.12+.53*fireLight.z)/(1.+distance2*.68);
   // Diminishing light from the rows of bulbs underneath the eaves.
-  vec3 cRay=vec3(clamp(p.x,1.03,6.97),3.02,4.02)-p;
+  vec3 cRay=vec3(clamp(p.x,1.03,9.77),3.02,4.02)-p;
   vec3 sRay=vec3(clamp(p.x,-4.16,-.24),2.46,-3.07)-p;
   vec3 lampRay=dot(cRay,cRay)<dot(sRay,sRay)?cRay:sRay;
   bounce+=vec3(.96,.414,.101)*max(.12,dot(n,normalize(lampRay)))/(1.+1.53*dot(lampRay,lampRay));
@@ -599,14 +637,16 @@ if(fineLight && !mirrored){
   vec3 n=normalize(worldNormal)*(gl_FrontFacing?1.:-1.);
   float occ=1.,lit=1.;
   vec3 cellC=(cP+roomOffset)*roomScale, cellS=(sP+roomOffset)*roomScale;
-  if(all(lessThan(abs(cP.xz-vec2(0.,.62)),vec2(3.82,4.41))) && cP.y<3.46){
-    occ=visibility(cabinField,cellC,n,roomTexel);
+  if(all(lessThan(abs(cP.xz-vec2(cabinMid,.62)),vec2(cabinHalf+.6,4.41))) && cP.y<3.46){
+    occ=visibility(cabinField,cellC,n,cabinTexel);
     // The grid ends below the ridge. Outside, let its contacts fade out
     // before that height would draw a line across the snowy roof.
     if(!interior)occ=mix(occ,1.,smoothstep(2.2,2.9,cP.y));
     if(cabinRoom) {
-      occ*=sole(cabinField,cellC,n,roomTexel);
-      lit=practical(cabinField,cellC,n,(vec3(-.24,2.29,.23)-cP)*roomScale,roomTexel);
+      occ*=sole(cabinField,cellC,n,cabinTexel);
+      float parlour=smoothstep(2.5,3.6,cP.x);
+      if(parlour<1.)lit=practical(cabinField,cellC,n,(vec3(-.24,2.29,.23)-cP)*roomScale,cabinTexel);
+      if(parlour>0.)lit=mix(lit,practical(cabinField,cellC,n,(parlourLamp-cP)*roomScale,cabinTexel),parlour);
     }
   }else if(all(lessThan(abs(sP.xz-vec2(0.,.62)),vec2(2.84,3.49))) && sP.y<3.24){
     occ=visibility(saunaField,cellS,n,roomTexel);
@@ -678,11 +718,11 @@ export function lightRooms(
   structures: Group,
   baked?: ReturnType<typeof occupancy>[],
 ) {
-  const room = (building: Lodge) => ({
+  const room = (building: Lodge, width: number) => ({
     value: occupancy(
       building.base,
       building.base.position.clone().sub(new Vector3(4, 0.5, 4)),
-      192,
+      width,
       96,
       224,
       24,
@@ -692,11 +732,11 @@ export function lightRooms(
   const fineLight = { value: true }
   const bounced = { value: true }
   const fields = {
-    cabinField: baked ? { value: baked[0] } : room(cabin),
-    saunaField: baked ? { value: baked[1] } : room(sauna),
+    cabinField: baked ? { value: baked[0] } : room(cabin, 256),
+    saunaField: baked ? { value: baked[1] } : room(sauna, 192),
     shoreField: { value: baked?.[2] ?? occupancy(structures, new Vector3(-12, -0.5, -16), 224, 48, 240, 10) },
   }
-  const origin = (h: typeof homes.cabin) => ({ value: new Vector3(h.x, h.floor, h.z) })
+  const origin = (h: typeof homes.cabin) => ({ value: new Vector3(h.x + h.door, h.floor, h.z) })
   const fireLight = { value: new Vector4() }
   const doorLight = { value: new Vector4() }
   const mistFilm = { value: 0 }

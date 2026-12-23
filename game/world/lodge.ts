@@ -19,7 +19,8 @@ import {
 import { Batch, glow, half, light, painted, random, sequence, tau, type Palette } from './kit.ts'
 import { corners, course, joinery, timber } from './joinery.ts'
 import { durations, envelope, smooth, type Gesture } from '../gesture.ts'
-import { homes } from '../grounds.ts'
+import { homes, parlourX } from '../grounds.ts'
+import { parlour } from './parlour.ts'
 import type { Door, Evening } from '../evening.ts'
 import { roofSnow } from './roofsnow.ts'
 import { drift, entry } from './porch.ts'
@@ -84,10 +85,13 @@ function glazing() {
 }
 export function lodge(scene: Scene, p: Palette, id: Door) {
   const sauna = id === 'sauna'
-  const { x, z, h, w, d, floor } = homes[id]
+  const { x, z, h, w, d, floor, door: entrance } = homes[id]
   const base = new Group()
-  base.position.set(x, floor, z)
+  base.position.set(x + entrance, floor, z)
   scene.add(base)
+  // Walls, floor and roof are drawn around the ridge, the rest from the door.
+  const mid = -entrance
+  const shell = new Batch()
   const b = new Batch(),
     a = w / 2,
     f = d / 2
@@ -119,22 +123,27 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     const windows = front
       ? sauna
         ? [1.35]
-        : [-1.87, 1.87]
+        : [-1.87, 1.87, parlourX]
       : side === 2
-        ? [0]
+        ? sauna
+          ? [0]
+          : [0, parlourX]
         : sauna
           ? side === 1
             ? []
             : [0.24]
           : [-0.15]
+    // Openings are given from the door. The back wall runs the other way.
+    const along = (v: number) => (side % 2 ? v : side ? mid - v : v - mid)
+    const openings = windows.map(along)
     const ww = sauna ? (front ? 0.88 : side === 2 ? 1.72 : 1.15) : front ? 1.44 : 1.72
     const sill = sauna ? 0.96 : 0.84,
       head = sauna ? 2.064 : 2.17
     for (let j = 0; j < strips; j++) {
       const height = h / strips,
         y = (j + 0.5) * height
-      const holes = windows.filter(() => y > sill && y < head).map((v) => [v - ww / 2, v + ww / 2])
-      if (front && y < 2.17) holes.push([-0.62, 0.62])
+      const holes = openings.filter(() => y > sill && y < head).map((v) => [v - ww / 2, v + ww / 2])
+      if (front && y < 2.17) holes.push([-0.62 - mid, 0.62 - mid])
       holes.sort((u, v) => u[0] - v[0])
       let at = -span - 0.08
       for (const [l, r] of [...holes, [span + 0.08, span + 0.08]]) {
@@ -149,7 +158,7 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
         at = r
       }
     }
-    for (const k of windows) {
+    for (const k of openings) {
       const mid = (sill + head) / 2,
         H = head - sill
       row.add(new PlaneGeometry(ww, H), pane, k, mid, 0.045)
@@ -207,35 +216,38 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     const wall = row.finish(base)
     wall.rotation.y = side * half
     wall.position.set(
-      Math.sin(side * half) * (side % 2 ? a : f),
+      mid + Math.sin(side * half) * (side % 2 ? a : f),
       0,
       Math.cos(side * half) * (side % 2 ? a : f),
     )
   }
-  corners(b, p, a, f, h, strips)
-  joinery(b, p, a, f, h, sauna)
+  const sx = sauna ? -1.34 : -2.04,
+    sz = sauna ? -0.9 : -1.78
+  const top = sauna ? peak + 0.66 : 5.72
+  corners(shell, p, a, f, h, strips)
+  joinery(shell, p, a, f, h, [sx - mid, top, sz])
   for (const s of [-1, 1]) {
     for (const v of [-1, 1]) {
-      b.box(p.light, s * a, h / 2, v * f, 0.141, h + 0.05, 0.141)
+      shell.box(p.light, s * a, h / 2, v * f, 0.141, h + 0.05, 0.141)
       if (v === 1) {
-        b.box(p.rail, s * (a - 0.18), h / 2, f + 1.1, 0.184, h, 0.184)
-        b.box(p.light, s * (a - 0.18), 0.11, f + 1.1, 0.22, 0.225, 0.22)
+        shell.box(p.rail, s * (a - 0.18), h / 2, f + 1.1, 0.184, h, 0.184)
+        shell.box(p.light, s * (a - 0.18), 0.11, f + 1.1, 0.22, 0.225, 0.22)
       }
     }
     for (let i = 0; i < Math.floor((a * slope) / 0.14); i++) {
       const span = a - ((i + 0.37) * 0.14) / slope
-      b.box(cladding, 0, h + 0.07 + 0.14 * i, s * f, span * 2, 0.137, 0.19)
+      shell.box(cladding, 0, h + 0.07 + 0.14 * i, s * f, span * 2, 0.137, 0.19)
     }
-    b.box(p.rail, 0, h - 0.015, s * f, w + 0.51, 0.2, 0.22)
+    shell.box(p.rail, 0, h - 0.015, s * f, w + 0.51, 0.2, 0.22)
   }
-  b.box(p.dark, 0, -0.34, 0.47, w, 0.49, d + 1.04)
-  b.box(p.rail, 0, -0.114, 0.6, w + 0.11, 0.19, d + 1.27)
+  shell.box(p.dark, 0, -0.34, 0.47, w, 0.49, d + 1.04)
+  shell.box(p.rail, 0, -0.114, 0.6, w + 0.11, 0.19, d + 1.27)
   const count = Math.ceil((d + 1.24) / 0.2)
   for (let i = 0; i < count; i++) {
     const size = (d + 1.24) / count
     const zz = -f + (i + 0.5) * size
     if (!sauna || zz > f - 0.05)
-      b.board(
+      shell.board(
         zz > f ? p.smoked : i % 3 ? p.smokedLight : p.smoked,
         0,
         -0.036,
@@ -247,55 +259,68 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       )
   }
   for (let i = 0; i < Math.floor(d / 0.113) + 1; i++) {
-    b.board(sauna ? p.carbon : p.smoked, 0, h - 0.096, -f + 0.051 + i * 0.113, w, 0.043, 0.111, 0.004)
+    shell.board(sauna ? p.carbon : p.smoked, 0, h - 0.096, -f + 0.051 + i * 0.113, w, 0.043, 0.111, 0.004)
   }
   for (const s of [-1, 1]) {
-    b.board(p.carbon, s * (a - 0.136), h - 0.128, 0, 0.059, 0.086, d - 0.2)
-    b.board(p.carbon, 0, h - 0.128, s * (f - 0.134), w - 0.269, 0.086, 0.054)
-    b.board(p.smoked, s * (a - 0.122), 0.055, 0, 0.046, 0.114, d - 0.2)
-    b.board(p.smoked, 0, 0.055, s * (-f + 0.122), w - 0.23, 0.114, 0.046)
+    shell.board(p.carbon, s * (a - 0.136), h - 0.128, 0, 0.059, 0.086, d - 0.2)
+    shell.board(p.carbon, 0, h - 0.128, s * (f - 0.134), w - 0.269, 0.086, 0.054)
+    shell.board(p.smoked, s * (a - 0.122), 0.055, 0, 0.046, 0.114, d - 0.2)
+    shell.board(p.smoked, 0, 0.055, s * (-f + 0.122), w - 0.23, 0.114, 0.046)
   }
-  b.box(p.rail, 0, h - 0.115, f + 1.1, w + 0.44, 0.197, 0.178)
-  b.box(p.rail, 0, h, 0, w, 0.15, d)
+  shell.box(p.rail, 0, h - 0.115, f + 1.1, w + 0.44, 0.197, 0.178)
+  shell.box(p.rail, 0, h, 0, w, 0.15, d)
+  if (!sauna) {
+    // A third post carries the long beam between the front windows.
+    b.box(p.rail, 3.02, h / 2, f + 1.1, 0.184, h, 0.184)
+    b.box(p.light, 3.02, 0.11, f + 1.1, 0.22, 0.225, 0.22)
+    for (const s of [-1, 1])
+      b.stick(p.rail, [3.02, h - 0.87, f + 1.1], [3.02 + s * 0.74, h - 0.13, f + 1.1], 0.075)
+    // Exposed joists divide the long ceiling.
+    for (const v of [-1.62, 1.18, 3.08]) b.board(p.smoked, v, h - 0.19, 0, 0.15, 0.17, d - 0.22, 0.012)
+  }
   for (let j = 0; j < 2; j++)
     b.board(p.smoked, 0, -0.101 - j * 0.079, f + 1.35 + j * 0.232, 2.23 + j * 0.21, 0.133, 0.306, 0.013)
   for (const s of [-1, 1]) {
     b.box(p.light, 0.663 * s, 1.08, f, 0.136, 2.19, 0.297)
     b.box(p.dark, 0.591 * s, 1.08, f + 0.069, 0.042, 2.17, 0.238)
-    b.stick(p.rail, [(a - 0.18) * s, h - 0.87, f + 1.1], [(a - 1) * s, h - 0.13, f + 1.1], 0.085)
+    shell.stick(p.rail, [(a - 0.18) * s, h - 0.87, f + 1.1], [(a - 1) * s, h - 0.13, f + 1.1], 0.085)
     const length = Math.hypot(a + 0.58, (a + 0.58) * slope),
       angle = -s * Math.atan(slope)
     const mx = (a + 0.58) * s * 0.5,
       my = peak - (a + 0.58) * slope * 0.5,
       depth = d + 2.14
-    b.box(p.dark, mx, my, 0.51, length + 0.06, 0.22, depth, 0, 0, angle)
-    b.box(p.light, mx, my - 0.034, f + 1.602, length + 0.22, 0.17, 0.09, 0, 0, angle)
+    shell.box(p.dark, mx, my, 0.51, length + 0.06, 0.22, depth, 0, 0, angle)
+    shell.box(p.light, mx, my - 0.034, f + 1.602, length + 0.22, 0.17, 0.09, 0, 0, angle)
     const blanket = roofSnow(length + 0.24, 0.43, depth + 0.31, s, s * 1.7 + w)
-    b.add(blanket, p.snow, mx, my + 0.261, 0.51, 0, 0, angle)
+    shell.add(blanket, p.snow, mx, my + 0.261, 0.51, 0, 0, angle)
     for (let i = 0; i < 65; i++) {
       const t = random() * (a + 0.56)
       const top = peak - t * slope
       const len = 0.03 + random() ** 4 * 0.34
-      b.pole(p.snow, s * t, top - len / 2, f + 1.638, 0.006, len, 0, 0, 0.018 + random() * 0.015, 5)
-      if (i % 4 === 0) b.pole(p.snow, s * t, top + 0.04, f + 1.638, 0.026, 0.112, 0, 0, 0.04, 7)
+      shell.pole(p.snow, s * t, top - len / 2, f + 1.638, 0.006, len, 0, 0, 0.018 + random() * 0.015, 5)
+      if (i % 4 === 0) shell.pole(p.snow, s * t, top + 0.04, f + 1.638, 0.026, 0.112, 0, 0, 0.04, 7)
     }
     if (!sauna) {
-      b.box(p.rail, s * 2.05, 0.88, f + 1.13, 2.06, 0.112, 0.125)
-      drift(b, p, s * 2.06, 0.962, f + 1.13, 2.117, 0.095, 0.082, 0, 0, s)
+      const length = a + s * mid - 1.14,
+        centre = s * (1.02 + length / 2)
+      b.box(p.rail, centre, 0.88, f + 1.13, length, 0.112, 0.125)
+      drift(b, p, centre + s * 0.01, 0.962, f + 1.13, length + 0.057, 0.095, 0.082, 0, 0, s)
       b.box(p.rail, s * 1.085, 0.54, f + 1.13, 0.14, 1.1, 0.14)
-      for (let j = 0; j < 9; j++) b.box(p.pine, s * (1.25 + j * 0.195), 0.422, f + 1.13, 0.056, 0.83, 0.06)
+      for (let j = 0; j < Math.floor((length - 0.3) / 0.195); j++) b.box(p.pine, s * (1.25 + j * 0.195), 0.422, f + 1.13, 0.056, 0.83, 0.06)
       lantern(b, p, base, s * 1.085, 1.088, f + 1.13)
     }
   }
   // Small festoon bulbs under the eave.
-  for (let i = 0; i <= 24; i++) {
-    const u = i / 24,
-      dx = (u - 0.5) * (w - 0.4),
-      y = h - 0.245 - 0.147 * Math.abs(Math.sin(u * tau))
+  const bulbs = sauna ? 24 : 33,
+    swags = sauna ? tau : 1.5 * tau
+  for (let i = 0; i <= bulbs; i++) {
+    const u = i / bulbs,
+      dx = mid + (u - 0.5) * (w - 0.4),
+      y = h - 0.245 - 0.147 * Math.abs(Math.sin(u * swags))
     if (i)
       b.stick(
         p.iron,
-        [dx - (w - 0.4) / 24, h - 0.245 - 0.147 * Math.abs(Math.sin((u - 1 / 24) * tau)), f + 1.23],
+        [dx - (w - 0.4) / bulbs, h - 0.245 - 0.147 * Math.abs(Math.sin((u - 1 / bulbs) * swags)), f + 1.23],
         [dx, y, f + 1.23],
         0.008,
       )
@@ -312,24 +337,27 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     door.pole(p.brass, 0.951, 1.1, s * 0.144, 0.023, 0.19, 0, half)
     door.pole(p.iron, 1.01, 1.093, s * 0.113, 0.024, 0.076, half)
   }
-  entry(door, b, p, sauna, f, h)
+  entry(door, b, p, sauna, f, h, mid)
   const hinge = door.finish(base)
   hinge.position.set(-0.586, 0, f + 0.11)
   let firstFrame = true
   light(base, 0, 2.39, f + 0.78, sauna ? 4.6 : 7, 5.8)
   if (!sauna) {
-    light(base, -0.24, h - 0.59, 0.23, 3.12, 6.8, 0xffd5ae)
-    b.pole(p.graphite, -0.22, h - 0.29, 0.24, 0.009, 0.41)
-    b.pole(p.graphite, -0.22, h - 0.49, 0.24, 0.308, 0.194, 0, 0, 0.071, 48)
-    b.pole(p.brass, -0.22, h - 0.596, 0.24, 0.313, 0.018, 0, 0, 0.308, 48)
-    b.oval(p.filament, -0.22, h - 0.602, 0.24, 0.078, 0.091, 0.078, 20)
-    glow(base, -0.22, h - 0.61, 0.24, 1.13, 0.23)
+    // One pendant hangs over the table, its twin in the parlour.
+    for (const [x, z, power] of [
+      [-0.22, 0.24, 3.12],
+      [parlourX, 1.42, 3.2],
+    ]) {
+      light(base, x - 0.02, h - 0.59, z - 0.01, power, 6.8, 0xffd5ae)
+      b.pole(p.graphite, x, h - 0.29, z, 0.009, 0.41)
+      b.pole(p.graphite, x, h - 0.49, z, 0.308, 0.194, 0, 0, 0.071, 48)
+      b.pole(p.brass, x, h - 0.596, z, 0.313, 0.018, 0, 0, 0.308, 48)
+      b.oval(p.filament, x, h - 0.602, z, 0.078, 0.091, 0.078, 20)
+      glow(base, x, h - 0.61, z, 1.13, 0.23)
+    }
     downlight(base, b, p, -1.201, 2.765, -0.683, 4, 1.04, -1.85, -1.245)
     downlight(base, b, p, 1.825, 2.765, 0.017, 3.9, 0.985, 1.81, 0.07)
   }
-  const sx = sauna ? -1.34 : -2.04,
-    sz = sauna ? -0.9 : -1.78
-  const top = peak + 0.66
   b.pole(p.iron, sx, top / 2 + 0.457, sz, 0.142, top - 0.914)
   b.pole(p.iron, sx, top - 0.54, sz, 0.204, 1.02)
   b.pole(p.iron, sx, top, sz, 0.274, 0.1, 0, 0, 0.207)
@@ -423,11 +451,13 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     base.add(needle, ladle, fallingWater)
   } else {
     candle = interior(contents, furnishing, p, sx, sz)
+    parlour(contents, furnishing, p)
     furnishing.finish(contents)
   }
   contents.traverse((o) => {
     if (o instanceof Mesh) o.layers.set(1)
   })
+  b.adopt(shell, mid)
   b.finish(base)
   const source = sauna ? 'kiuas' : 'hearth'
   return Object.assign(

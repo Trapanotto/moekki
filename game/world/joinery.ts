@@ -8,6 +8,7 @@ import {
 } from '../engine/index.ts'
 import { cut } from './hearth.ts'
 import { Batch, half, painted, sequence, tau, type Palette } from './kit.ts'
+import type { Point } from '../grounds.ts'
 
 // A second, differently scaled grain for the open checks, knots and pale
 // splinters that break through the red ochre. Both houses use the same tile.
@@ -150,7 +151,7 @@ export function corners(b: Batch, p: Palette, a: number, f: number, h: number, s
     }
 }
 
-export function joinery(b: Batch, p: Palette, a: number, f: number, h: number, sauna: boolean) {
+export function joinery(b: Batch, p: Palette, a: number, f: number, h: number, [sx, top, sz]: Point) {
   const slope = 0.57
   const outer = f + 1.1
   const peak = h + a * slope
@@ -232,9 +233,7 @@ export function joinery(b: Batch, p: Palette, a: number, f: number, h: number, s
   b.board(p.iron, 0, h + 0.037, outer, 0.174, 0.053, 0.173, 0.004)
   b.pole(p.light, 0, h - 0.104, outer + 0.091, 0.029, 0.025, half)
   // Raised collars where the flue passes through the ceiling and the roof.
-  const sx = sauna ? -1.34 : -2.04,
-    sz = sauna ? -0.9 : -1.78
-  for (const y of [h - 0.144, h - 0.18, peak + 0.24, peak + 0.556]) {
+  for (const y of [h - 0.144, h - 0.18, top - 0.42, top - 0.104]) {
     const r = y < h ? 0.176 : 0.216
     b.pole(p.graphite, sx, y, sz, r, 0.034, 0, 0, r, 32)
   }

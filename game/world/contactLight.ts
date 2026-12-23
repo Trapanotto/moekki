@@ -22,12 +22,14 @@ const base = `
  vec3 rel=worldSurface-cabinOrigin;
  vec3 steamRoom=worldSurface-saunaOrigin;
  bool sauna=all(lessThan(abs(steamRoom.xz),vec2(2.13,1.76)))&&steamRoom.y<2.53;
- bool cabin=all(lessThan(abs(rel.xz),vec2(3.14,2.76)))&&rel.y<3.05;
+ bool cabin=all(lessThan(abs(rel.xz-vec2(1.4,0.)),vec2(4.54,2.76)))&&rel.y<3.05;
  bool forest=all(lessThan(abs(worldSurface.xz-vec2(-26.,91.)),vec2(2.46,1.94)));
  bool indoors=cabin||sauna||forest;
  vec3 centre=sauna?saunaOrigin:forest?vec3(-26.,4.5,91.):cabinOrigin;
- vec3 room=sauna?vec3(2.2,2.43,1.8):forest?vec3(2.5,3.93,2.):vec3(3.2,2.88,2.8);
- illuminate(n,eye,indoors,centre,room);
+ vec3 room=sauna?vec3(2.2,2.43,1.8):forest?vec3(2.5,3.93,2.):vec3(4.6,2.88,2.8);
+ // The middle of the lake cabin lies east of its door.
+ vec3 middle=vec3(sauna||forest?0.:1.4,0.,0.);
+ illuminate(n,eye,indoors,centre+middle,room);
  vec3 localPos=worldSurface-centre;
  vec3 ember=sauna?vec3(-1.34,.52,-.51):forest?vec3(1.834,.58,.31):vec3(-2.04,.71,-1.04);
  vec3 fromFlame=indoors?ember-localPos:vec3(-2.7,.82,1.2)-worldSurface;
@@ -39,8 +41,9 @@ const base = `
     lightSum.indirectSpecular*=.64;
     if(bounced){
       vec3 cold=vec3(.41,.61,1.)*(.56+.42*skyLight.b);
-      vec3 pane=vec3(clamp(localPos.x,-.82,.82),1.52,-room.z);
-      vec3 side=vec3(sign(localPos.x)*room.x,1.5,.12);
+      float bay=cabin&&localPos.x>2.22?4.45:0.;
+      vec3 pane=vec3(clamp(localPos.x,bay-.82,bay+.82),1.52,-room.z);
+      vec3 side=vec3(middle.x+sign(localPos.x-middle.x)*room.x,1.5,.12);
       fill+=closeLobe(pane-localPos,n,eye,cold*.82,30.);
       fill+=closeLobe(side-localPos,n,eye,cold*.62,21.);
       float opened=sauna?doorLight.y:cabin?doorLight.x:doorLight.z;

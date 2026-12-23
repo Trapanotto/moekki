@@ -48,6 +48,7 @@ const seatAngles = {
   pier: [0, 0.215],
   log: [-1.55, -0.15],
   chair: [0.01, -0.19],
+  sofa: [0, 0.02],
 }
 export type Step = (x: number, z: number, yaw: number, left: boolean, wood: boolean, effort: number) => void
 // Movement events for sound and particles. Power is an impact speed in m/s.
@@ -679,11 +680,11 @@ export class Player {
       const h = homes[id]
       if (
         !this.s.door[id] &&
-        Math.abs(v.x - h.x + 0.636) < 0.27 &&
+        Math.abs(v.x - h.x - h.door + 0.636) < 0.27 &&
         Math.abs(v.z - h.z - h.d / 2 - 0.69) < 0.78
       )
         return 'Lass etwas Platz für die Tür.'
-      if (this.s.door[id] && Math.abs(v.z - h.z - h.d / 2) < 0.34 && Math.abs(v.x - h.x) < 0.87)
+      if (this.s.door[id] && Math.abs(v.z - h.z - h.d / 2) < 0.34 && Math.abs(v.x - h.x - h.door) < 0.87)
         return 'Tritt einen Schritt aus dem Türrahmen.'
     }
     const intent = plan(this.s, id)
@@ -900,7 +901,7 @@ export class Player {
       Object.entries(homes).some(
         ([id, house]) =>
           !this.s.door[id as keyof typeof homes] &&
-          Math.abs(x - house.x) < 0.81 &&
+          Math.abs(x - house.x - house.door) < 0.81 &&
           Math.abs(z - house.z - house.d / 2) < 0.43,
       )
     const stopAtWall = !h && pressingDoor && Math.abs(targetX) < Math.abs(targetZ) * 0.2

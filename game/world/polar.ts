@@ -549,11 +549,11 @@ export function heavens(scene: Scene, sky: Texture) {
       gl_Position=projectionMatrix*v;
       gl_PointSize=clamp((8.+size*31.)/max(.1,-v.z),1.,17.);
       float a=(.29+position.z*.47)*smoothstep(.23,1.47,-v.z)*(1.-smoothstep(11.,17.,-v.z))*density;
-      if((p.y<8.75&&abs(p.x+26.)<2.9&&p.z>87.4&&p.z<93.4) || (p.y<5.6&&all(lessThan(abs(p.xz-cabin.xy-vec2(0.,.53)),cabin.zw+vec2(.1,.98)))) ||
+      if((p.y<8.75&&abs(p.x+26.)<2.9&&p.z>87.4&&p.z<93.4) || (p.y<6.4&&all(lessThan(abs(p.xz-cabin.xy-vec2(0.,.53)),cabin.zw+vec2(.1,.98)))) ||
         (p.y<4.49&&all(lessThan(abs(p.xz-sauna.xy-vec2(0.,.53)),sauna.zw+vec2(.1,.98))))) a=0.;
       float fire=flame*exp(-length(p-vec3(-2.7,1.,1.2))*.91);
       float lamp=exp(-distance(p,vec3(-4.97,1.52,-1.67))*1.09);
-      float glow=exp(-distance(p,vec3(4.,2.7,3.9))*.66)+exp(-distance(p,vec3(-2.2,2.55,-3.1))*.66);
+      float glow=exp(-distance(p,vec3(clamp(p.x,4.,8.4),2.7,3.9))*.66)+exp(-distance(p,vec3(-2.2,2.55,-3.1))*.66);
       // Flakes tilt as they fall. In front of a backlight only a few
       // facets return a strong glint at a given instant.
       vec3 toward=normalize(p-cameraPosition);

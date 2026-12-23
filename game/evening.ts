@@ -15,7 +15,7 @@ export const moments = {
 export type Memory = keyof typeof moments
 export type Stove = 'hearth' | 'kiuas' | 'pit'
 export type Door = 'cabin' | 'sauna'
-export type Seat = 'shelter' | 'ridge' | 'jetty' | 'chair' | 'bench' | 'pier' | 'log'
+export type Seat = 'shelter' | 'ridge' | 'jetty' | 'chair' | 'sofa' | 'bench' | 'pier' | 'log'
 export type Target =
   | Stove
   | Door
@@ -173,6 +173,7 @@ export const names: Record<Target, string> = {
   jetty: 'Am Oststeg sitzen und angeln',
   log: 'Am Feuer sitzen',
   chair: 'Am Fenster sitzen',
+  sofa: 'Aufs Sofa setzen und auf den See schauen',
   pier: 'Am Steg sitzen und angeln',
   bench: 'Auf die Saunabank setzen',
   ...place,

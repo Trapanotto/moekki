@@ -33,15 +33,19 @@ float fromDoor(vec3 p, float amount){
 
 float warmLight(vec3 c,vec3 s){
  float a=0.,b=0.;
- if(abs(c.x)>3.2)
-   a=through(vec3(c.z-.15*sign(c.x),c.y-1.505,abs(c.x)-3.2),
+ float beyond=abs(c.x-cabinMid)-cabinHalf;
+ if(beyond>0.)
+   a=through(vec3(c.z-.15*sign(c.x),c.y-1.505,beyond),
      vec2(.86,.665),vec3(.16,1.19,1.49),true);
  if(c.z>2.8){
    a+=through(vec3(abs(c.x)-1.87,c.y-1.505,c.z-2.8),
      vec2(.72,.665),vec3(-1.46,1.14,2.27),true);
+   a+=through(vec3(c.x-parlourPane,c.y-1.505,c.z-2.8),vec2(.72,.665),vec3(0.,1.14,1.7),true);
    a+=fromDoor(c-vec3(0.,0.,2.8),doorLight.x);
- }else if(c.z< -2.8)
+ }else if(c.z< -2.8){
    a+=through(vec3(c.x,c.y-1.505,-c.z-2.8),vec2(.86,.665),vec3(-.24,1.08,2.72),true);
+   a+=through(vec3(c.x-parlourPane,c.y-1.505,-c.z-2.8),vec2(.86,.665),vec3(0.,1.08,3.4),true);
+ }
  if(s.x< -2.2)
    b=through(vec3(s.z-.24,s.y-1.512,-s.x-2.2),vec2(.575,.552),vec3(-.31,.78,1.62),false);
  if(s.z>1.8){
@@ -58,8 +62,9 @@ float warmLight(vec3 c,vec3 s){
 float passage(highp sampler3D field,vec3 p,vec3 axis,float reach){
   float end=reach-.151;
   if(end<.08)return 1.;
-  vec3 cell=(p+vec3(4.,.5,4.))*24./vec3(192.,96.,224.);
-  vec3 slope=axis*(24.*end)/vec3(192.,96.,224.);
+  vec3 grid=vec3(textureSize(field,0));
+  vec3 cell=(p+vec3(4.,.5,4.))*24./grid;
+  vec3 slope=axis*(24.*end)/grid;
   float mip=clamp(.49+end*.53,.61,2.29);
   float density=textureLod(field,cell+.12*slope,.68*mip).r+
                 textureLod(field,cell+.36*slope,mip).r+
@@ -94,15 +99,15 @@ void main(){
  vec3 ds=mat3(shadowMatrix[0])*stepRay*.5;
  float cold=0.,warm=0.,ice=0.,amber=0.;
  float localMist=0.,emberDust=0.;
- vec3 co=abs(origin-cabinOrigin),so=abs(origin-saunaOrigin);
- float outdoors=smoothstep(-.19,.24,min(max(co.x-3.2,co.z-2.8),max(so.x-2.2,so.z-1.8)));
+ vec3 co=abs(origin-cabinOrigin-vec3(cabinMid,0.,0.)),so=abs(origin-saunaOrigin);
+ float outdoors=smoothstep(-.19,.24,min(max(co.x-cabinHalf,co.z-2.8),max(so.x-2.2,so.z-1.8)));
  for(int i=0;i<steps;i++){
    float fraction=min(1.,budget-float(i));
    float offset=float(i)-jitter*(1.-fraction);
    vec3 p=start+stepRay*offset;
    if(p.y>8.&&ray.y>0.) break;
    vec3 c=p-cabinOrigin,s=p-saunaOrigin;
-   bool cabin=abs(c.x)<3.2 && abs(c.z)<2.8 && c.y<2.88;
+   bool cabin=abs(c.x-cabinMid)<cabinHalf && abs(c.z)<2.8 && c.y<2.88;
    bool bath=abs(s.x)<2.2 && abs(s.z)<1.8 && s.y<2.43;
    if(refuge&&abs(p.x+26.)<2.47&&abs(p.z-91.)<1.97&&p.y<8.41){
      vec3 hut=p-vec3(-26.,4.5,91.);

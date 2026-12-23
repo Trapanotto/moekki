@@ -3,7 +3,7 @@ import { Data3DTexture } from './scene.ts'
 // Geometry-dependent masks are losslessly packed one bit per sample.
 // The procedural voxeliser stays available for authoring and recovery.
 const shapes = [
-  [192, 96, 224],
+  [256, 96, 224],
   [192, 96, 224],
   [224, 48, 240],
 ] as const

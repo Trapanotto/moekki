@@ -25,7 +25,8 @@ test('loading a cabin or sauna save starts in the yard with progress intact', ()
   p.s.wood = 3
   p.s.memories.push('wood')
   for (const id of ['cabin', 'sauna']) {
-    const { x, z } = homes[id]
+    const { z, door } = homes[id],
+      x = homes[id].x + door
     assert.ok(!p.world.blocked(x, z, p.s))
     const raw = JSON.stringify({ ...JSON.parse(encode(p.s)), anchor: { x, z, yaw: 1, pitch: -0.1 } })
     const saved = restore(raw)

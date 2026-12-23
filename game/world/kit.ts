@@ -558,6 +558,14 @@ export class Batch {
     this.add(new LatheGeometry(points, segments), m, x, y, z)
   }
   pieces = new Map<Mat, Geometry[]>()
+  // Take over the parts of a batch drawn around another centre line.
+  adopt(other: Batch, x: number) {
+    for (const [m, parts] of other.pieces) {
+      for (const g of parts) g.translate(x, 0, 0)
+      this.pieces.set(m, [...(this.pieces.get(m) ?? []), ...parts])
+    }
+    other.pieces.clear()
+  }
   add(g: Geometry, m: Mat, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
     if (g instanceof BoxGeometry && m.map && lumber.has(m.map)) {
       const seed = Math.sin(x * 19.837 + y * 17.74 + z * 12.413) * 3547.378

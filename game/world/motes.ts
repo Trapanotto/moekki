@@ -17,13 +17,13 @@ import { panes } from './lighting.ts'
 export function motes(scene: Scene) {
   const rng = sequence(40285)
   const tick = { value: 0 }
-  const refuge = { ...forestCabin, h: 2.57 }
+  const refuge = { ...forestCabin, h: 2.57, door: 0 }
   const clouds = [homes.cabin, homes.sauna, refuge].map((home) => {
     const sauna = home === homes.sauna
     const xyz: number[] = []
-    for (let i = 0; i < (sauna ? 620 : home === refuge ? 670 : 1260); i++) {
+    for (let i = 0; i < (sauna ? 620 : home === refuge ? 670 : 1810); i++) {
       xyz.push(
-        (rng() - 0.5) * (home.w - 0.78),
+        (rng() - 0.5) * (home.w - 0.78) - home.door,
         0.3 + rng() * (home.h - 0.62),
         (rng() - 0.5) * (home.d - 0.72),
       )

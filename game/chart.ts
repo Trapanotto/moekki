@@ -65,9 +65,10 @@ export function chart(canvas: HTMLCanvasElement, player: View) {
   for (const h of Object.values(homes)) {
     ctx.fillRect(h.x - h.w / 2, h.z - h.d / 2, h.w, h.d)
     ctx.strokeRect(h.x - h.w / 2, h.z - h.d / 2, h.w, h.d)
-    line(h.x - 0.67, h.z + h.d / 2 + 0.28, h.x + 0.67, h.z + h.d / 2 + 0.28)
+    const door = h.x + h.door
+    line(door - 0.67, h.z + h.d / 2 + 0.28, door + 0.67, h.z + h.d / 2 + 0.28)
   }
-  text('Hütte', 4, 0.55)
+  text('Hütte', homes.cabin.x, 0.55)
   text('Radio', 4, -1.09, blue, 0.83)
   text('Rentierpfad', pasture.x, pasture.z + 0.36, ink, 0.98)
   ctx.strokeStyle = '#b8e1eb80'

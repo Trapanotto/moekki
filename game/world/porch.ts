@@ -38,7 +38,7 @@ export function drift(
   g.computeVertexNormals()
   b.add(g, p.snow, x, y, z, 0, yaw, roll)
 }
-export function entry(door: Batch, b: Batch, p: Palette, sauna: boolean, f: number, h: number) {
+export function entry(door: Batch, b: Batch, p: Palette, sauna: boolean, f: number, h: number, ridge = 0) {
   // Frame, wrought straps and fasteners follow the rotating door.
   for (const y of [0.227, 1.88]) {
     door.board(p.graphite, 0.234, y, 0.101, 0.468, 0.049, 0.021, 0.01)
@@ -51,13 +51,13 @@ export function entry(door: Batch, b: Batch, p: Palette, sauna: boolean, f: numb
   door.board(p.smoked, 0.582, 0.066, 0.073, 1.147, 0.083, 0.029)
   // Hinged ventilation louvers on the gable.
   const size = sauna ? 0.18 : 0.237
-  const cy = h + (sauna ? 0.342 : 0.473)
-  b.pole(p.black, 0, cy, f + 0.111, size, 0.035, half, 0, size, 48)
+  const cy = h + (sauna ? 0.342 : 0.92)
+  b.pole(p.black, ridge, cy, f + 0.111, size, 0.035, half, 0, size, 48)
   for (let i = -4; i <= 4; i++) {
     const w = Math.sqrt(1 - (i / 5) ** 2) * size * 1.97
-    b.board(p.rail, 0, cy + (i * size) / 5, f + 0.133, w, 0.018, 0.041, 0.005, 0, 0.32)
+    b.board(p.rail, ridge, cy + (i * size) / 5, f + 0.133, w, 0.018, 0.041, 0.005, 0, 0.32)
   }
-  b.add(new TorusGeometry(size, 0.027, 8, 48), p.smoked, 0, cy, f + 0.147)
+  b.add(new TorusGeometry(size, 0.027, 8, 48), p.smoked, ridge, cy, f + 0.147)
   if (sauna) {
     const label = painted(512, 174, (c) => {
       c.font = 'bold 94px Georgia'

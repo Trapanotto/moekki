@@ -63,7 +63,8 @@ function pyramid(base: number, r: number, h: number, x: number, y: number, z: nu
 export function firewoodStores(scene: Node3D, p: Palette, grounds: Grounds, sled: Node3D) {
   // The iron rack beside the stove. Rows of four and three billets.
   const rand = sequence(43712)
-  const { x, z, floor } = homes.cabin
+  const { x: middle, z, floor, door } = homes.cabin,
+    x = middle + door
   const rows: Piece[] = []
   for (let j = 0; j < 4; j++)
     for (let i = 0; i < (j % 2 ? 3 : 4); i++)

@@ -55,7 +55,7 @@ float border(vec2 uv){
 vec3 contactShade(vec3 p,vec3 n){
   vec3 world=(cameraPose*vec4(p,1.)).xyz;
   vec3 cottage=world-cabinOrigin,bath=world-saunaOrigin;
-  bool indoors=abs(cottage.x)<3.16 && abs(cottage.z)<2.76 && cottage.y<2.88;
+  bool indoors=abs(cottage.x-1.4)<4.56 && abs(cottage.z)<2.76 && cottage.y<2.88;
   bool sauna=abs(bath.x)<2.16 && abs(bath.z)<1.76 && bath.y<2.42;
   bool hut=abs(world.x+26.)<2.46 && abs(world.z-91.)<1.96 && world.y<8.4;
   vec3 delta=sunAxis*8.;
@@ -64,7 +64,7 @@ vec3 contactShade(vec3 p,vec3 n){
   if(indoors||sauna||hut){
     // The pendant dominates the rug, the near stove catches the tongs,
     // and a candle throws a long soft shadow across the table.
-    delta=(sauna?vec3(-1.002,2.706,-5.745):vec3(3.78,2.817,.24))-world;
+    delta=(sauna?vec3(-1.002,2.706,-5.745):mix(vec3(3.78,2.817,.24),vec3(8.45,2.817,1.42),smoothstep(6.6,7.5,world.x)))-world;
     vec3 wick=(sauna?vec3(-.565,1.447,-4.946):vec3(5.84,1.662,.15))-world;
     float table=(sauna?1.:min(1.,doorLight.w))*(1.-smoothstep(.19,.781,dot(wick,wick)));
     delta=mix(delta,wick,table);
