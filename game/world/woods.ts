@@ -423,7 +423,16 @@ function sapling(seed: number) {
   return [wood.build(), twigs.build()] as const
 }
 
-type Plant = { x: number; y: number; z: number; h: number; a: number; tint: number }
+export type Plant = {
+  x: number
+  y: number
+  z: number
+  h: number
+  a: number
+  tint: number
+  // Replaces the upright placement once the instances exist.
+  pose?: (m: Matrix4 | null) => void
+}
 export function woods(scene: Scene, p: Palette) {
   const clock = { value: new Vector2() }
   const foliage = new UnlitMaterial({
@@ -493,19 +502,33 @@ export function woods(scene: Scene, p: Palette) {
           leaves.setMatrixAt(i, m)
           const [r, g, b] = tones[kind]
           leaves.setColorAt(i, new Color(r * t.tint, g * t.tint, b * t.tint))
+          const local = new Matrix4().makeRotationY(t.a).scale(new Vector3(t.h, t.h, t.h)),
+            posed = new Matrix4()
+          t.pose = (place) => {
+            if (place) posed.multiply(place, local)
+            else posed.makeScale(0, 0, 0)
+            for (const mesh of [stems, leaves]) {
+              mesh.setMatrixAt(i, posed)
+              mesh.instanceMatrix.needsUpdate = true
+            }
+          }
         })
         const yard = plants.some((t) => Math.hypot(t.x, t.z) < 30)
         for (const mesh of [stems, leaves]) {
           mesh.castShadow = yard
-          mesh.computeBoundingSphere()
+          // Leave room for a tree that comes down across the edge.
+          mesh.computeBoundingSphere().radius += 9
           scene.add(mesh)
         }
         stems.receiveShadow = true
       }
     }
   }
-  const add = (kind: keyof typeof list) => (x: number, y: number, z: number, h: number, a: number, tint = 1) =>
-    list[kind].push({ x, y, z, h, a, tint })
+  const add = (kind: keyof typeof list) => (x: number, y: number, z: number, h: number, a: number, tint = 1) => {
+    const plant: Plant = { x, y, z, h, a, tint }
+    list[kind].push(plant)
+    return plant
+  }
   return {
     birch: add('birch'),
     pine: add('pine'),

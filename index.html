@@ -43,6 +43,7 @@
     <canvas id="lake" aria-label="Begehbarer Winterwald in Finnland"></canvas>
     <img id="arrival" src="./arrival.jpg" alt="" fetchpriority="high" />
     <div id="mist"></div>
+    <div id="under"></div>
     <div id="sleepFade" hidden><span>Hyvää yötä</span></div>
     <div id="stats" hidden></div>
     <div id="lens" role="status" hidden></div>
@@ -119,7 +120,10 @@
             <p>Kaffee trinken <b>F</b></p>
             <p>Schneemobil · auf- und absteigen <b>E im Stand</b></p>
             <p>Gas · lenken · zurück · bremsen <b>W · A D · S · Leertaste</b></p>
-            <p>Am Steg angeln · einholen <b>R</b></p>
+            <p>Am Steg angeln <b>R</b></p>
+            <p>Fisch einholen <b>R halten · loslassen, wenn er zieht</b></p>
+            <p>Springen · in den See springen <b>Leertaste</b></p>
+            <p>Bäume fällen · spalten <b>X · Axt, dann E</b></p>
             <p>Radio · Sender wechseln <b>E am Gerät</b></p>
             <p>Laterne · Ton <b>L &nbsp; / &nbsp; M</b></p>
             <p>Hüttentagebuch · Wanderkarte <b>J · K</b></p>
@@ -300,6 +304,7 @@
             <button data-tool="shoe">Schneeschuhe<small>Ruhige Schritte im Tiefschnee</small></button>
             <button data-tool="ski">Langlaufski<small>Auf Schnee gleiten</small></button>
             <button data-tool="shovel">Schneeschaufel<small>Vor dir Schnee räumen</small></button>
+            <button data-tool="axe">Axt<small>Bäume fällen und Holz spalten</small></button>
           </div>
         </section>
         <section id="diary" hidden>
@@ -343,6 +348,8 @@
             <p>
               Das rote Schneemobil steht zu Beginn rechts von dir am Waldweg. Der rote Punkt zeigt, wo du es abgestellt hast.
               Schau auf den Sitz und drücke <b>E</b>. Zum Absteigen bremse mit der Leertaste und drücke erneut <b>E</b>.
+              Die gestrichelte rote Runde führt über das offene Moor und hinter Kaarna zurück. Die Dreiecke zeigen
+              drei Schanzen.
             </p>
             <h3>Kaarna</h3>
             <p>
@@ -395,6 +402,7 @@
       <aside id="tip"></aside>
       <div id="prompt" hidden><kbd>E</kbd><span></span></div>
       <div id="rod" role="status"></div>
+      <div id="gauge" hidden><span></span><div><i></i></div></div>
       <div id="toast" role="status"></div>
       <button id="bag" aria-label="Rucksack öffnen">
         <svg><use href="#packIcon" /></svg><span></span><kbd>I</kbd>

@@ -282,7 +282,8 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     receiver(s.radio, t, dt)
     const riding = view?.mode === 'ride'
     machine(view?.sled ?? parked, t, dt, riding, photo)
-    tracks.animate(t, weather, pos.x, pos.z, s.fuel.pit, dt, riding ? view?.sled : undefined)
+    if (tracks.animate(t, weather, pos.x, pos.z, s.fuel.pit, dt, riding ? view?.sled : undefined))
+      renderer.shadowMap.needsUpdate = true
     grass(t, weather.wind)
     const veil = weather.cover ** 2
     const aurora = (0.5 + 0.32 * Math.sin(0.065 * t) + 0.18 * Math.sin(0.17 * t)) * (1 - veil)
@@ -315,7 +316,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
       t,
       yard.boat.oars,
       view?.mode === 'float' ? view.speed : 0,
-      view?.mode === 'dip',
+      view?.mode === 'dip' && [view.x, view.z],
       action?.id === 'water' && action.progress > 0.35 && action.progress < 0.65,
     )
     bounce(t, s.fuel.pit, s.fuel.kiuas, s.fuel.hearth, fine, optics.bounce, s.steam, stay.door, s.candle)
@@ -330,7 +331,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
         !!grip ||
         photo ||
         riding ||
-        stay.shovel ||
+        !!stay.tool ||
         fishing.active ||
         view.mode === 'dip' ||
         view.mode === 'float',
@@ -370,6 +371,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
     },
     render,
     ...tracks,
+    ripple: (x: number, z: number, t: number, strength: number) => sky.disturbances.add(x, z, t, strength),
     grounds,
     stats: () => ({ ...renderer.info.render, ...renderer.info.memory }),
   }

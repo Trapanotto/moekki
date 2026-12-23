@@ -20,6 +20,7 @@ import {
   type Scene,
 } from '../engine/index.ts'
 import { clamp, floor, type Point } from '../grounds.ts'
+import { drifts } from './snowbanks.ts'
 import type { Sled } from '../snowmobile.ts'
 import { Batch, glow, light, half, painted, sequence, tau, type Mat, type Palette } from './kit.ts'
 import { hands } from './hands.ts'
@@ -698,7 +699,17 @@ function lamps(scene: Scene, parent: Group, p: Palette) {
     opacity: 0.64,
     blending: AdditiveBlending,
   })
-  const patch = new PlaneGeometry(1, 1, 10, 21)
+  // Wind drifts are finer than this grid. Test the sheet a hand's width
+  // nearer to the lens, so no crest of snow can cut a hole into the light.
+  spill.customize = (s) => {
+    s.vertexShader = s.vertexShader.replace(
+      'gl_Position=projectionMatrix*view;',
+      `vec4 near=projectionMatrix*vec4(view.xyz*(1.-min(.4,.55/length(view.xyz))),1.);
+      gl_Position=projectionMatrix*view;
+      gl_Position.z=near.z/near.w*gl_Position.w;`,
+    )
+  }
+  const patch = new PlaneGeometry(1, 1, 16, 34)
   const beam = new Mesh(patch, spill)
   beam.visible = false
   beam.frustumCulled = false
@@ -725,7 +736,7 @@ function lamps(scene: Scene, parent: Group, p: Palette) {
       const x = (uv.getX(i) - 0.5) * (0.94 + 0.81 * forward)
       const wx = s.x + cos * x - forward * sin
       const wz = s.z - sin * x - forward * cos
-      position.setXYZ(i, wx, floor(wx, wz) + 0.022, wz)
+      position.setXYZ(i, wx, floor(wx, wz) + drifts(wx, wz) + 0.03, wz)
     }
     position.needsUpdate = true
   }

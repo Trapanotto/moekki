@@ -524,6 +524,70 @@ export class Soundscape {
     if (held === 'coffee') this.play('cup', 0.112, 1.06 * variation(), 0.245, 0.23, 7200, 0.67)
   }
 
+  // Short physical events with a known force: jumps, landings, water, wood.
+  event(id: string, power = 1) {
+    if (this.muted) return
+    const play = (key: Recording, gain: number, delay = 0, pitch = 1, cutoff = 9000, part = 1, pan = 0) =>
+      this.play(key, gain, pitch * variation(), delay, pan, cutoff, part)
+    const force = clamp(power / 6, 0.2, 1)
+    switch (id) {
+      case 'jump':
+        play('puff', 0.11, 0, 1.2, 4200, 0.4)
+        break
+      case 'land':
+        play('puff', 0.3 * force, 0, 0.66, 2600, 0.7)
+        break
+      case 'splash':
+        play('pour', 0.75 * force + 0.2, 0, 0.72, 9000)
+        play('water', 0.8, 0.04, 0.66)
+        play('swirl', 0.5, 0.16, 0.7, 2600)
+        play('wet', 0.32, 0.5, 0.85)
+        break
+      case 'stroke':
+        play('swirl', 0.2 * power, 0, 0.92, 3600, 0.7)
+        play('water', 0.15 * power, 0.12, 1.12, 6200, 0.5)
+        break
+      case 'numb':
+        play('pour', 0.4, 0, 0.8)
+        play('puff', 0.2, 0.3, 0.7, 2400)
+        break
+      case 'bump':
+        play('shut', 0.5 * force, 0, 0.72, 2100, 0.6)
+        play('grate', 0.24 * force, 0.02, 0.8, 3600, 0.5)
+        play('snow2', 0.4 * force, 0.05, 0.8)
+        break
+      case 'touchdown':
+        play('snow1', 0.55 * clamp(power / 2.5, 0.3, 1), 0, 0.62, 5200)
+        play('shut', 0.32 * clamp(power / 3, 0.2, 1), 0.01, 0.6, 1500, 0.7)
+        play('puff', 0.3 * clamp(power / 3, 0.2, 1), 0.07, 0.7, 5200)
+        break
+      case 'tree-chop':
+        play('chop', 0.62, 0, 0.94)
+        play('puff', 0.1, 0.32, 0.9, 6200, 1, 0.2)
+        break
+      case 'tree-limb':
+        play('chop', 0.42, 0, 1.24)
+        play('snow2', 0.16, 0.05, 1.3)
+        break
+      case 'tree-split':
+        play('chop', 0.56, 0, 1.02)
+        play('split', 0.5, 0.03, 0.94)
+        play('logs', 0.28, 0.24, 1)
+        break
+      case 'tree-crack':
+        play('chop', 0.6, 0, 0.88)
+        play('split', 0.46, 0.1, 0.62)
+        play('creak', 0.42, 0.22, 0.55, 5200)
+        play('creak', 0.34, 0.9, 0.46, 4200)
+        play('air', 0.3, 1, 0.8, 3400)
+        break
+      case 'tree-thud':
+        play('logs', 0.9 * force, 0, 0.5, 1700)
+        play('snow1', 0.6 * force, 0.02, 0.55, 6200)
+        play('puff', 0.55 * force, 0.06, 0.55, 4600)
+        play('split', 0.24 * force, 0.03, 0.7, 5200)
+    }
+  }
   angling(key: import('./fishing.ts').FishingEvent) {
     switch (key) {
       case 'cast':
@@ -534,6 +598,20 @@ export class Soundscape {
       case 'bite':
         this.play('wet', 0.28, 1.21, 0, 0.09)
         this.play('water', 0.19, 1.39, 0.23, 0.08, 7100, 0.41)
+        break
+      case 'run':
+        // The click of the drag as the fish takes line.
+        for (let i = 0; i < 5; i++) this.play('latch', 0.07, 2.1, 0.02 + i * 0.075, 0.12, 7200, 0.22)
+        this.play('water', 0.24, 1.2, 0.05, 0.05, 6800, 0.5)
+        break
+      case 'snap':
+        this.play('split', 0.24, 1.9, 0, 0.1, 9000, 0.3)
+        this.play('puff', 0.2, 1.4, 0.03, 0.1, 6800)
+        this.play('water', 0.22, 1.1, 0.12)
+        break
+      case 'slip':
+        this.play('wet', 0.24, 0.96, 0, 0.05)
+        this.play('swirl', 0.2, 1.1, 0.1, 0.05, 5200, 0.6)
         break
       case 'catch':
         this.play('pour', 0.211, 1.39, 0.026, -0.23, 7900, 0.58)

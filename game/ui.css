@@ -121,8 +121,53 @@ svg {
   }
 }
 #mist,
+#under,
 #hud {
   pointer-events: none;
+}
+#under {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 18%, #1d4a5cf0, #04121bfa 72%);
+}
+#gauge:not([hidden]) {
+  position: absolute;
+  top: calc(8% + 56px);
+  left: 50%;
+  width: min(280px, 60vw);
+  transform: translateX(-50%);
+  font-size: 13px;
+  text-align: center;
+  color: #e9f0f2;
+  text-shadow: 0 1px 3px #000b;
+}
+#gauge > div {
+  position: relative;
+  height: 7px;
+  margin-top: 6px;
+  background: #061321c4;
+  border-radius: 4px;
+  overflow: hidden;
+}
+#gauge i {
+  position: absolute;
+  inset: 0;
+  background: #9fd3c4;
+  transform-origin: left;
+  transform: scaleX(var(--load, 0));
+}
+#gauge.cold {
+  top: 5% !important;
+}
+#gauge.cold i {
+  background: #a7d2f2;
+}
+#gauge.high i {
+  background: #ef8a4b;
+}
+#hud:has(#gauge.cold) #toast {
+  top: 20%;
 }
 #mist {
   background: radial-gradient(ellipse, transparent 12%, #dbe5ef);

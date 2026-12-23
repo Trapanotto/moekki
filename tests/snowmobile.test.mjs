@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Player } from '../game/player.ts'
-import { Grounds, eye, floor, shore, start } from '../game/grounds.ts'
+import { Grounds, eye, floor, shore, snow, start } from '../game/grounds.ts'
 import { arrive } from '../game/evening.ts'
-import { paths } from '../game/region.ts'
+import { paths, ramps } from '../game/region.ts'
 import { parking } from '../game/snowmobile.ts'
 
 function route() {
@@ -126,16 +126,63 @@ test('acceleration, overrun, braking, reverse and directional steering respond p
   assert.ok(m.yaw > stop)
 })
 
-test('narrow trunks stop both outer skis and the centre at maximum speed even during a long frame', () => {
-  for (const x of [-0.55, 0, 0.55]) {
+test('a trunk in front of the bonnet throws the sled back and never lets it through', () => {
+  const { p, m, g } = route()
+  const bumps = []
+  p.sled.cue = (kind, power) => bumps.push([kind, power])
+  assert.equal(p.sled.restore({ x: 0, z: 44, yaw: 0 }), true)
+  g.scatter(0, 31, 0.04)
+  let back = 0
+  for (let i = 0; i < 24; i++) {
+    p.sled.advance(0.2, 1, 0, false, true)
+    back = Math.min(back, m.speed)
+    assert.ok(!g.sledBlocked(m.x, m.z, m.yaw, p.s))
+    assert.ok(m.z >= 32.49)
+  }
+  assert.ok(back < -0.5 && back > -4)
+  assert.ok(bumps.some(([kind, power]) => kind === 'bump' && power > 4))
+  for (let i = 0; i < 10; i++) p.sled.advance(0.2, -1, 0, false, false)
+  assert.ok(m.z > 34)
+})
+
+test('a trunk at the tip of one ski deflects the sled, which keeps moving', () => {
+  for (const x of [-0.55, 0.55]) {
     const { p, m, g } = route()
     assert.equal(p.sled.restore({ x: 0, z: 44, yaw: 0 }), true)
     g.scatter(x, 31, 0.04)
-    for (let i = 0; i < 24; i++) p.sled.advance(0.2, 1, 0, false, true)
-    assert.ok(m.z >= 32.49 && m.z < 32.6)
-    assert.equal(m.speed, 0)
-    for (let i = 0; i < 10; i++) p.sled.advance(0.2, -1, 0, false, false)
-    assert.ok(m.z > 34)
+    let slowest = Infinity
+    for (let i = 0; i < 60 * 4 && m.z > 27; i++) {
+      p.sled.advance(1 / 60, 1, 0, false, true)
+      assert.ok(!g.sledBlocked(m.x, m.z, m.yaw, p.s))
+      if (m.z < 33.5) slowest = Math.min(slowest, m.speed)
+    }
+    assert.ok(m.z <= 27, 'passed the trunk')
+    assert.ok(slowest > 2, String(slowest))
+    assert.equal(Math.sign(m.x), -Math.sign(x))
+  }
+})
+
+test('every packed ramp throws the sled into the air and lands it on the snow', () => {
+  for (const r of ramps) {
+    const { p, m } = route()
+    const landings = []
+    p.sled.cue = (kind, power) => kind === 'touchdown' && landings.push(power)
+    const run = 16
+    assert.ok(p.sled.restore({ x: r.x + Math.sin(r.yaw) * run, z: r.z + Math.cos(r.yaw) * run, yaw: r.yaw }))
+    let high = 0,
+      flown = 0
+    for (let i = 0; i < 60 * 5; i++) {
+      // Coast after the first landing.
+      p.sled.advance(1 / 60, landings.length ? 0 : 1, 0, landings.length > 0, true)
+      const over = m.y - snow(m.x, m.z)
+      assert.ok(over > -0.35 && Number.isFinite(m.pitch + m.roll))
+      if (p.sled.aloft) flown++
+      high = Math.max(high, over)
+    }
+    assert.ok(high > 0.5 && high < 4, String(high))
+    assert.ok(flown > 20)
+    assert.ok(landings.length && landings.every((v) => v < 13))
+    assert.equal(p.sled.aloft, false)
   }
 })
 

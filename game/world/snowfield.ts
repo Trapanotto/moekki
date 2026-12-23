@@ -33,8 +33,8 @@ export function snowfield() {
     for (let col = 0; col <= columns; col++) {
       const i = row * (columns + 1) + col
       const u = 2 * Math.fround(col / columns - 0.5)
-      const x = u * (43 + 89 * u ** 4)
-      const z = shore(x) - 0.9 + v * 62 + v ** 5 * 96
+      const x = u * (43 + 112 * u ** 4)
+      const z = shore(x) - 0.9 + v * 62 + v ** 5 * 110
       const { y, path, shade } = settledSnow(x, z, track(x, z), field())
       position[i * 3] = x
       position[i * 3 + 1] = y

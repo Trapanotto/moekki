@@ -1,4 +1,5 @@
 import { inHome, onPier } from './grounds.ts'
+import { mireEdge } from './region.ts'
 import type { View } from './world/scene.ts'
 
 type Print = { image: Blob; caption: string; stamp: number }
@@ -12,6 +13,7 @@ export function locationName(v: View) {
   if (v.mode === 'shelter' || Math.hypot(v.x + 44, v.z + 15) < 7) return 'Am Kap'
   if (v.mode === 'ridge' || Math.hypot(v.x - 4, v.z - 54) < 9) return 'Auf der Höhe'
   if (v.mode === 'jetty' || Math.hypot(v.x - 49, v.z) < 15) return 'In der Ostbucht'
+  if (mireEdge(v.x, v.z) < 1) return 'Auf dem offenen Moor'
   if (Math.hypot(v.x, v.z) > 20) return 'Auf dem Waldpfad'
   if (onPier(v.x, v.z)) return 'Am Steg'
   if (v.z > 7.6 && v.x > 0) return 'Am Waldrand'

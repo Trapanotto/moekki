@@ -118,7 +118,7 @@ export function deckHeight(x: number, z: number) {
     }
   }
 }
-type Box = { x: number; z: number; w: number; d: number; door?: Door }
+export type Box = { x: number; z: number; w: number; d: number; door?: Door; low?: boolean }
 export type FocusTarget = { id: string; pos: Point; half: Point; range?: number }
 const deckBoxes: Box[] = [
   ...doors.map((id) => {
@@ -194,15 +194,30 @@ export class Grounds {
   vehicle?: { target: FocusTarget; yaw: number; contains: (x: number, z: number) => boolean }
   private trees = new Map<number, Box[]>()
   // Partition distant trunks and boulders. The cottage tests stay local.
-  scatter(x: number, z: number, w: number, d = w) {
-    const item = { x, z, w, d }
+  scatter(x: number, z: number, w: number, d = w, low = false): Box {
+    const item: Box = { x, z, w, d, low }
     for (let i = Math.floor((x - w / 2 - 0.22) / 5); i <= Math.floor((x + w / 2 + 0.22) / 5); i++)
       for (let j = Math.floor((z - d / 2 - 0.22) / 5); j <= Math.floor((z + d / 2 + 0.22) / 5); j++) {
-        const k = i + j * 64,
+        const k = i + j * 128,
           bin = this.trees.get(k) ?? []
         bin.push(item)
         this.trees.set(k, bin)
       }
+    return item
+  }
+  // A felled trunk leaves its place in the forest.
+  clear(item: Box) {
+    for (const bin of this.trees.values()) {
+      const i = bin.indexOf(item)
+      if (i >= 0) bin.splice(i, 1)
+    }
+  }
+  // Is there a fallen log at this point? A jump carries the player over it.
+  onLog(x: number, z: number) {
+    const bin = this.trees.get(Math.floor(x / 5) + Math.floor(z / 5) * 128)
+    return !!bin?.some(
+      (b) => b.low && Math.abs(x - b.x) < b.w * 0.5 + 0.22 && Math.abs(z - b.z) < b.d * 0.5 + 0.22,
+    )
   }
   add(x: number, z: number, w: number, d: number, door?: Door) {
     this.solids.push({ x, z, w, d, door })
@@ -242,13 +257,13 @@ export class Grounds {
     this.add(dockX, -13.28, 1.36, 0.38)
     this.add(7.9, 1.18, 1.15, 3.6)
   }
-  blocked(x: number, z: number, s: Evening, ignoreVehicle = false) {
+  blocked(x: number, z: number, s: Evening, ignoreVehicle = false, aloft = false) {
     if (!ignoreVehicle && this.vehicle?.contains(x, z)) return true
     if (Math.hypot(x, z) > radius) return true
     if (z < shore(x) + 0.58 && !onPier(x, z) && !isBoardwalk(x, z) && (z > -40 || isleRadius(x, z) > 0.88))
       return true
-    const bin = this.trees.get(Math.floor(x / 5) + Math.floor(z / 5) * 64)
-    if (bin?.some((b) => Math.abs(x - b.x) < b.w * 0.5 + 0.22 && Math.abs(z - b.z) < b.d * 0.5 + 0.22))
+    const bin = this.trees.get(Math.floor(x / 5) + Math.floor(z / 5) * 128)
+    if (bin?.some((b) => !(aloft && b.low) && Math.abs(x - b.x) < b.w * 0.5 + 0.22 && Math.abs(z - b.z) < b.d * 0.5 + 0.22))
       return true
     for (const id of doors) {
       const h = homes[id]
@@ -292,7 +307,7 @@ export class Grounds {
     for (const o of this.solids) if ((!o.door || !s.door[o.door]) && hits(o)) return true
     for (let i = Math.floor((x - ex) / 5); i <= Math.floor((x + ex) / 5); i++)
       for (let j = Math.floor((z - ez) / 5); j <= Math.floor((z + ez) / 5); j++) {
-        const bin = this.trees.get(i + j * 64)
+        const bin = this.trees.get(i + j * 128)
         if (bin) for (const o of bin) if (hits(o)) return true
       }
     // Follow the actual shoreline, including the middle of a curving

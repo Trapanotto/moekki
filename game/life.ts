@@ -15,6 +15,9 @@ export const memories = {
   ski: 'Auf Langlaufskiern durch den Wald',
   shoe: 'Mit Schneeschuhen unterwegs',
   refuge: 'Eine Nacht in Kaarna',
+  fell: 'Einen Baum gefällt',
+  leap: 'Mit Anlauf in den See gesprungen',
+  flight: 'Mit dem Schneemobil über die Schanze',
 }
 type Note = keyof typeof memories
 const titles: Record<Slot, string> = {
@@ -55,8 +58,18 @@ export class Stay {
   simmer = 0
   notes: Note[] = []
   walk = 0
-  shovel = false
+  // Both hands carry one tool at most.
+  tool?: 'shovel' | 'axe'
+  get shovel() {
+    return this.tool === 'shovel'
+  }
+  set shovel(yes) {
+    this.tool = yes ? 'shovel' : undefined
+  }
   digging = 0
+  // The stroke of the axe runs from 1 to 0. Felling cuts sideways.
+  chopping = 0
+  sideways = true
   black = 0
   wake = false
   readonly targets: FocusTarget[] = []

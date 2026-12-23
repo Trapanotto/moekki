@@ -59,7 +59,7 @@ export class SnowCover {
 // Concentrate the terrain print atlas around the two lodges. The cubic
 // meets the linear map with continuous slope at 17 m. Use that slope to
 // preserve the shape of the brush in world metres on each axis.
-export const atlasSize = 4096
+export const atlasSize = 4608
 const reach = 17,
   share = 0.19,
   extra = 0.5 * share,

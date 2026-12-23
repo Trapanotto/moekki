@@ -20,6 +20,10 @@ import {
   summit,
   cove,
   pathDistance,
+  footpathDistance,
+  routeDistance,
+  rampHeight,
+  mireEdge,
   signal,
   forestCabin,
   radius,
@@ -29,14 +33,29 @@ import { boulder } from './mineral.ts'
 import { sway } from './sway.ts'
 import { woodlandWind } from './wind.ts'
 import { daylit } from './woodlight.ts'
-import type { Woods } from './woods.ts'
+import type { Plant, Woods } from './woods.ts'
+import { Timber, type Wood } from '../timber.ts'
 import { outposts } from './outposts.ts'
 
-type Tree = { x: number; z: number; h: number; y: number; w: number; a: number; tint: number }
+type Tree = {
+  x: number
+  z: number
+  h: number
+  y: number
+  w: number
+  a: number
+  tint: number
+  lying?: Matrix4 | null
+}
+// The first forest ended here. Its random stream must not see later trails.
+const elder = 109
+// Keep the snowmobile route, its ramps and the open mire free of trunks.
+const cleared = (x: number, z: number) =>
+  routeDistance(x, z) < 2.75 || mireEdge(x, z) < 0.98 || rampHeight(x, z) > 0
 const randTree = () => {
   const rng = sequence(65123)
   const list: Tree[] = []
-  function place(x: number, z: number, rock = false) {
+  function place(x: number, z: number, rock = false, outer = false) {
     const r = Math.hypot(x, z)
     if (rock) {
       if (
@@ -47,7 +66,9 @@ const randTree = () => {
       )
         return
     } else {
-      if (r < 16.7 || r > 133 || z < shore(x) + 1.8 || pathDistance(x, z) < 2.27) return
+      if (r < 16.7 || z < shore(x) + 1.8 || footpathDistance(x, z) < 2.27) return
+      const old = r <= 133 && x >= -126 && x < 129 && z >= -32 && z < 131
+      if (outer ? old || r > radius + 13 : r > 133) return
       if (
         Math.hypot(x - headland.x, z - headland.z) < 5.1 ||
         Math.hypot(x - cove.x, z) < 6.7 ||
@@ -68,6 +89,8 @@ const randTree = () => {
   for (let x = -126; x < 127; x += 3)
     for (let z = -32; z < 128; z += 3) place(x + rng() * 2.73, z + rng() * 2.73)
   for (let i = 0; i < 47; i++) place(island.x + rng() * 24 - 12, island.z + rng() * 18 - 9, true)
+  for (let x = -153; x < 153; x += 3)
+    for (let z = -32; z < 170; z += 3) place(x + rng() * 2.73, z + rng() * 2.73, false, true)
   return list
 }
 
@@ -127,15 +150,28 @@ export function backcountry(
   grounds: Grounds,
   shade: (x: number, z: number, r: number, k: number) => void,
   wood: Woods,
+  timber: Timber,
 ) {
+  function grows(t: { x: number; z: number; y: number; h: number }, r: number, kind: Wood, box = 0.038 * t.h) {
+    return (pose: (m: Matrix4 | null) => void) => {
+      const { x, z, y, h } = t
+      if (Math.hypot(x, z) > radius + 2) return
+      const solid = grounds.scatter(x, z, box)
+      // The lighthouse keeps its few trees.
+      if (z > -40) timber.add({ x, z, y, h, r: r * h, wood: kind, box: solid, pose })
+    }
+  }
+  const planted = (plant: Plant, r: number, kind: Wood, box: number) =>
+    grows(plant, r, kind, box)((m) => plant.pose?.(m))
   // Pines hold the dry crests and the thin soil of the island, spruces the
   // hollows. Take them out of the spruce stand after it has been laid out.
   const trees = randTree().filter((t) => {
     const ridge = Math.sin(t.x * 0.083 + 1.9) * Math.cos(t.z * 0.071 - 0.6)
     const pick = Math.abs(Math.sin(t.x * 91.7 + t.z * 47.3))
     if (pick > (t.z < -40 ? 0.42 : 0.13 + 0.42 * Math.max(0, ridge))) return true
-    wood.pine(t.x, t.y + 0.1, t.z, t.h * (1 + 0.24 * pick), t.a, 0.8 + 0.4 * t.tint)
-    if (Math.hypot(t.x, t.z) < radius + 2) grounds.scatter(t.x, t.z, 0.034 * t.h)
+    if (cleared(t.x, t.z)) return false
+    const plant = wood.pine(t.x, t.y + 0.1, t.z, t.h * (1 + 0.24 * pick), t.a, 0.8 + 0.4 * t.tint)
+    planted(plant, 0.022, 'pine', 0.034 * t.h)
     shade(t.x, t.z, 0.9 + t.w * 0.3, 0.52)
     return false
   })
@@ -213,11 +249,24 @@ export function backcountry(
   const close = new InstancedMesh(crown(), near, 400)
   const mat = new Matrix4(),
     scale = new Vector3()
+  const local = new Matrix4()
+  // Place a part of the tree, given in the frame of its root.
+  const put = (t: Tree, part: Matrix4, y = 0) => {
+    if (t.lying === null) return mat.makeScale(0, 0, 0)
+    if (!t.lying) return mat.copy(part).setPosition(t.x, t.y + y, t.z)
+    return mat.multiply(t.lying, part.setPosition(0, y, 0))
+  }
   const transform = (t: Tree, turn = 0) =>
-    mat
-      .makeRotationY(t.a + turn)
-      .scale(scale.set(t.w, t.h, t.w))
-      .setPosition(t.x, t.y, t.z)
+    put(t, local.makeRotationY(t.a + turn).scale(scale.set(t.w, t.h, t.w)))
+  let moved = false
+  function erect(t: Tree, index: number) {
+    const thickness = 0.133 * t.h
+    trunks.setMatrixAt(
+      index,
+      put(t, local.makeRotationY(t.a).scale(scale.set(thickness, t.h * 0.91, thickness)), t.h * 0.455),
+    )
+    for (let j = 0; j < 2; j++) far.setMatrixAt(index * 2 + j, transform(t, j * Math.PI * 0.5))
+  }
   const tint = (t: Tree, far = false) =>
     far
       ? new Color(0.285 * t.tint, 0.392 * t.tint, 0.495 * t.tint)
@@ -230,27 +279,26 @@ export function backcountry(
     return y - 0.06 * r - Math.min(0.9 * r, 0.95 * Math.max(0, y - low))
   }
   trees.forEach((tree, index) => {
-    const { x, y, z, h, w } = tree
-    if (Math.hypot(x, z) < radius + 2) grounds.scatter(x, z, 0.038 * h)
-    shade(x, z, 0.51 + w * 0.56, 0.72)
-    shade(x, z, 0.47, 0.68)
-    const thickness = 0.133 * h
-    trunks.setMatrixAt(
-      index,
-      mat
-        .makeRotationY(tree.a)
-        .scale(scale.set(thickness, h * 0.91, thickness))
-        .setPosition(x, y + h * 0.455, z),
-    )
-    for (let j = 0; j < 2; j++) {
-      far.setMatrixAt(index * 2 + j, transform(tree, j * Math.PI * 0.5))
-      far.setColorAt(index * 2 + j, tint(tree, true))
+    const { x, z, w } = tree
+    for (let j = 0; j < 2; j++) far.setColorAt(index * 2 + j, tint(tree, true))
+    const gone = cleared(x, z)
+    if (gone) tree.lying = null
+    else {
+      grows(tree, 0.0174, 'spruce')((m) => {
+        tree.lying = m && (tree.lying ?? new Matrix4()).copy(m)
+        erect(tree, index)
+        trunks.instanceMatrix.needsUpdate = far.instanceMatrix.needsUpdate = true
+        moved = true
+      })
+      shade(x, z, 0.51 + w * 0.56, 0.72)
+      shade(x, z, 0.47, 0.68)
     }
-    if (rng() < 0.31 && Math.hypot(x, z) < radius + 1) {
+    erect(tree, index)
+    if (rng() < 0.31 && Math.hypot(x, z) < elder) {
       const r = 0.28 + 0.83 * rng(),
         u = x + 0.39 * w,
         v = z + 0.43
-      if (pathDistance(u, v) < 1.83 || z < -40) return
+      if (footpathDistance(u, v) < 1.83 || z < -40 || gone || cleared(u, v)) return
       const base = snow(u, v)
       boulder(stones, p, u, seated(u, base, v, r), v, r)
       shade(u, v, 1.4 * r, 0.76)
@@ -276,23 +324,30 @@ export function backcountry(
   const view = (x: number, z: number) =>
     (z < headland.z && Math.abs(x - headland.x + 0.28 * (z - headland.z)) < 7) ||
     (z < summit.z && z > 14 && Math.abs(x - 4) < 4 + (summit.z - z) * 0.29)
-  for (let i = 0; i < 1500; i++) {
-    const x = 210 * (wild() - 0.5)
-    const d = wild() < 0.3 ? 1.5 + 7 * wild() : 3 + 100 * wild()
+  for (let i = 0; i < 2300; i++) {
+    // The later part of the sequence plants the outer forest.
+    const outer = i >= 1500
+    const x = (outer ? 290 : 210) * (wild() - 0.5)
+    const d = wild() < 0.3 ? 1.5 + 7 * wild() : 3 + (outer ? 150 : 100) * wild()
     const z = shore(x) + d
     const roll = wild(),
       a = tau * wild(),
       size = wild()
-    if (Math.hypot(x, z) > 118 || !open(x, z, 2.2)) continue
+    const range = Math.hypot(x, z)
+    if (range > (outer ? radius + 6 : 118) || (outer && range < 116) || !open(x, z, 2.2)) continue
     const clump = Math.sin(x * 0.19 + 2.1) * Math.cos(z * 0.17 + x * 0.05)
     const edge = d < 9 || pathDistance(x, z) < 6
     if (roll > (edge ? 0.2 : 0.09) + 0.2 * Math.max(0, clump)) continue
     const low = view(x, z)
-    const h = low ? 0.7 + 0.9 * size : 2.6 + 5.6 * size ** 1.3
+    // Only stunted birches grow at the edge of the wet peat.
+    const bog = mireEdge(x, z)
+    if (bog < 0.82 || rampHeight(x, z) > 0 || routeDistance(x, z) < 2.7) continue
+    const h = low || bog < 1.05 ? 0.7 + 0.9 * size : 2.6 + 5.6 * size ** 1.3
     const plant = h < 2.9 ? wood.sapling : wood.birch
-    plant(x, snow(x, z) - 0.05, z, h < 2.9 ? h * 0.7 : h, a, 0.88 + 0.24 * roll)
+    const grown = plant(x, snow(x, z) - 0.05, z, h < 2.9 ? h * 0.7 : h, a, 0.88 + 0.24 * roll)
     shade(x, z, 0.24 + 0.05 * h, 0.4)
-    if (h > 2) grounds.scatter(x, z, 0.02 * h + 0.06)
+    if (h >= 2.9) planted(grown, 0.018, 'birch', 0.02 * h + 0.06)
+    else if (h > 2) grounds.scatter(x, z, 0.02 * h + 0.06)
   }
   for (let i = 0; i < 24; i++) {
     const x = 4 + 74 * (wild() - 0.5),
@@ -358,14 +413,15 @@ export function backcountry(
     const x = (grass() - 0.5) * 177
     const d = k < 1200 ? grass() ** 2 * 3.77 : grass() * 82
     const z = shore(x) + d
-    const distance = pathDistance(x, z)
+    const distance = footpathDistance(x, z)
     if (
       Math.hypot(x, z) < 16 ||
       distance < 1.16 ||
       // Sedge stands in patches and leaves long stretches of shore bare.
       (d < 4 && Math.sin(x * 0.37 + 1.3) + 0.7 * Math.sin(x * 0.91) < 0.15) ||
       (d > 3 && distance > 3 && grass() > 0.24) ||
-      (Math.abs(x - 49) < 1.58 && z < 4)
+      (Math.abs(x - 49) < 1.58 && z < 4) ||
+      routeDistance(x, z) < 1.16
     )
       continue
     const h = (d < 1.65 ? 0.48 : 0.22) + 0.48 * grass() ** 2
@@ -397,11 +453,12 @@ export function backcountry(
     if (close.instanceColor) close.instanceColor.needsUpdate = true
     lastX = x
     lastZ = z
+    moved = false
   }
   refresh(-7, 8)
   return (x: number, z: number, t: number, wind: number) => {
     clock.value.set(t, wind)
     lanterns(t, x, z)
-    if ((x - lastX) ** 2 + (z - lastZ) ** 2 > 4) refresh(x, z)
+    if (moved || (x - lastX) ** 2 + (z - lastZ) ** 2 > 4) refresh(x, z)
   }
 }

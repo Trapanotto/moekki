@@ -11,11 +11,12 @@ import { album, locationName } from './album.ts'
 import { Weather, skies, type Sky } from './weather.ts'
 import { survey } from './survey.ts'
 import { chart } from './chart.ts'
-import { arrive, tick, restore, encode, moments, type Memory, type Slot } from './evening.ts'
-import { clamp, inHome } from './grounds.ts'
+import { arrive, tick, restore, encode, maxWood, moments, type Memory, type Slot } from './evening.ts'
+import { clamp, deckHeight, floor, inHome } from './grounds.ts'
 import { Player } from './player.ts'
 import { Soundscape, loadRecordings } from './sound.ts'
 import { landscape } from './world/scene.ts'
+import type { Burst } from './world/burst.ts'
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const canvas = get<HTMLCanvasElement>('lake')
@@ -220,16 +221,118 @@ async function run() {
       },
     )
   let player: Player = makePlayer()
+  const nearSled = (kind: Burst, power: number, reach: number) => {
+    const { x, y, z, yaw } = player.sled.pose
+    world.burst(kind, x - Math.sin(yaw) * reach, y, z - Math.cos(yaw) * reach, power, yaw)
+  }
+  function wire() {
+    player.cue = (kind, power) => {
+      const { x, z, yaw } = player.view
+      audio?.event(kind, power)
+      switch (kind) {
+        case 'land':
+          if (deckHeight(x, z) === undefined) world.burst('powder', x, floor(x, z), z, clamp(power / 6, 0.3, 1))
+          break
+        case 'splash':
+          world.burst('splash', x, 0, z, clamp(power / 4.5, 0.5, 1.25))
+          for (const [i, strength] of [2.2, 1.6, 1].entries()) world.ripple(x, z, visualTime + i * 0.21, strength)
+          stay.shovel = false
+          stay.remember('leap')
+          toast('W A S D schwimmen · E an der Leiter oder am Ufer')
+          save()
+          break
+        case 'stroke':
+          world.ripple(x - Math.sin(yaw) * 0.45, z - Math.cos(yaw) * 0.45, visualTime, 0.8 * power)
+          world.burst('drip', x - Math.sin(yaw) * 0.6, 0, z - Math.cos(yaw) * 0.6, power * 0.8)
+          break
+        case 'numb':
+          toast('Zu kalt. Du rettest dich auf den Steg. Wärm dich am Feuer oder in der Sauna auf.')
+          break
+        case 'bump':
+          nearSled('powder', clamp(power / 8, 0.3, 1.2), 1.3)
+          break
+        case 'touchdown':
+          nearSled('powder', clamp(power / 3, 0.4, 1.7), 0.4)
+          if (power > 1.4) {
+            stay.remember('flight')
+            save()
+          }
+      }
+    }
+  }
+  wire()
+  world.timber.onEvent = (kind, cut, power) => {
+    const { x, z, h, r } = cut.trunk
+    const v = player.view
+    const ground = floor(x, z)
+    const range = Math.hypot(v.x - x, v.z - z)
+    audio?.event('tree-' + kind, kind === 'thud' ? power : 1)
+    const along = (d: number) => [x - Math.sin(cut.yaw) * d, z - Math.cos(cut.yaw) * d] as const
+    if (kind === 'chop') {
+      world.burst('chips', x + Math.sin(v.yaw) * r, ground + 0.56, z + Math.cos(v.yaw) * r, 1, v.yaw)
+      if (cut.trunk.wood !== 'birch' || cut.hits < 3)
+        world.burst('crown', x, ground + Math.min(h * 0.42, 3.6), z, cut.hits < 3 ? 1 : 0.45)
+    } else if (kind === 'crack') world.burst('crown', x, ground + h * 0.45, z, 2.2)
+    else if (kind === 'thud') {
+      const force = clamp(power / 14, 0.15, 1.3)
+      for (let d = 1.2; d < h; d += 1.15) {
+        const [px, pz] = along(d)
+        world.burst('powder', px, floor(px, pz), pz, force)
+      }
+      player.jolt((2.2 * force) / (1 + range * 0.12))
+      if (power > 6) {
+        stay.remember('fell')
+        toast('Der Baum liegt. Entaste den Stamm mit E.')
+        save()
+      }
+    } else {
+      const d = clamp(-(v.x - x) * Math.sin(cut.yaw) - (v.z - z) * Math.cos(cut.yaw), 0.6, h * 0.75)
+      const [px, pz] = along(d)
+      world.burst('chips', px, floor(px, pz) + 0.3, pz, 1, v.yaw)
+      world.burst('powder', px, floor(px, pz), pz, 0.35)
+    }
+  }
+  const treeInReach = () => {
+    const v = player.view
+    return stay.tool === 'axe' && v.mode === 'walk' && !player.timer && !player.aloft
+      ? world.timber.aim(v.x, v.z, v.yaw)
+      : undefined
+  }
+  function chop() {
+    const aim = treeInReach()
+    if (!aim) return
+    const result = world.timber.strike(aim, player.view.yaw, player.s.wood < maxWood)
+    if (result === 'full') toast('Der Rucksack ist voll. Lege Holz am Feuer nach.')
+    else player.jolt(0.35)
+    if (result === 'wood') {
+      player.s.wood = Math.min(maxWood, player.s.wood + 2)
+      toast('Holz × ' + player.s.wood)
+    } else if (result === 'limb') toast('Der Stamm ist zersägt. Spalte die Stücke mit E.')
+    save()
+  }
+  world.timber.restore(previous.felled)
   if (previous.sled) player.sled.restore(previous.sled)
   const grasp = new Grasp(toast, save, (id, item) => audio?.detail(id, item))
   const contact: import('./physics.ts').Contact = (slot, surface, speed, pos) =>
     audio?.contact(slot, surface, speed, pos, player.view, stay.placed[slot]?.quantity ?? 0, player.s.door)
   player.travelMode = stay.gear
   const bindings = controls(() => player.stop())
+  const steering = [
+    'KeyW',
+    'KeyA',
+    'KeyS',
+    'KeyD',
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowLeft',
+    'ArrowRight',
+    'ShiftLeft',
+    'ShiftRight',
+  ]
   let minimal = false
   const pictures = album()
   function equip(slot: Slot) {
-    if (stay.digging || stay.black || grasp.active) return
+    if (stay.digging || stay.chopping || stay.black || grasp.active) return
     const location = stay.locate(slot, player)
     if (location) {
       toast(location)
@@ -308,6 +411,7 @@ async function run() {
       JSON.stringify({
         ...JSON.parse(encode(player.s)),
         stay: stay.serialize(),
+        felled: world.timber.serialize(),
         tracks: world.exportTracks(),
         sled: player.sled.serialize(),
         weather: weather.snapshot(),
@@ -436,7 +540,7 @@ async function run() {
     if (id === 'pack') backpack.open()
     if (id === 'gear')
       for (const b of document.querySelectorAll<HTMLButtonElement>('[data-tool]'))
-        b.setAttribute('aria-pressed', String(b.dataset.tool === (stay.shovel ? 'shovel' : stay.gear)))
+        b.setAttribute('aria-pressed', String(b.dataset.tool === (stay.tool ?? stay.gear)))
     if (id === 'diary') {
       const sky = winter(stay.time(player.s))
       get('dayInfo').textContent = 'Tag ' + sky.day + ' · ' + sky.clock + ' · ' + sky.frost + ' °C'
@@ -553,6 +657,12 @@ async function run() {
         } else toast('Hier liegt kein lockerer Schnee.')
       }
     }
+    if (stay.chopping > 0) {
+      const prev = stay.chopping
+      stay.chopping = Math.max(0, prev - dt / 0.86)
+      if (prev > 0.5 && stay.chopping <= 0.5) chop()
+    }
+    world.timber.update(dt)
     if (!stay.black) return
     stay.black = Math.max(0, stay.black - dt)
     fade.hidden = !stay.black
@@ -574,7 +684,7 @@ async function run() {
     }
   }
   function use(key?: 'sip' | 'lamp') {
-    if (player.photo || stay.black || stay.digging || grasp.active) return
+    if (player.photo || stay.black || stay.digging || stay.chopping || grasp.active) return
     const id = !key && player.extraFocus()
     if (id) {
       if (id === 'snowmobile') {
@@ -624,6 +734,13 @@ async function run() {
       stay.digging = 1
       return
     }
+    if (stay.tool === 'axe' && !key && !player.focus() && !player.timer && player.view.mode === 'walk') {
+      const aim = treeInReach()
+      stay.chopping = 1
+      stay.sideways = !aim?.cut || aim.cut.stage === 'notch'
+      if (!aim) toast('Stell dich dicht vor einen Baum im Wald.')
+      return
+    }
     const target = key === 'sip' ? 'coffee' : (key ?? player.focus())
     if ((target === 'water' || target === 'lamp' || target === 'coffee') && stay.placed[target]) {
       toast(stay.locate(target, player))
@@ -661,9 +778,9 @@ async function run() {
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
     b.onclick = () => {
       const tool = b.dataset.tool!
-      stay.shovel = tool === 'shovel'
-      stay.digging = 0
-      if (stay.shovel) {
+      stay.tool = tool === 'shovel' || tool === 'axe' ? tool : undefined
+      stay.digging = stay.chopping = 0
+      if (stay.tool) {
         player.s.held = null
         player.s.lamp = false
       }
@@ -671,7 +788,13 @@ async function run() {
       stay.walk = 0
       player.travelMode = stay.gear
       begin()
-      toast(stay.shovel ? 'E · Schnee räumen · X · Ausrüstung' : b.firstChild!.textContent!)
+      toast(
+        stay.shovel
+          ? 'E · Schnee räumen · X · Ausrüstung'
+          : stay.tool
+            ? 'E · Baum fällen · X · Ausrüstung'
+            : b.firstChild!.textContent!,
+      )
       audio?.detail(tool)
     }
   }
@@ -690,7 +813,9 @@ async function run() {
     toastEnd = 0
     minimal = false
     get('sleepFade').hidden = true
+    world.regrow()
     player = makePlayer()
+    wire()
     entered = false
     toastEnd = 0
     accumulator = 0
@@ -798,18 +923,7 @@ async function run() {
       if (code === 'KeyQ') grasp.cancel(stay, player)
       if (code === 'KeyE') grasp.nudge(stay, player, e.shiftKey)
       if (
-        [
-          'KeyW',
-          'KeyA',
-          'KeyS',
-          'KeyD',
-          'ArrowUp',
-          'ArrowDown',
-          'ArrowLeft',
-          'ArrowRight',
-          'ShiftLeft',
-          'ShiftRight',
-        ].includes(code)
+        steering.includes(code)
       )
         player.keys.add(code)
       if (code === 'Tab') e.preventDefault()
@@ -870,7 +984,7 @@ async function run() {
       return
     }
     if (stay.black) return
-    if (stay.digging && code !== 'KeyQ') return
+    if ((stay.digging || stay.chopping) && code !== 'KeyQ' && !steering.includes(code)) return
     if (!player.photo && code === 'KeyX' && player.view.mode === 'walk' && !player.timer) {
       pause('gear')
       return
@@ -885,19 +999,23 @@ async function run() {
       return
     }
     if (code === 'KeyQ') {
-      if (stay.digging) {
-        stay.digging = 0
+      if (stay.digging || stay.chopping) {
+        stay.digging = stay.chopping = 0
         return
       }
       if (player.cancel()) toast('Handgriff abgebrochen')
     } else if (code === 'KeyE') use()
-    else if (code === 'KeyR') player.fish()
+    else if (code === 'KeyR') {
+      player.keys.add(code)
+      player.fish()
+    }
     else if (code === 'KeyF') {
       if (!player.keepFish()) use('sip')
     } else if (code === 'KeyL') use('lamp')
     else {
       if (code.startsWith('Arrow') || code === 'Space') e.preventDefault()
       if (code) player.keys.add(code)
+      if (code === 'Space') player.jump()
     }
   })
   window.addEventListener('keyup', (e) => {
@@ -914,6 +1032,7 @@ async function run() {
       !player.photo &&
       !stay.black &&
       !stay.digging &&
+      !stay.chopping &&
       player.view.mode === 'walk' &&
       !grasp.active
     ) {
@@ -954,11 +1073,25 @@ async function run() {
       s = player.s
     const inside = inHome(v.x, v.z, 'sauna')
     get('mist').style.opacity = String(
-      inside && s.steam < 8.17 ? Math.min(0.64, s.steam * 0.117) : v.mode === 'dip' ? 0.32 : 0,
+      inside && s.steam < 8.17 ? Math.min(0.64, s.steam * 0.117) : v.mode === 'dip' ? 0.16 + 0.55 * player.chill ** 2 : 0,
     )
+    get('under').style.opacity = String(v.mode === 'dip' ? clamp((0.1 - v.y) * 7, 0, 1) : 0)
+    const { fishing } = player
+    const fight = fishing.phase === 'fight',
+      cold = v.mode === 'dip'
+    const gauge = get('gauge')
+    gauge.hidden = !fight && !cold
+    if (!gauge.hidden) {
+      const load = fight ? fishing.tension : player.chill
+      gauge.className = (fight ? 'line' : 'cold') + (load > (fight ? 0.78 : 0.75) ? ' high' : '')
+      gauge.style.setProperty('--load', clamp(load, 0, 1).toFixed(3))
+      const caption = fight ? 'Schnur · noch ' + Math.max(1, Math.round(fishing.line * 9)) + ' m' : 'Kälte'
+      if (gauge.firstElementChild!.textContent !== caption) gauge.firstElementChild!.textContent = caption
+    }
     if (player.photo) return
     const angling = v.mode === 'pier' || v.mode === 'jetty'
     const extra = player.extraFocus()
+    const chance = treeInReach()
     const moving = grasp.active?.kind === 'move' && !!stay.holding
     if (moving && get('toast').textContent) get('toast').textContent = ''
     const action = grasp.active
@@ -969,12 +1102,14 @@ async function run() {
         ? extra === 'snowmobile'
           ? 'Auf das Schneemobil steigen'
           : stay.label(extra) + (extra.endsWith('-placed') ? ' · Rechte Maustaste halten zum Bewegen' : '')
-        : player.label() || (stay.shovel && !player.timer && v.mode === 'walk' ? 'Schnee räumen' : '')
+        : player.label() ||
+          (stay.shovel && !player.timer && v.mode === 'walk' ? 'Schnee räumen' : '') ||
+          (chance && !stay.chopping ? world.timber.label(chance) : '')
     const rodHint =
       angling && (!player.timer || player.fishing.active) ? bindings.text(player.fishing.label()) : ''
     const rod = get('rod')
     if (rod.textContent !== rodHint) rod.textContent = rodHint
-    rod.classList.toggle('bite', player.fishing.phase === 'bite')
+    rod.classList.toggle('bite', fishing.phase === 'bite' || (fight && fishing.running))
     get('reticle').hidden = player.fishing.active || player.timer > 0 || !!grasp.active
     prompt.hidden = !action
     if (label.textContent !== action) label.textContent = action
@@ -986,13 +1121,15 @@ async function run() {
           )
         : !hints.checked || angling || s.seconds < toastEnd
           ? ''
-          : v.mode === 'ride'
+          : v.mode === 'dip'
+            ? bindings.text('W A S D schwimmen   ·   Umschalt kräftiger   ·   E an der Leiter oder am Ufer aussteigen')
+            : v.mode === 'ride'
             ? bindings.text(
                 'W Gas   ·   S zurück   ·   A D lenken   ·   Umschalt schneller   ·   Leertaste bremsen',
               )
             : s.seconds < tipEnd && s.seconds >= tipEnd - 6
               ? bindings.text(
-                  'W A S D gehen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause',
+                  'W A S D gehen   ·   Leertaste springen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause',
                 )
               : v.mode === 'walk' && !action && inside
                 ? 'Aufguss am Eimer   ·   ' + Math.round(s.heat) + ' °C'

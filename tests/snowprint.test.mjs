@@ -196,7 +196,7 @@ test('a single snow atlas preserves brush size and stays in bounds across the en
   for (let x = -radius - 0.26; x < radius + 0.26; x += 0.007) {
     const px = snowPixel(x),
       slope = snowDensity(x)
-    assert.ok(slope > 14)
+    assert.ok(slope > 13)
     const half = Math.ceil(1.23 * slope) + 2
     assert.ok(Math.floor(px) - half >= 0 && Math.floor(px) + half <= atlasSize)
     assert.ok(Math.abs((snowPixel(x + 0.0001) - snowPixel(x - 0.0001)) / 0.0002 - slope) < 0.001)

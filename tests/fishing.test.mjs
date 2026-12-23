@@ -12,11 +12,19 @@ function outing() {
   const tick = (n) => {
     for (let i = 0; i < n; i++) game.update(1 / 60)
   }
-  return { game, tick, events }
+  // Give line whenever the fish runs, as the prompt asks.
+  const land = () => {
+    for (let i = 0; i < 1800 && game.phase === 'fight'; i++) {
+      game.reeling = !game.running
+      tick(1)
+    }
+    game.reeling = false
+  }
+  return { game, tick, land, events }
 }
 
-test('one press during a bite lands one fish and the hands release it automatically', () => {
-  const { game, tick, events } = outing()
+test('a patient fight lands one fish and the hands release it automatically', () => {
+  const { game, tick, land, events } = outing()
   assert.equal(game.active, false)
   assert.match(game.label(), /R · .*auswerfen/)
   game.press()
@@ -27,9 +35,13 @@ test('one press during a bite lands one fish and the hands release it automatica
   tick(264)
   assert.equal(game.phase, 'bite')
   assert.match(game.label(), /Biss/)
-  tick(359)
+  tick(239)
   game.press()
   game.press()
+  assert.equal(game.phase, 'fight')
+  assert.deepEqual(events, ['cast', 'bite'])
+  land()
+  events.splice(0, events.length, ...events.filter((e) => e !== 'run'))
   tick(131)
   assert.equal(game.phase, 'reel')
   assert.deepEqual(events, ['cast', 'bite'])
@@ -47,21 +59,73 @@ test('one press during a bite lands one fish and the hands release it automatica
 })
 
 test('an unattended float attracts another bite without a new cast', () => {
-  const { game, events } = outing()
+  const { game, land, events } = outing()
   game.press()
-  game.update(12)
+  game.update(10)
   assert.equal(game.phase, 'wait')
-  assert.equal(game.afloat, 10.4)
+  assert.equal(game.afloat, 8.4)
   game.update(5)
   assert.equal(game.phase, 'bite')
   game.press()
+  land()
   game.update(2.4)
   assert.equal(game.phase, 'catch')
   game.press()
   assert.equal(game.phase, 'release')
   game.update(2)
   assert.equal(game.active, false)
-  assert.deepEqual(events, ['cast', 'bite', 'miss', 'bite', 'catch', 'release'])
+  assert.deepEqual(
+    events.filter((e) => e !== 'run'),
+    ['cast', 'bite', 'miss', 'bite', 'catch', 'release'],
+  )
+})
+
+test('cranking against every run snaps the line and a slack line lets the fish go', () => {
+  for (const [reeling, lost] of [
+    [true, 'snap'],
+    [false, 'slip'],
+  ]) {
+    const { game, tick, events } = outing()
+    game.press()
+    game.update(6)
+    assert.equal(game.phase, 'bite')
+    game.press()
+    game.reeling = reeling
+    for (let i = 0; i < 1200 && game.phase === 'fight'; i++) {
+      tick(1)
+      assert.ok(game.tension >= 0 && game.tension < 1.05 && game.line <= 1)
+    }
+    assert.equal(game.phase, 'lost')
+    assert.equal(events.at(-1), lost)
+    tick(120)
+    assert.equal(game.active, false)
+    assert.ok(!events.includes('catch'))
+  }
+})
+
+test('every species and size can be landed by giving line during its runs', () => {
+  let seed = 7
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const times = []
+  for (let n = 0; n < 60; n++) {
+    const game = new Fishing(() => {}, random)
+    game.conditions(n % 24, (n % 5) / 4, n % 4)
+    game.press(n % 2 ? 'jetty' : 'pier')
+    for (let i = 0; i < 1800 && game.phase !== 'bite'; i++) game.update(1 / 60)
+    game.press()
+    let seconds = 0,
+      wait = 0
+    while (game.phase === 'fight' && seconds < 60) {
+      // A human needs a quarter of a second to answer a run.
+      wait = game.running ? wait + 1 / 60 : 0
+      game.reeling = wait < 0.25 && !game.running ? game.tension < 0.9 : wait > 0 && wait < 0.25
+      game.update(1 / 60)
+      seconds += 1 / 60
+    }
+    assert.equal(game.phase, 'reel', game.kind + ' ' + game.length)
+    times.push(seconds)
+  }
+  assert.ok(Math.min(...times) > 3 && Math.max(...times) < 25, String([Math.min(...times), Math.max(...times)]))
 })
 
 test('reeling in before a bite retrieves the empty line and allows an immediate recast', () => {

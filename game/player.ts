@@ -1,7 +1,7 @@
 import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
 import { Snowmobile } from './snowmobile.ts'
-import { inReach, isBoardwalk, landing, navigable, docked } from './region.ts'
+import { coast, inReach, isBoardwalk, isleRadius, landing, navigable, docked, openWater, waterLimit } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
 import {
   commit,
@@ -18,9 +18,13 @@ import {
 } from './evening.ts'
 import {
   clamp,
+  dockX,
   eye,
   floor,
   homes,
+  inHome,
+  pitX,
+  pitZ,
   onPier,
   deckHeight,
   seats,
@@ -46,6 +50,19 @@ const seatAngles = {
   chair: [0.01, -0.19],
 }
 export type Step = (x: number, z: number, yaw: number, left: boolean, wood: boolean, effort: number) => void
+// Movement events for sound and particles. Power is an impact speed in m/s.
+export type Cue = 'jump' | 'land' | 'splash' | 'stroke' | 'numb' | 'bump' | 'touchdown'
+const gravity = 9.81
+const leap: Record<TravelMode, number> = { foot: 3.15, ski: 2.6, shoe: 2.5 }
+const floating = 0.37
+export const ladderFoot = { x: -6.21, z: -12.68 }
+// Any lake surface a jumping player can fall into, right up to the piles.
+const overWater = (x: number, z: number) =>
+  z < coast(x) - 1 &&
+  Math.abs(x) < waterLimit &&
+  z > -waterLimit &&
+  isleRadius(x, z) > 1.03 &&
+  deckHeight(x, z) === undefined
 export type Action = (id: Target, variant?: Variant) => void | (() => void)
 const mooring = (): Point => [targets.boat![0], targets.boat![2], 0]
 const approach = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-dt * k))
@@ -137,6 +154,13 @@ export class Player {
   private swayX = 0
   private swayZ = 0
   private left = false
+  cue: (kind: Cue, power: number) => void = () => {}
+  aloft = false
+  chill = 0
+  // The stroke runs from the glide (0) through the pull to the recovery (1).
+  stroke = 0
+  private wading = false
+  private drop = 0
   private previous = {
     x: this.view.x,
     y: this.view.y,
@@ -176,6 +200,7 @@ export class Player {
       Object.assign(this.view, exit, { y: floor(exit.x, exit.z) + eye })
       this.stop()
     })
+    this.sled.cue = (kind, power) => this.cue(kind, power)
     this.view.sled = this.sled.pose
     this.step = step
     this.effect = effect
@@ -197,8 +222,160 @@ export class Player {
     this.lateralZ.reset()
     this.focusWeight.reset()
     this.groundLead.reset()
+    this.drop = 0
     if (this.view.mode === 'walk') this.view.speed = 0
     this.rememberPose()
+  }
+  jump() {
+    const v = this.view
+    if (v.mode !== 'walk' || this.aloft || this.photo || this.timer > 0 || this.transfer) return false
+    // Knees still bent from a landing cannot push off again.
+    if (Math.abs(this.rise) > 1.4) return false
+    this.aloft = true
+    this.drop = leap[this.travel]
+    this.cue('jump', this.drop)
+    return true
+  }
+  // A blow or a falling trunk shakes the eye through the same knee spring.
+  jolt(power: number) {
+    if (this.view.mode === 'walk' && !this.aloft) this.rise -= power
+  }
+  private touchdown(speed: number) {
+    this.aloft = false
+    // The spring that carries the eye absorbs the fall with bent knees.
+    this.rise = -Math.min(3.4, speed * 0.62)
+    const { x, z, yaw } = this.view
+    const wood = deckHeight(x, z) !== undefined
+    for (const left of [true, false]) {
+      const side = left ? -0.13 : 0.13
+      this.step(x + side * Math.cos(yaw), z - side * Math.sin(yaw), yaw, left, wood, clamp(speed / 5, 0.5, 1))
+    }
+    this.cue('land', speed)
+  }
+  private plunge() {
+    const v = this.view
+    const speed = -this.drop
+    this.pending = this.action = undefined
+    this.timer = 0
+    this.saved = { x: dockX + 0.3, z: -11.7, yaw: v.yaw, pitch: 0 }
+    this.aloft = this.wading = false
+    this.s.lamp = false
+    this.s.held = null
+    this.vx *= 0.34
+    this.vz *= 0.34
+    this.drop = -Math.min(5.2, speed)
+    this.rise = this.lift = this.swayX = this.swayZ = this.sampleTime = 0
+    this.stroke = 0
+    v.mode = 'dip'
+    v.speed = 0
+    remember(this.s, 'swim')
+    this.chill = Math.min(0.9, this.chill + 0.06)
+    this.cue('splash', speed)
+  }
+  // Where can a swimmer stand up? The ladder, or any low snowy bank.
+  landfall(): Anchor | undefined {
+    const v = this.view
+    if (this.wading || Math.hypot(v.x - ladderFoot.x, v.z - ladderFoot.z) < 2.2) return this.saved
+    let best: Anchor | undefined,
+      near = Infinity
+    for (let i = 0; i < 20; i++) {
+      const a = (i * Math.PI) / 10
+      for (let r = 0.9; r <= 3.5; r += 0.2) {
+        const x = v.x - Math.sin(a) * r,
+          z = v.z - Math.cos(a) * r
+        if (onPier(x, z) || this.world.blocked(x, z, this.s) || floor(x, z) > 1.1) continue
+        if (r < near) {
+          near = r
+          best = { x: x - Math.sin(a) * 0.3, z: z - Math.cos(a) * 0.3, yaw: a, pitch: -0.05 }
+          if (this.world.blocked(best.x, best.z, this.s)) Object.assign(best, { x, z })
+        }
+        break
+      }
+    }
+    return best
+  }
+  private swim(dt: number, forward: number, side: number, fast: boolean, sway: number) {
+    const v = this.view
+    const len = Math.hypot(forward, side)
+    this.chill += dt / (fast ? 62 : 84)
+    if (this.wading) {
+      if (!len || this.transfer) {
+        v.x = approach(v.x, ladderFoot.x, 9, dt)
+        v.z = approach(v.z, ladderFoot.z, 9, dt)
+        v.y = approach(v.y, floating + sway * 0.036 * Math.sin(this.s.seconds * 2), 9, dt)
+        return this.numb()
+      }
+      this.wading = false
+      this.drop = 0
+    }
+    // A breaststroke surges with the kick, then glides.
+    const before = this.stroke
+    if (len) this.stroke += dt * (fast ? 0.86 : 0.61) * (1 - 0.25 * this.chill)
+    else if (this.stroke % 1 > 0.02) this.stroke += dt * 0.7
+    if (Math.floor(before + 0.62) !== Math.floor(this.stroke + 0.62)) this.cue('stroke', fast ? 1.4 : 1)
+    this.stroke %= 1
+    const surge = 0.6 + 0.85 * Math.sin(Math.PI * this.stroke) ** 2
+    const pace = ((fast ? 1.62 : 1.08) * (1 - 0.3 * this.chill) * surge) / (len || 1)
+    const c = Math.cos(v.yaw),
+      s = Math.sin(v.yaw)
+    const back = forward < 0 ? 0.6 : 1
+    const goalX = (side * 0.7 * c - forward * back * s) * pace,
+      goalZ = (-forward * back * c - side * 0.7 * s) * pace
+    const grip = len ? 2.6 : 0.95
+    this.vx = approach(this.vx, goalX, grip, dt)
+    this.vz = approach(this.vz, goalZ, grip, dt)
+    const [bx, bz] = v.boat
+    const free = (x: number, z: number) =>
+      openWater(x, z) && (Math.abs(x - bx) > 0.98 || Math.abs(z - bz) > 2.05)
+    const x = v.x + this.vx * dt,
+      z = v.z + this.vz * dt
+    if (!free(v.x, v.z)) {
+      // Slipped in beside a pile or a boat. Float out into clear water.
+      let found = false
+      for (let r = 0.2; r < 3 && !found; r += 0.2)
+        for (let i = 0; i < 16 && !found; i++) {
+          const a = (i * Math.PI) / 8
+          const px = v.x + Math.sin(a) * r,
+            pz = v.z + Math.cos(a) * r
+          if (!free(px, pz)) continue
+          found = true
+          const step = Math.min(r, dt * 1.7) / r
+          v.x += (px - v.x) * step
+          v.z += (pz - v.z) * step
+        }
+      this.vx *= 0.9
+      this.vz *= 0.9
+    } else {
+      if (free(x, v.z)) v.x = x
+      else this.vx = 0
+      if (free(v.x, z)) v.z = z
+      else this.vz = 0
+    }
+    v.speed = Math.hypot(this.vx, this.vz)
+    // Buoyancy pulls a diver back up, water drags on every movement.
+    const wave = sway * (0.034 * Math.sin(this.s.seconds * 2) + 0.045 * Math.sin(2 * Math.PI * this.stroke - 0.6) * Number(!!len))
+    this.drop += ((floating + wave - v.y) * 11 - this.drop * 3.9) * dt
+    v.y += this.drop * dt
+    this.numb()
+  }
+  private numb() {
+    if (this.chill < 1) return
+    this.chill = 0.96
+    const { x, z } = { x: dockX, z: -11.2 }
+    this.saved = { x, z, yaw: Math.atan2(x + 2.2, z + 4), pitch: -0.02 }
+    this.withdraw(true)
+    this.timer = 0.6
+    this.cue('numb', 1)
+  }
+  private thaw(dt: number) {
+    if (!this.chill) return
+    const { x, z } = this.view,
+      { fuel, heat } = this.s
+    const warm =
+      (inHome(x, z, 'sauna') && heat > 35) ||
+      (inHome(x, z, 'cabin') && fuel.hearth > 0) ||
+      (Math.hypot(x - pitX, z - pitZ) < 3.6 && fuel.pit > 0)
+    this.chill = Math.max(0, this.chill - dt / (warm ? 14 : inHome(x, z, 'cabin') ? 45 : 110))
   }
   private rememberPose() {
     const { x, y, z } = this.view
@@ -399,7 +576,7 @@ export class Player {
     if (this.timer > 0) return ''
     const mode = this.view.mode
     if (mode === 'float') return this.canLand() ? 'An der Insel anlegen' : 'Zurück zum Hüttensteg'
-    if (mode === 'dip') return 'Aus dem See steigen'
+    if (mode === 'dip') return this.landfall() ? 'Aus dem See steigen' : ''
     if (mode === 'ride')
       return Math.abs(this.sled.pose.speed) > 0.25 ? 'Zum Absteigen anhalten' : 'Vom Schneemobil absteigen'
     if (mode !== 'walk') return 'Aufstehen'
@@ -445,6 +622,15 @@ export class Player {
       this.saved = where
       this.sled.stop()
     }
+    if (v.mode === 'dip') {
+      const where = this.landfall()
+      if (!where) return 'Schwimm zur Leiter oder ans Ufer.'
+      this.saved = where
+    }
+    return this.withdraw(false, from)
+  }
+  private withdraw(cut: boolean, from = this.renderView(1)): undefined {
+    const v = this.view
     this.fishing.reset()
     this.aim = this.lower = 0
     if (v.mode === 'float') {
@@ -459,25 +645,28 @@ export class Player {
       }
       this.departing = false
     }
-    const far = v.mode === 'float' && Math.hypot(from.x - this.saved.x, from.z - this.saved.z) > 4
+    const far =
+      cut || (v.mode === 'float' && Math.hypot(from.x - this.saved.x, from.z - this.saved.z) > 4)
     this.transfer = { from, time: 0, far }
     Object.assign(v, this.saved)
     v.y = floor(v.x, v.z) + eye
     v.mode = 'walk'
+    this.aloft = this.wading = false
     this.rowing = 0
     this.stop()
   }
   interact(shortcut?: 'sip' | 'lamp') {
     const v = this.view
-    if (this.photo || this.timer > 0) return
+    if (this.photo || this.timer > 0 || this.aloft) return
     if (v.mode === 'ride' && shortcut) return 'Steige zuerst vom Schneemobil ab.'
     if (!shortcut && v.mode === 'walk' && this.extraFocus() === 'snowmobile') return this.mount()
     if (!shortcut && v.mode !== 'walk') {
-      if (v.mode === 'dip') this.effect('ladder')
       this.action = undefined
-      const vehicle = v.mode === 'ride'
+      const vehicle = v.mode === 'ride',
+        wet = v.mode === 'dip'
       const reason = this.leave()
       if (reason) return reason
+      if (wet) this.effect('ladder')
       this.timer = vehicle || this.transfer?.far ? 0.6 : 0.22
       return
     }
@@ -525,7 +714,9 @@ export class Player {
       if (v.mode === 'dip') {
         v.yaw = -0.26
         v.pitch = 0.12
-        return 'Ein klarer, kalter Augenblick'
+        this.wading = true
+        this.stroke = 0
+        return 'Ein klarer, kalter Augenblick · W A S D schwimmen'
       }
       if (v.mode !== 'walk') [v.yaw, v.pitch] = seatAngles[v.mode]
     }
@@ -583,7 +774,9 @@ export class Player {
     this.turn = (k('ArrowRight') - k('ArrowLeft')) * dt * 1.55
     this.tilt = (k('ArrowDown') - k('ArrowUp')) * dt * 1.24
     // Give the player time to compose a photograph before releasing the fish.
+    this.fishing.reeling = !!k('KeyR')
     if (!this.photo) this.fishing.update(dt)
+    if (v.mode !== 'dip') this.thaw(dt)
     this.aim = clamp(this.aim + (this.fishing.active ? dt / 0.65 : -dt / 0.67), 0, 1)
     this.lower = clamp(this.lower + (this.fishing.phase === 'release' ? dt / 0.75 : -dt / 0.71), 0, 1)
     if (this.fishing.active) this.turn = this.tilt = 0
@@ -641,11 +834,15 @@ export class Player {
       v.y = 1.12 + sway * 0.028 * Math.sin(this.s.seconds * 1.91)
       return
     }
+    if (v.mode === 'dip') {
+      if (!this.photo) this.swim(dt, f, h, !!(k('ShiftLeft') || k('ShiftRight')), sway)
+      return
+    }
     if (v.mode !== 'walk') {
-      const [x, y, z] = v.mode === 'dip' ? [-6.21, 0.37, -12.68] : seats[v.mode]
+      const [x, y, z] = seats[v.mode]
       v.x = approach(v.x, x, 9, dt)
       v.z = approach(v.z, z, 9, dt)
-      v.y = approach(v.y, y + (v.mode === 'dip' ? sway * 0.036 * Math.sin(this.s.seconds * 2) : 0), 9, dt)
+      v.y = approach(v.y, y, 9, dt)
       return
     }
     const len = Math.hypot(f, h)
@@ -668,7 +865,8 @@ export class Player {
     // damped glide continues, with active counter-steering for braking.
     const planting = this.pending && this.action?.id !== 'sip'
     const glide = planting ? 37 : 6.5 + 2.3 * this.incline
-    const frequency = skiing ? (!len ? glide : reverse ? 15 : 9) : !len ? 55.5 : reverse ? 30 : fast ? 22 : 24
+    // Nothing to push against in the air. A jump keeps most of its course.
+    const frequency = this.aloft ? 2.4 : skiing ? (!len ? glide : reverse ? 15 : 9) : !len ? 55.5 : reverse ? 30 : fast ? 22 : 24
     const easing = Math.exp(-frequency * dt)
     const dx = this.vx - targetX,
       dz = this.vz - targetZ
@@ -684,12 +882,15 @@ export class Player {
     // Brake the component pointing into the obstacle over the last few
     // centimetres. Leave the tangential component free for sliding.
     const horizon = 0.078
-    if (Math.abs(this.vx) > 0.18 && this.world.blocked(x + this.vx * horizon, z, this.s)) this.vx *= 0.72
-    if (Math.abs(this.vz) > 0.18 && this.world.blocked(x, z + this.vz * horizon, this.s)) this.vz *= 0.72
+    const over = this.aloft || this.world.onLog(x, z)
+    const blocked = (px: number, pz: number) =>
+      this.world.blocked(px, pz, this.s, false, over) && !(this.aloft && overWater(px, pz))
+    if (Math.abs(this.vx) > 0.18 && blocked(x + this.vx * horizon, z)) this.vx *= 0.72
+    if (Math.abs(this.vz) > 0.18 && blocked(x, z + this.vz * horizon)) this.vz *= 0.72
     const nx = x + this.vx * dt,
       nz = z + this.vz * dt
-    const hitX = this.world.blocked(nx, z, this.s)
-    const hitZ = this.world.blocked(hitX ? x : nx, nz, this.s)
+    const hitX = blocked(nx, z)
+    const hitZ = blocked(hitX ? x : nx, nz)
     // Don't drift along a wall when pressing almost squarely into it.
     // Tangential movement and explicit strafing still slide along the wall.
     const pressingDoor =
@@ -723,6 +924,7 @@ export class Player {
         (skiing ? 0 : 0.109 * reverseShare * reverseShare))
     const advance = dist / stepLength
     this.phase += advance
+    if (this.aloft) this.phase = Math.min(this.phase, 0.99)
     if (this.phase >= 1) {
       this.phase -= 1
       this.left = !this.left
@@ -771,6 +973,20 @@ export class Player {
     }
     // A wider support area keeps frozen ripples out of the camera. A damped
     // spring then follows real changes in height without a kick at the first tread.
+    if (this.aloft) {
+      const ground = support(v.x, v.z) + eye
+      const water = overWater(v.x, v.z)
+      v.y += this.drop * dt - 0.5 * gravity * dt * dt
+      this.drop -= gravity * dt
+      this.rise = this.drop
+      this.incline = 0
+      if (water && v.y < 0.7) return this.plunge()
+      if (!water && this.drop < 0 && v.y <= ground) {
+        v.y = ground
+        this.touchdown(-this.drop)
+      }
+      return
+    }
     const h0 = floor(v.x, v.z)
     if (v.speed === 0 && this.rise === 0 && v.y === h0 + eye) return
     const west = support(v.x - 0.48, v.z),

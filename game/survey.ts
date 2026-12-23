@@ -9,6 +9,10 @@ import {
   radius,
   waterLimit,
   forestCabin,
+  mire,
+  mireEdge,
+  ramps,
+  route,
   type XZ,
 } from './region.ts'
 import { snow } from './grounds.ts'
@@ -139,9 +143,35 @@ export function survey(
     0.68,
   )
   ctx.setLineDash([])
+  // Short dashes stand for wet ground on Finnish maps.
+  for (let z = mire.z - mire.long; z < mire.z + mire.long; z += 3)
+    for (let x = mire.x - mire.long; x < mire.x + mire.long; x += 5.2) {
+      const at = x + (Math.round(z / 3) % 2 ? 2.6 : 0)
+      if (mireEdge(at, z) < 0.86 && mireEdge(at + 3, z) < 0.86)
+        line(
+          [
+            [at, z],
+            [at + 3, z],
+          ],
+          '#9fd2e07a',
+          0.42,
+        )
+    }
   for (const path of paths) {
+    if (route.includes(path)) ctx.setLineDash([3.4, 1.9])
     line(path, '#132c31', 1.79)
-    line(path, '#f5be75', 0.74)
+    line(path, route.includes(path) ? '#f08c68' : '#f5be75', 0.74)
+    ctx.setLineDash([])
+  }
+  ctx.fillStyle = '#f08c68'
+  for (const { x, z, yaw } of ramps) {
+    const s = 2.7 * Math.sin(yaw),
+      c = 2.7 * Math.cos(yaw)
+    ctx.beginPath()
+    ctx.moveTo(x - s, z - c)
+    ctx.lineTo(x + s * 0.7 + c * 0.7, z + c * 0.7 - s * 0.7)
+    ctx.lineTo(x + s * 0.7 - c * 0.7, z + c * 0.7 + s * 0.7)
+    ctx.fill()
   }
   line(
     [
@@ -200,6 +230,7 @@ export function survey(
   label('Hütte', 9, -7)
   label('Höhe', 12, 62)
   label('Kaarna', forestCabin.x, forestCabin.z + 8)
+  label('Moor', mire.x + 13, mire.z + 3, '#a9d5e0', 4.4)
   label('S E E', 35, -47, '#96ccdd', 5.6)
   label('N', 76, -73, '#dfefeb', 4.2)
   line(
@@ -233,7 +264,7 @@ export function survey(
     ctx.arc(x, z, 2.18, 0, 2 * Math.PI)
     ctx.fill()
     ctx.stroke()
-    label('Schneemobil', Math.max(-68, Math.min(68, x)), z > 76 ? z - 5 : z + 6, '#ffd2ad', 3.97)
+    label('Schneemobil', Math.max(-100, Math.min(100, x)), z > 108 ? z - 5 : z + 6, '#ffd2ad', 3.97)
   }
   ctx.save()
   ctx.translate(v.x, v.z)

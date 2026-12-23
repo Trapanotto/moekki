@@ -1,12 +1,12 @@
-export type FishingEvent = 'cast' | 'bite' | 'catch' | 'release' | 'miss'
+export type FishingEvent = 'cast' | 'bite' | 'run' | 'catch' | 'release' | 'miss' | 'snap' | 'slip'
 export type Species = 'perch' | 'trout' | 'whitefish'
 export type Fishery = 'pier' | 'jetty'
 
 export const species = {
-  perch: { noun: 'Ein Barsch', length: 31, range: 7 },
-  trout: { noun: 'Eine Forelle', length: 36, range: 6 },
-  whitefish: { noun: 'Eine Maräne', length: 33, range: 5 },
-} satisfies Record<Species, { noun: string; length: number; range: number }>
+  perch: { noun: 'Ein Barsch', length: 31, range: 7, fight: 0.86 },
+  trout: { noun: 'Eine Forelle', length: 36, range: 6, fight: 1.12 },
+  whitefish: { noun: 'Eine Maräne', length: 33, range: 5, fight: 0.96 },
+} satisfies Record<Species, { noun: string; length: number; range: number; fight: number }>
 
 // Seconds of active play. Only the moment of reeling in matters. A fish that
 // slips away leaves the line in the water for another bite.
@@ -14,7 +14,9 @@ const duration = {
   idle: Infinity,
   cast: 1.6,
   wait: 4.4,
-  bite: 6,
+  bite: 4,
+  fight: Infinity,
+  lost: 1.8,
   reel: 2.2,
   empty: 1.5,
   catch: 3.8,
@@ -26,7 +28,9 @@ const labels: Record<Phase, string> = {
   idle: 'R · Angel auswerfen',
   cast: 'Die Schnur fliegt …',
   wait: 'Auf einen Biss warten · R · Einholen',
-  bite: 'Biss! R · Jetzt einholen',
+  bite: 'Biss! R · Anschlagen und halten',
+  fight: '',
+  lost: '',
   reel: 'Die Schnur spannt sich',
   empty: 'Die Schnur ist leer',
   catch: '',
@@ -40,6 +44,16 @@ export class Fishing {
   site: Fishery = 'pier'
   kind: Species = 'perch'
   length = species.perch.length
+  // R is held. The line only comes in while the crank turns.
+  reeling = false
+  // Load on the line from slack (0) to breaking (1).
+  tension = 0
+  // Share of the line still in the water.
+  line = 1
+  running = false
+  private spell = 0
+  private slack = 0
+  broken = false
   private wait = duration.wait
   private room = true
   private breeze = 0
@@ -81,6 +95,33 @@ export class Fishing {
   private get phaseTime() {
     return this.phase === 'wait' ? this.wait : duration[this.phase]
   }
+  // A long fish of a strong species pulls harder and comes in slower.
+  get strength() {
+    const { fight, length } = species[this.kind]
+    return fight * (0.62 + (0.38 * this.length) / length)
+  }
+  private struggle(dt: number) {
+    const { strength } = this
+    this.spell -= dt
+    if (this.spell <= 0) {
+      this.running = !this.running
+      // The last metres in sight of the pier bring one more short run.
+      this.spell = this.running ? 0.7 + 0.8 * this.random() : 1.1 + 1.2 * this.random()
+      if (this.running) this.onEvent('run')
+    }
+    const goal = this.reeling ? (this.running ? 1.15 + 0.3 * strength : 0.6) : this.running ? 0.52 * strength : 0.06
+    this.tension += (goal - this.tension) * -Math.expm1(-dt * (this.reeling ? (this.running ? 0.85 : 1.3) : 2.7))
+    if (this.reeling) this.line -= dt * (this.running ? 0.04 : 0.225 / strength)
+    else if (this.running) this.line = Math.min(1, this.line + dt * 0.07 * strength)
+    this.slack = this.tension < 0.13 ? this.slack + dt : Math.max(0, this.slack - 0.4 * dt)
+    if (this.tension >= 1 || this.slack > 2.2) {
+      this.broken = this.tension >= 1
+      this.start('lost', this.broken ? 'snap' : 'slip')
+    } else if (this.line <= 0) {
+      this.running = false
+      this.start('reel')
+    }
+  }
   get active() {
     return this.phase !== 'idle'
   }
@@ -104,6 +145,13 @@ export class Fishing {
         (this.room ? ' · F Mitnehmen' : ' · Vorrat voll')
       )
     }
+    if (this.phase === 'fight')
+      return this.running
+        ? 'Der Fisch zieht! R loslassen'
+        : this.tension < 0.2
+          ? 'R halten · Die Schnur ist schlaff'
+          : 'R halten · Einholen'
+    if (this.phase === 'lost') return this.broken ? 'Die Schnur ist gerissen' : 'Der Fisch hat sich gelöst'
     return labels[this.phase]
   }
   keep() {
@@ -125,7 +173,12 @@ export class Fishing {
       case 'wait':
         return this.start('empty', 'miss')
       case 'bite':
-        return this.start('reel')
+        this.tension = 0.34
+        this.line = 1
+        this.slack = 0
+        this.running = false
+        this.spell = 0.9 + 0.5 * this.random()
+        return this.start('fight')
       case 'catch':
         return this.start('release')
     }
@@ -133,13 +186,17 @@ export class Fishing {
   update(dt: number) {
     while (this.active && dt > 0 && Number.isFinite(dt)) {
       const end = this.phaseTime
-      const step = Math.min(dt, end - this.elapsed)
+      const step = Math.min(dt, end - this.elapsed, this.phase === 'fight' ? 1 / 60 : Infinity)
       const before = this.elapsed
       if (this.phase !== 'cast') this.wetTime += step
       this.elapsed += step
       dt -= step
       if (this.phase === 'release' && before + 1e-9 < waterContact && this.elapsed + 1e-9 >= waterContact)
         this.onEvent('release')
+      if (this.phase === 'fight') {
+        this.struggle(step)
+        continue
+      }
       // Avoid a one-tick delay at the boundary after repeated 1/60 steps.
       if (this.elapsed + 1e-9 < end) return
       switch (this.phase) {
@@ -166,7 +223,9 @@ export class Fishing {
     }
   }
   reset() {
-    this.wetTime = 0
+    this.wetTime = this.tension = 0
+    this.line = 1
+    this.running = false
     this.start('idle')
   }
 }

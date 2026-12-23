@@ -274,6 +274,13 @@ function landFish(site, stock = 0) {
   assert.equal(p.keepFish(), false)
   p.fishing.update(p.fishing.waitTime)
   p.fish()
+  for (let i = 0; i < 1800 && p.fishing.phase === 'fight'; i++) {
+    if (p.fishing.running) p.keys.delete('KeyR')
+    else p.keys.add('KeyR')
+    tick(1)
+  }
+  p.keys.clear()
+  outing.events.splice(0, outing.events.length, ...outing.events.filter((e) => e !== 'run'))
   tick(132)
   assert.equal(p.fishing.phase, 'catch')
   return outing

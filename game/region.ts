@@ -1,7 +1,7 @@
 // Metres in the same frame as the yard. North is -Z. Terrain, trails,
 // navigation, collision and journal all use the same survey.
 export type XZ = readonly [number, number]
-export const radius = 108
+export const radius = 140
 export const forestCabin = { x: -26, z: 91, w: 5, d: 4, floor: 4.5 }
 export const waterLimit = 88
 export const island = { x: -8.2, z: -61, rx: 13, rz: 10 }
@@ -47,6 +47,39 @@ export function isleSnow(x: number, z: number) {
   const approach = ease(Math.max(Math.abs(x - landing.x) - 0.84, -z - 53.55) / 2.4)
   return -0.12 + bank * (0.48 + mound * approach) + 0.026 * Math.sin(x * 2.6 + z * 1.9)
 }
+// An open mire in the south-east. The long axis gives the snowmobile room.
+const mireAxis = [-0.5657, 0.8246]
+export const mire = { x: 96, z: 66, long: 52, wide: 20 }
+export function mireEdge(x: number, z: number) {
+  const dx = x - mire.x,
+    dz = z - mire.z
+  return Math.hypot(
+    (dx * mireAxis[0] + dz * mireAxis[1]) / mire.long,
+    (dx * mireAxis[1] - dz * mireAxis[0]) / mire.wide,
+  )
+}
+// Packed snow ramps. Yaw follows the vehicle convention, so the lip points
+// along (-sin, -cos). Length and height are metres.
+export const ramps = [
+  { x: 84.3, z: 83, yaw: Math.atan2(0.5657, -0.8246), height: 1.12, length: 7 },
+  { x: 8.5, z: 30, yaw: 0.04, height: 1.35, length: 7 },
+  { x: -87.6, z: 60, yaw: 0, height: 1, length: 6.5 },
+]
+export function rampHeight(x: number, z: number) {
+  for (const r of ramps) {
+    const dx = x - r.x,
+      dz = z - r.z
+    if (Math.abs(dx) > 9 || Math.abs(dz) > 9) continue
+    const s = Math.sin(r.yaw),
+      c = Math.cos(r.yaw)
+    const along = -dx * s - dz * c,
+      across = Math.abs(dx * c - dz * s)
+    if (along < -r.length || along > 2.3 || across > 3) continue
+    const rise = along < 0 ? (1 + along / r.length) ** 1.55 : 1 - ease(along / 2.3)
+    return r.height * rise * (1 - ease((across - 1.5) / 1.5))
+  }
+  return 0
+}
 export function hills(x: number, z: number, dist: number) {
   const fell = 12.6 * bump((x - summit.x) / 24, (z - summit.z) / 19)
   const cape = 4.2 * bump((x + 44) / 14, (z + 15) / 12)
@@ -59,18 +92,21 @@ export function hills(x: number, z: number, dist: number) {
   const level = 1 - ease((Math.hypot(x - headland.x, z - headland.z) - 3.1) / 3.5)
   const beach = 1 - ease((Math.hypot(x - cove.x, z - cove.z) - 3) / 4)
   const hilltop = 1 - ease((Math.hypot(x - summit.x, z - summit.z) - 2) / 4)
+  const bog = 1 - ease((mireEdge(x, z) - 0.78) / 0.5)
   const clearing = 1 - ease((Math.hypot(x - forestCabin.x, z - forestCabin.z) - 4.7) / 11)
   return (
     -0.16 +
     sat(dist / 2.4) *
-      (land * (1 - level - beach - hilltop - clearing) +
+      (land * (1 - level - beach - hilltop - clearing) * (1 - bog) +
+        bog * (2.35 + 0.1 * hummocks) +
+        rampHeight(x, z) +
         6.09 * level +
         0.49 * beach +
         14.8 * hilltop +
         (forestCabin.floor + 0.055) * clearing)
   )
 }
-export const paths: XZ[][] = [
+const footpaths: XZ[][] = [
   [
     [-4, 11],
     [-7, 14],
@@ -151,7 +187,40 @@ export const paths: XZ[][] = [
     [-26, 80],
   ],
 ]
-const links = paths.flatMap((points) =>
+// The snowmobile route leaves the shore trail, crosses the mire and returns
+// behind Kaarna and along the western slope.
+export const route: XZ[][] = [
+  [
+    [47, 16],
+    [58, 20],
+    [71, 26],
+    [86, 32],
+    [102, 43],
+    [108, 50],
+    [96, 66],
+    [84.3, 83],
+    [73, 99],
+    [58, 109],
+    [40, 113],
+    [22, 111],
+    [6, 106],
+    [-8, 104],
+    [-26, 104],
+    [-44, 104],
+    [-60, 98],
+    [-74, 88],
+    [-84, 76],
+    [-87.6, 68],
+    [-87.6, 60],
+    [-87.6, 48],
+    [-80, 36],
+    [-66, 28],
+    [-54, 23],
+    [-45, 21],
+  ],
+]
+export const paths: XZ[][] = [...footpaths, ...route]
+const connect = (group: XZ[][]) => group.flatMap((points) =>
   points.slice(1).map(([x, z], i) => {
     const [u, v] = points[i],
       dx = x - u,
@@ -169,9 +238,11 @@ const links = paths.flatMap((points) =>
     }
   }),
 )
+type Link = ReturnType<typeof connect>[number]
 // Short search in a coarse grid while the terrain is tessellated.
-const bins = new Map<number, typeof links>()
-for (const seg of links)
+function survey(links: Link[]) {
+  const bins = new Map<number, Link[]>()
+  for (const seg of links)
   for (let x = Math.floor(seg.minX / 8); x <= Math.floor(seg.maxX / 8); x++)
     for (let z = Math.floor(seg.minZ / 8); z <= Math.floor(seg.maxZ / 8); z++) {
       const k = x + z * 64,
@@ -179,7 +250,16 @@ for (const seg of links)
       group.push(seg)
       bins.set(k, group)
     }
-export function pathDistance(x: number, z: number) {
+  return bins
+}
+const trails = survey(connect(paths)),
+  walks = survey(connect(footpaths))
+// The first stands of trees were laid out around the footpaths alone.
+// Keep that distance available, so a new route never reshuffles them.
+export const footpathDistance = (x: number, z: number) => pathDistance(x, z, walks)
+const tracks = survey(connect(route))
+export const routeDistance = (x: number, z: number) => pathDistance(x, z, tracks)
+export function pathDistance(x: number, z: number, bins = trails) {
   const spans = bins.get(Math.floor(x / 8) + Math.floor(z / 8) * 64)
   let d = 25
   if (spans)
@@ -199,6 +279,18 @@ export function isBoardwalk(x: number, z: number) {
 }
 export function inReach(x: number, z: number) {
   return Math.hypot(x - docked.x, z - docked.z) < 4.35
+}
+// Deep enough to swim. Unlike a boat, a swimmer may come close to a jetty.
+export function openWater(x: number, z: number) {
+  return (
+    Math.abs(x) < waterLimit &&
+    z > -waterLimit &&
+    z < coast(x) - 1.35 &&
+    isleRadius(x, z) > 1.1 &&
+    (Math.abs(x + 8.2) > 1.34 || z < -14.35) &&
+    (Math.abs(x - landing.x) > 1.3 || z > -45.05 || z < island.z) &&
+    (Math.abs(x - cove.x) > 1.3 || z < -9.98)
+  )
 }
 export function navigable(x: number, z: number) {
   return (

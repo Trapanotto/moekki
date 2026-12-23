@@ -13,8 +13,8 @@ import {
   type Scene,
   type Texture,
 } from '../engine/index.ts'
-import { shore } from '../grounds.ts'
-import { ease, hills, northCoast, sat } from '../region.ts'
+import { shore, snow } from '../grounds.ts'
+import { ease, hills, northCoast, radius, sat } from '../region.ts'
 import { sequence, tau, type Maps, type Palette } from './kit.ts'
 import { daylit } from './woodlight.ts'
 import { woodlandWind } from './wind.ts'
@@ -49,7 +49,7 @@ export function farHeight(x: number, z: number) {
       rise * ease(inland / 60) * (1 + 10 * rolling(x, z))
   if (south > 0) {
     // Continue the walkable terrain. Keep the overlap below its surface.
-    const inside = Math.min(131 - Math.abs(x), shore(x) + 156 - z)
+    const inside = Math.min(154 - Math.abs(x), shore(x) + 170 - z)
     const cover = inside > 0 ? Math.min(1.9, 0.12 + inside * 0.22) : 0
     y = Math.max(y, hills(x, z, south) - cover + rise * ease(-inside / 26) * (1 + 10 * rolling(x, z)))
   }
@@ -188,7 +188,10 @@ export function horizon(scene: Scene, m: Maps, p: Palette, pines: Texture) {
     const age = rnd()
     const h = (2.6 + 7.4 * age ** 1.25) * (0.62 + 0.38 * ease(depth / 9)) * (rnd() < 0.05 ? 1.28 : 1) * (0.86 + 0.24 * Math.sin(x * 0.11 + 1.4) * Math.cos(z * 0.09))
     const w = h * (pine ? 0.33 + 0.11 * rnd() : 0.27 + 0.17 * rnd())
-    const y = farHeight(x, z) - 0.2
+    // The walkable forest has its own trees, with trunks to bump into.
+    if (south > 0 && r < radius + 9) continue
+    const inside = south > 2 && Math.abs(x) < 153 && z < shore(x) + 169
+    const y = (inside ? snow(x, z) : farHeight(x, z)) - 0.2
     ;(pine ? firs : spruces).push({ x, y, z, w, h, tint: 0.62 + 0.62 * rnd() * rnd() + 0.1 * age, pine })
   }
   stand(scene, spruces, treeCards(m.tree, false, clock), new Color(0.262, 0.372, 0.52))

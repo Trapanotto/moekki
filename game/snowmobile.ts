@@ -50,6 +50,14 @@ export class Snowmobile {
   private reverseWait = 0
   private collision = 0
   private onRestore?: (exit: Anchor) => void
+  cue: (kind: 'bump' | 'touchdown', power: number) => void = () => {}
+  aloft = false
+  // Vertical speed in flight, and the filtered climb rate on the snow.
+  private climb = 0
+  // The throttle slips from the thumb for a moment after a hard stop.
+  private stun = 0
+  // Sideways push while the nose glances off a trunk.
+  private slip = 0
   constructor(world: Grounds, s: Evening, onRestore?: (exit: Anchor) => void) {
     this.world = world
     this.evening = s
@@ -130,7 +138,8 @@ export class Snowmobile {
   stop() {
     const m = this.pose
     Object.assign(m, { speed: 0, steer: 0, throttle: 0, brake: 0 }, terrain(m.x, m.z, m.yaw))
-    this.compression = this.rate = this.reverseWait = this.collision = 0
+    this.compression = this.rate = this.reverseWait = this.collision = this.climb = this.slip = this.stun = 0
+    this.aloft = false
     this.sync()
     this.snapshot()
   }
@@ -204,11 +213,19 @@ export class Snowmobile {
   advance(dt: number, drive: number, turn: number, braking: boolean, fast: boolean) {
     if (!Number.isFinite(dt) || dt <= 0) return
     dt = Math.min(dt, 0.25)
+    const parts = Math.ceil(dt * 60 - 1e-6)
+    for (let i = 0; i < parts; i++) this.ride(dt / parts, drive, turn, braking, fast)
+    this.sync()
+  }
+  private ride(dt: number, drive: number, turn: number, braking: boolean, fast: boolean) {
     const p = this.pose
     const n = Math.ceil(dt * 120)
     const h = dt / n
+    const before = p.y,
+      from = terrain(p.x, p.z, p.yaw).y
     for (let i = 0; i < n; i++) this.integrate(h, drive, turn, braking, fast)
     const ground = terrain(p.x, p.z, p.yaw)
+    if (this.fly(dt, ground, before, from)) return
     // The spring follows the slope with the chassis' actual vertical
     // speed. Feed forward the climb rather than clipping into rising snow.
     const rate = 19
@@ -222,10 +239,45 @@ export class Snowmobile {
     p.pitch = approach(p.pitch, ground.pitch + load, 14, dt)
     p.roll = approach(p.roll, ground.roll + clamp(this.rate * p.speed * 0.018, -0.125, 0.125), 11, dt)
     this.collision *= Math.exp(-10 * dt)
-    this.sync()
+    this.climb = approach(this.climb, (ground.y - from) / dt, 11, dt)
+  }
+  // Leave the snow when it drops away faster than the machine can fall.
+  private fly(dt: number, ground: ReturnType<typeof terrain>, before: number, from: number) {
+    const p = this.pose
+    // Take off from the snow itself. The suspension may still be rebounding.
+    const arc = (this.aloft ? before : from) + this.climb * dt - 4.905 * dt * dt
+    if (!this.aloft) {
+      if (Math.abs(p.speed) < 4 || this.climb < -4 || arc < ground.y + 0.022) return false
+      this.aloft = true
+    }
+    this.climb -= 9.81 * dt
+    p.y = arc
+    // The heavier nose sinks a little. Throttle in the air lifts it again.
+    p.pitch += dt * (0.19 * p.throttle - 0.24) * Math.sign(p.speed)
+    p.roll = approach(p.roll, 0, 1.4, dt)
+    this.collision *= Math.exp(-10 * dt)
+    if (arc > ground.y + 0.02) return true
+    // The slope under the track decides how hard the landing is.
+    const along = p.speed * Math.tan(ground.pitch)
+    const impact = Math.max(0, along - this.climb)
+    this.aloft = false
+    p.y = ground.y + 0.02
+    this.compression = -Math.min(2.4, impact * 0.5)
+    // Keep following the slope, or the next frame would launch again.
+    this.climb = along
+    p.speed *= 1 - Math.min(0.22, impact * 0.028)
+    this.collision = clamp(impact * 0.12, 0, 0.7)
+    if (impact > 0.6) this.cue('touchdown', impact)
+    return true
   }
   private integrate(dt: number, input: number, turn: number, braking: boolean, fast: boolean) {
     const p = this.pose
+    this.stun = Math.max(0, this.stun - dt)
+    if (this.stun) input = 0
+    if (this.aloft) {
+      input = turn = 0
+      braking = false
+    }
     const reversing = input * p.speed < -0.001
     if (reversing) this.reverseWait = 0.22
     else this.reverseWait = Math.max(0, this.reverseWait - dt)
@@ -236,22 +288,36 @@ export class Snowmobile {
     const speed = Math.abs(p.speed)
     const limit = 0.625 / (1 + 0.028 * speed * speed)
     p.steer = approach(p.steer, turn * limit, turn ? 7.4 : 10.2, dt)
-    const top = gas < 0 ? 3.2 : fast ? 12.4 : 7.45
-    const pull = (gas < 0 ? 3.25 : fast ? 6.45 : 5.12) * (1 - 0.88 * (speed / top) ** 2)
-    if (brake) {
+    const top = gas < 0 ? 3.2 : fast ? 16.4 : 8.6
+    const pull = (gas < 0 ? 3.25 : fast ? 7.6 : 5.4) * (1 - 0.88 * (speed / top) ** 2)
+    if (this.aloft) {
+      p.speed = reduce(p.speed, dt * 0.12)
+    } else if (brake) {
       p.speed = reduce(p.speed, dt * (3.2 + 7.1 * p.brake))
     } else {
       const slope = Math.sin(p.pitch) * clamp(speed / 1.5, 0, 1)
       p.speed += ((gas ? pull * p.throttle : 0) - 4.1 * slope) * dt
       p.speed = reduce(p.speed, dt * (gas ? 0.45 : 1.5 + 0.175 * speed))
-      p.speed = clamp(p.speed, -3.55, 13.2)
+      p.speed = clamp(p.speed, -3.55, 17.5)
     }
     // Bicycle model with a damped yaw rate. Reverse naturally reverses
     // the turning direction. Steering alone cannot spin a stationary sled.
     this.rate = approach(this.rate, clamp((p.speed * Math.tan(p.steer)) / 1.59, -1.29, 1.29), 12, dt)
     if (!p.speed) {
-      this.rate = 0
+      this.rate = this.slip = 0
       return
+    }
+    if (this.slip) {
+      // Shoulder past the obstacle, one ski scraping along the bark.
+      const side = this.slip * dt
+      const x = p.x + Math.cos(p.yaw) * side,
+        z = p.z - Math.sin(p.yaw) * side
+      if (this.world.sledBlocked(x, z, p.yaw, this.evening)) this.slip = 0
+      else {
+        p.x = x
+        p.z = z
+      }
+      this.slip = reduce(this.slip, dt * 9)
     }
     const distance = p.speed * dt,
       angle = this.rate * dt
@@ -278,8 +344,40 @@ export class Snowmobile {
         else lo = t
       }
       part = lo
-      if (speed > 1) this.collision = clamp(p.speed * 0.16, -1, 1)
-      p.speed = this.rate = p.throttle = 0
+      // Only the edge of a ski caught? Then the nose is thrown aside and
+      // keeps some way on. A square hit bounces back off the bumper.
+      let glance = 0
+      if (speed > 2.5 && p.speed > 0)
+        for (const side of [-0.16, 0.16, -0.32, 0.32]) {
+          const x = p.x + dx + Math.cos(p.yaw) * side,
+            z = p.z + dz - Math.sin(p.yaw) * side
+          const ahead = Math.sign(distance) * 0.5
+          if (
+            this.world.sledBlocked(x, z, p.yaw, this.evening) ||
+            this.world.sledBlocked(x - Math.sin(p.yaw) * ahead, z - Math.cos(p.yaw) * ahead, p.yaw, this.evening)
+          )
+            continue
+          glance = side
+          break
+        }
+      if (glance) {
+        if (!this.slip) {
+          this.cue('bump', speed * 0.5)
+          this.collision = clamp(speed * 0.05, 0, 0.5)
+          p.speed *= 0.72
+        }
+        this.slip = Math.sign(glance) * 2.7
+        p.speed *= 0.99
+        this.rate = -Math.sign(glance) * 0.5
+      } else {
+        if (speed > 1) {
+          this.collision = clamp(p.speed * 0.16, -1, 1)
+          this.cue('bump', speed)
+        }
+        if (speed > 4) this.stun = 0.45
+        p.speed = speed > 4 ? -0.24 * p.speed : 0
+        this.rate = p.throttle = 0
+      }
     }
     p.x += dx * part
     p.z += dz * part

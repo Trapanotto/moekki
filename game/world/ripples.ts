@@ -1,5 +1,6 @@
 import { Vector3, type Node3D } from '../engine/index.ts'
 import { clamp } from '../grounds.ts'
+import type { XZ } from '../region.ts'
 
 // Store impacts in world space so the rings stay behind the boat.
 // Zero amplitudes mark unused slots. A single uniform upload serves
@@ -16,7 +17,9 @@ export class Ripples {
     this.values.set([x, z, t, strength], 4 * this.head)
     this.head = (this.head + 1) % 8
   }
-  update(t: number, oars: readonly Node3D[], speed: number, swimming: boolean, filling: boolean) {
+  update(t: number, oars: readonly Node3D[], speed: number, swimmer: XZ | boolean, filling: boolean) {
+    const swimming = !!swimmer
+    const [sx, sz] = typeof swimmer === 'object' ? swimmer : [-6.21, -12.68]
     for (let i = 0; i < oars.length; i++) {
       const point = oars[i].localToWorld(this.tip.set(i ? 1.54 : -1.54, 0, 0))
       const wet = point.y < 0.016 && speed > 0.1
@@ -26,7 +29,7 @@ export class Ripples {
       this.wet[i] = wet
     }
     if (swimming !== this.dipped || (swimming && t - this.lastBreath > 1.44)) {
-      this.add(-6.21, -12.68, t, swimming === this.dipped ? 0.42 : 1.7)
+      this.add(sx, sz, t, swimming === this.dipped ? 0.42 : 1.7)
       this.lastBreath = t
     }
     this.dipped = swimming

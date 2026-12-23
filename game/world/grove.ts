@@ -1,5 +1,8 @@
 import type { Weather } from '../weather.ts'
 import { spindrift } from './spindrift.ts'
+import { bursts } from './burst.ts'
+import { lumber } from './lumber.ts'
+import { Timber } from '../timber.ts'
 import type { Sled } from '../snowmobile.ts'
 import {
   DataTexture,
@@ -282,7 +285,7 @@ export function grove(
   // Bake broad contact shadows under trunks, stones and posts into the vertex colours.
   const contacts: { x: number; z: number; r: number; opacity: number }[] = []
   const shadeUnder = (x: number, z: number, r: number, opacity: number) => {
-    if (Math.abs(x) < 94 && z < 94) contacts.push({ x, z, r, opacity })
+    if (Math.abs(x) < 152 && z < 156) contacts.push({ x, z, r, opacity })
   }
   for (const [x, z] of [
     [-1.12, 7.93],
@@ -300,6 +303,9 @@ export function grove(
       shadeUnder(x + Math.sin(j * 2.4) * 0.294, z + Math.cos(j * 2.4) * 0.294, 0.21, 0.39)
     }
   }
+  const timber = new Timber(grounds)
+  const logs = lumber(scene, p, timber)
+  const spray = bursts(scene)
   const branches = boughs(m, p, trunks)
   const spruce = new UnlitMaterial({
     map: m.tree,
@@ -490,15 +496,18 @@ export function grove(
       h = 3.4 + random() * 7
     // The old model took this many draws from the shared stream.
     for (let k = 0; k < 95 * 3 + 22 * 17; k++) random()
-    if (h > 5.2 || Math.hypot(x, z) > 13) trees.birch(x, y - 0.05, z, h * 0.94, x * 1.7 + z)
     shadeUnder(x, z, 0.6, 0.6)
-    grounds.add(x, z, 0.25, 0.25)
+    const box = grounds.scatter(x, z, 0.25)
+    if (h > 5.2 || Math.hypot(x, z) > 13) {
+      const plant = trees.birch(x, y - 0.05, z, h * 0.94, x * 1.7 + z)
+      timber.add({ x, z, y: y - 0.05, h: h * 0.94, r: 0.018 * h, wood: 'birch', box, pose: (m) => plant.pose?.(m) })
+    }
   }
   brush.finish(scene, false)
   edges.finish()
   const pines = pineSheet()
   const distance = horizon(scene, m, p, pines)
-  const forest = backcountry(scene, m, p, grounds, shadeUnder, trees)
+  const forest = backcountry(scene, m, p, grounds, shadeUnder, trees, timber)
   trees.finish()
   const isle = new PlaneGeometry(30, 24, 148, 116)
   const islandPoints = isle.attributes.position
@@ -523,7 +532,7 @@ export function grove(
   for (const o of contacts) {
     for (let i = Math.floor((o.x - o.r) / 4); i <= Math.floor((o.x + o.r) / 4); i++)
       for (let j = Math.floor((o.z - o.r) / 4); j <= Math.floor((o.z + o.r) / 4); j++) {
-        const key = i + j * 50
+        const key = i + j * 128
         if (!bins.has(key)) bins.set(key, [])
         bins.get(key)!.push(o)
       }
@@ -534,7 +543,7 @@ export function grove(
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i),
         z = pos.getZ(i)
-      const set = bins.get(Math.floor(x / 4) + Math.floor(z / 4) * 50)
+      const set = bins.get(Math.floor(x / 4) + Math.floor(z / 4) * 128)
       if (!set) continue
       let shade = 1
       for (const o of set) {
@@ -840,8 +849,13 @@ export function grove(
     // Amortize fading tracks. Changing weather never forces a full texture upload.
     marks.snowfall(depth)
     ride(sled)
+    spray.update(t)
+    return logs.update(t)
   }
   return {
+    timber,
+    burst: spray.emit,
+    regrow: logs.reset,
     stamp,
     trailStep,
     markAnimal,

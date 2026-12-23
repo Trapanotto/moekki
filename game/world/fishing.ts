@@ -654,11 +654,16 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
     model = school.get(game.kind)!
     const { fish, beat } = model
     const { phase, progress: u, seconds } = game
-    const retrieving = phase === 'reel' || phase === 'empty'
+    const retrieving = phase === 'reel' || phase === 'empty' || phase === 'lost'
     const carrying = phase === 'catch' || phase === 'release' || phase === 'keep'
     const cast = phase === 'cast' ? u : 1
     const take = retrieving ? u : 0
-    const strike = phase === 'bite' ? envelope(u, 0.064, 0.89) : 0
+    // The rod keeps the load of the fight while the last metres come in.
+    const hooked = phase === 'fight' || phase === 'reel' || phase === 'lost'
+    const strain = hooked
+      ? Math.min(1, game.tension) * (1 - smooth(0, phase === 'lost' ? 0.07 : 0.34, take))
+      : 0
+    const strike = phase === 'bite' ? envelope(u, 0.064, 0.89) : phase === 'fight' ? 0.45 + 0.55 * strain : 0
     const rhythm = livery[game.kind].frequency
     const pull =
       strike * (0.5 + 0.5 * Math.sin((rhythm + 4) * seconds + Math.sin(6 * seconds))) * (game.length / 33)
@@ -672,7 +677,7 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
       const ready = smooth(0, 0.26, cast)
       const windup = envelope(cast / 0.49, 0.59, 0.69)
       const flick = envelope((cast - 0.34) / 0.42, 0.38, 0.44)
-      const haul = envelope(take, 0.26, 0.58)
+      const haul = Math.max(envelope(take, 0.26, 0.58), 0.62 * strain)
       const angle =
         -1.13 +
         windup * 1.27 -
@@ -694,9 +699,10 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
         0.43 * pull +
         0.24 * flick -
         0.22 * windup +
-        haul * (phase === 'reel' ? 0.72 + 0.072 * Math.sin(time * 14) : 0.12)
+        haul * (phase === 'reel' ? 0.72 + 0.072 * Math.sin(time * 14) : 0.12) +
+        strain * (0.62 + 0.05 * Math.sin(time * 17))
       bend(load, tip)
-      reel.rotation.x = tau * (smooth(0.39, 0.97, cast) * 3 - smooth(0.05, 0.86, take) * 4)
+      reel.rotation.x = tau * (smooth(0.39, 0.97, cast) * 3 - smooth(0.05, 0.86, take) * 4 - 9 * (1 - game.line))
       right.hold(base.position.toArray(), [angle, yaw, roll])
       const reach = smooth(0.74, 1, cast) * (1 - smooth(0.59, 0.793, take))
       reel.localToWorld(grip.set(-0.076, 0.045, 0))
@@ -706,10 +712,12 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
       // Flight starts at the moving tip. Once the float has landed it rides
       // the surface in lake coordinates, independent of the player's eyes.
       const flight = Math.max(0, (cast - 0.43) / 0.57)
-      const draw = smooth(0, 0.88, take)
+      const brought = hooked ? 0.6 * (1 - game.line) : 0
+      const draw = brought + (1 - brought) * smooth(0, 0.88, take)
+      const veer = phase === 'fight' ? Math.sin(seconds * 1.15) * 1.05 * game.line : 0
       const floating = bob.position
       floating.set(
-        x - 0.48 + 0.084 * Math.sin(time * 0.73) + strike * 0.082 * Math.sin(seconds * 5),
+        x - 0.48 + veer + 0.084 * Math.sin(time * 0.73) + strike * 0.082 * Math.sin(seconds * 5),
         0.007 * Math.cos(time * 4.3) - 0.101 * pull - 0.028 * strike,
         z - 4.48 + 0.033 * Math.sin(time * 1.5),
       )
@@ -721,7 +729,8 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
         0,
         0.078 * Math.sin(time * 3) + 0.44 * strike,
       )
-      connect(tip, camera.position, (0.25 - 0.212 * strike) * (1 - draw) * flight)
+      connect(tip, camera.position, (0.25 - 0.212 * strike) * (1 - draw) * flight * (1 - 0.8 * strain))
+      bob.visible = !(phase === 'lost' && game.broken)
       const t = game.afloat
       ripples(
         floating,

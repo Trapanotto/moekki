@@ -283,7 +283,25 @@ try {
       assert.equal(await elapsed(), before)
       await press('j')
       await phase('bite')
-      await press('r')
+      await page.keyboard.down('r')
+      assert.equal(await page.evaluate(() => window.inspectGame.player.fishing.phase), 'fight')
+      await page.waitForSelector('#gauge:not([hidden])')
+      // Hold R, but let go whenever the fish runs.
+      await page.evaluate(
+        () =>
+          new Promise((done) => {
+            const { player: p } = window.inspectGame
+            const crank = () => {
+              const { phase, running } = p.fishing
+              if (phase !== 'fight') return done()
+              if (running) p.keys.delete('KeyR')
+              else p.keys.add('KeyR')
+              requestAnimationFrame(crank)
+            }
+            crank()
+          }),
+      )
+      await page.keyboard.up('r')
       await phase('catch')
       await press('p')
       const pose = await elapsed()

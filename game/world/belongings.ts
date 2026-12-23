@@ -1,4 +1,12 @@
-import { Group, Quaternion, Vector3, type PerspectiveCamera, type Scene } from '../engine/index.ts'
+import {
+  DoubleSide,
+  Group,
+  PlaneGeometry,
+  Quaternion,
+  Vector3,
+  type PerspectiveCamera,
+  type Scene,
+} from '../engine/index.ts'
 import type { Evening } from '../evening.ts'
 import type { View } from './scene.ts'
 import { type FocusTarget, type Grounds, floor, deckHeight, clamp } from '../grounds.ts'
@@ -261,7 +269,73 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   for (let i = 0; i < 7; i++)
     load.oval(p.snow, 0.1 * Math.sin(i * 7), -0.43, -0.834 + 0.053 * Math.cos(i * 2), 0.103, 0.061, 0.078)
   const powder = load.finish(tool, false)
+  const axe = new Group()
+  rig.add(axe)
+  const hatchet = new Batch()
+  hatchet.stick(p.ash, [0, -0.36, 0], [0.006, 0.1, 0], 0.0155, 0.0175)
+  hatchet.stick(p.ash, [0.006, 0.08, 0], [0, 0.47, 0], 0.0145, 0.0155)
+  // The forged cheek narrows from the eye to a flared, ground edge.
+  const forged = p.iron.clone()
+  forged.color.set('#77787c')
+  forged.metalness = 0.35
+  forged.roughness = 0.52
+  const ground = p.nickel.clone()
+  ground.color.set('#c9ccd0')
+  ground.metalness = 0.55
+  for (const [from, to, m] of [
+    [0, 0.86, forged],
+    [0.86, 1, ground],
+  ] as const) {
+    const head = new PlaneGeometry(1, 1, 8, 24),
+      at = head.attributes.position
+    for (let i = 0; i < at.count; i++) {
+      const f = from + (to - from) * (at.getX(i) + 0.5),
+        a = at.getY(i) * Math.PI * 2
+      const side = Math.sin(a),
+        tall = Math.cos(a)
+      const thick = 0.0205 * (1 - f) ** 0.8 + 0.0009,
+        reach = 0.031 + 0.021 * f ** 2.2
+      at.setXYZ(
+        i,
+        0.036 - 0.122 * f - 0.008 * f * (1 - tall * tall),
+        0.418 + reach * Math.sign(tall) * Math.abs(tall) ** 0.5 - 0.007 * f * f,
+        thick * Math.sign(side) * Math.abs(side) ** 0.5,
+      )
+    }
+    m.side = DoubleSide
+    hatchet.add(head.computeVertexNormals(), m, 0, 0, 0)
+  }
+  hatchet.box(forged, 0.034, 0.418, 0, 0.006, 0.06, 0.039)
+  hatchet.finish(axe, false)
   const point = new Vector3()
+  // Draw back over the right shoulder, cut, rest in the wood, pull free.
+  let slide = 0
+  const poses = {
+    rest: [0.27, -0.29, -0.55, -0.42, 0.3, 0.32],
+    side: [0.42, -0.1, -0.42, 0.35, 0.25, -0.95],
+    bite: [0.05, -0.2, -0.66, -0.55, -0.35, 1.12],
+    lift: [0.17, 0.13, -0.42, 0.95, 0.06, -0.12],
+    drop: [0.05, -0.3, -0.62, -1.15, 0.05, 0.06],
+  }
+  function swingAxe(u: number, busy: boolean, sideways: boolean) {
+    const ease = (a: number, b: number) => {
+      const t = clamp((u - a) / (b - a), 0, 1)
+      return t * t * (3 - 2 * t)
+    }
+    const back = busy ? ease(0, 0.36) : 0,
+      cut = busy ? clamp((u - 0.38) / 0.12, 0, 1) ** 2 : 0,
+      home = busy ? ease(0.62, 1) : 1
+    slide = back * (1 - cut)
+    const high = sideways ? poses.side : poses.lift,
+      low = sideways ? poses.bite : poses.drop
+    const v = poses.rest.map((r, i) => {
+      const a = r + (high[i] - r) * back
+      const b = a + (low[i] - a) * cut
+      return busy ? b + (r - b) * home : r
+    })
+    axe.position.set(v[0], v[1], v[2])
+    axe.rotation.set(v[3], v[4], v[5], 'YXZ')
+  }
   return (
     stay: Stay,
     s: Evening,
@@ -460,8 +534,22 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         thigh.position.set(0, 0.194 + 0.366 * Math.cos(shinAngle), 0.015 + 0.366 * Math.sin(shinAngle))
         thigh.rotation.x = thighAngle
       }
-    rig.visible = !!view && !grasp && stay.shovel && !photo && view.mode === 'walk'
+    rig.visible = !!view && !grasp && !!stay.tool && !photo && view.mode === 'walk'
     if (!rig.visible) return places
+    tool.visible = stay.shovel
+    axe.visible = !stay.shovel
+    if (axe.visible) {
+      swingAxe(1 - stay.chopping, stay.chopping > 0, stay.sideways)
+      for (const [i, hand] of [grip.right, grip.left].entries()) {
+        point
+          .set(0, i ? -0.29 : -0.03 - 0.12 * slide, 0)
+          .applyQuaternion(axe.quaternion)
+          .add(axe.position)
+        const { x, y, z } = axe.rotation
+        hand.hold(point.toArray(), [x, y, z], 0)
+      }
+      return places
+    }
     const u = stay.digging,
       cut = Math.sin(Math.PI * u),
       toss = Math.max(0, Math.sin(2 * Math.PI * u))
