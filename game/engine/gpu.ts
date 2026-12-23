@@ -7,11 +7,31 @@ import { slots } from './glsl.ts'
 type GL = WebGL2RenderingContext
 type Stream = { a: BufferAttribute; buffer: WebGLBuffer; version: number }
 type Geometry = { vao: WebGLVertexArrayObject; streams: Stream[]; indexType: number }
+// Surface gradients per texel, their mean square and the original height.
+// The mean square survives in the mip levels, so relief that has become too
+// small to see still widens the highlight instead of glittering.
+const slopeVertex = `#version 300 es
+void main(){gl_Position=vec4(vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.,0.,1.);}`
+const slopeFragment = `#version 300 es
+precision highp float;
+uniform sampler2D height;
+out vec4 pixel;
+float at(ivec2 p,ivec2 size){return texture(height,(vec2(p)+.5)/vec2(size)).r;}
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(height,0);
+  float a=at(p+ivec2(-1,-1),size),b=at(p+ivec2(0,-1),size),c=at(p+ivec2(1,-1),size);
+  float d=at(p+ivec2(-1,0),size),e=at(p,size),f=at(p+ivec2(1,0),size);
+  float g=at(p+ivec2(-1,1),size),h=at(p+ivec2(0,1),size),i=at(p+ivec2(1,1),size);
+  // Scharr weights stay round, so relief has no preferred direction.
+  vec2 slope=vec2(3.*(c-a)+10.*(f-d)+3.*(i-g),3.*(g-a)+10.*(h-b)+3.*(i-c))/32.;
+  pixel=vec4(slope,dot(slope,slope),e);
+}`
 type Binding = { loc: WebGLUniformLocation; type: number; unit: number; last?: number | boolean }
 export class Program {
   gl: GL
   id: WebGLProgram
   bindings = new Map<string, Binding>()
+  // Samplers that live for the whole pass but may lose their texture unit.
   volumes: string[] = []
   pass = -1
   constructor(gl: GL, vertex: WebGLShader, fragment: WebGLShader) {
@@ -35,7 +55,7 @@ export class Program {
     const total = gl.getProgramParameter(id, gl.ACTIVE_UNIFORMS) as number
     for (let i = 0; i < total; i++) {
       const { name, type } = gl.getActiveUniform(id, i)!
-      if (type === gl.SAMPLER_3D) this.volumes.push(name)
+      if (type === gl.SAMPLER_3D || name === 'environment') this.volumes.push(name)
       const sampler = type === gl.SAMPLER_2D || type === gl.SAMPLER_3D || type === gl.SAMPLER_2D_ARRAY_SHADOW
       this.bindings.set(name.replace(/\[0\]$/, ''), {
         loc: gl.getUniformLocation(id, name)!,
@@ -147,6 +167,65 @@ export class Device {
     if (!p.bindings.size) p.finish()
     this.gl.useProgram(p.id)
     return true
+  }
+  private slopeProgram?: Program
+  private slopeFrame?: WebGLFramebuffer
+  private slopeMaps = new WeakMap<Texture, Texture>()
+  // Turn a height map into a filtered normal map, once per revision.
+  // Returns whether the GL state of a running pass has been disturbed.
+  slopes(height: Texture): [Texture, boolean] {
+    let map = this.slopeMaps.get(height)
+    if (map?.revision === height.revision || !this.targets.hdr) return [map ?? height, false]
+    const gl = this.gl
+    if (!map) {
+      map = new Texture()
+      this.slopeMaps.set(height, map)
+    }
+    map.revision = height.revision
+    this.slopeProgram ??= new Program(
+      gl,
+      this.compile(gl.VERTEX_SHADER, slopeVertex),
+      this.compile(gl.FRAGMENT_SHADER, slopeFragment),
+    )
+    const scissor = gl.isEnabled(gl.SCISSOR_TEST)
+    const view = gl.getParameter(gl.VIEWPORT) as Int32Array
+    this.active = undefined
+    this.use(this.slopeProgram)
+    this.beginPass()
+    this.uniform('height', height)
+    const old = this.targets.images.get(map)
+    if (old) gl.deleteTexture(old)
+    const tex = gl.createTexture()
+    this.targets.images.set(map, tex)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    const { width: w, height: h } = height
+    gl.texStorage2D(gl.TEXTURE_2D, 1 + Math.floor(Math.log2(Math.max(w, h))), gl.RGBA16F, w, h)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, height.wrapS)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, height.wrapT)
+    if (this.anisotropy)
+      gl.texParameterf(
+        gl.TEXTURE_2D,
+        this.anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,
+        Math.min(Math.max(4, height.anisotropy), this.maxAnisotropy),
+      )
+    this.slopeFrame ??= gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.slopeFrame)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+    gl.viewport(0, 0, w, h)
+    for (const flag of [gl.SCISSOR_TEST, gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.SAMPLE_ALPHA_TO_COVERAGE])
+      gl.disable(flag)
+    gl.bindVertexArray(null)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    this.memory.textures++
+    this.beginPass()
+    this.targets.rebind()
+    gl.viewport(view[0], view[1], view[2], view[3])
+    if (scissor) gl.enable(gl.SCISSOR_TEST)
+    return [map, true]
   }
   preload(textures: Iterable<Texture>) {
     this.beginPass()

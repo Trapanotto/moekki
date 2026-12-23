@@ -35,21 +35,22 @@ test('water in the raised ladle is deducted exactly once as the pour commits', (
 })
 
 test('meter retains its history across quality changes while manual EV bypasses adaptation', () => {
-  let target, report, pyramid, source
+  let target, report, reduced
   const history = []
   const renderer = {
-    device: { targets: { hdr: true, mipmaps: (t) => (pyramid = t.texture) } },
+    device: { targets: { hdr: true, mipmaps: (t) => (reduced = t.texture) } },
     setRenderTarget: (t) => (target = t),
     getDrawingBufferSize: (size) => size.set(960, 540),
-    render() {
-      source = target.texture
-    },
+    render() {},
+    photograph() {},
+    getRenderTarget: () => target,
     screen({ material }) {
       const u = material.uniforms
       if (material.fragmentShader === meter) {
         assert.notEqual(target.texture, u.previous.value)
-        assert.equal(u.source.value, source)
-        assert.equal(u.metering.value, pyramid ?? source)
+        assert.ok(u.source.value)
+        if (u.glare.value) assert.equal(u.metering.value, reduced)
+        else assert.equal(u.metering.value, u.source.value)
         if (report) assert.equal(u.previous.value, report)
         report = target.texture
         history.push([u.elapsed.value, u.glare.value, u.autoExposure.value])
@@ -59,7 +60,6 @@ test('meter retains its history across quality changes while manual EV bypasses 
   }
   const screen = film(renderer, new PerspectiveCamera())
   function frame(high, autoExposure, dt) {
-    pyramid = undefined
     screen.resize(high)
     screen.render(new Scene(), 0, 0, 0, 0, { ...factoryOptics, autoExposure }, false, 1, dt)
   }

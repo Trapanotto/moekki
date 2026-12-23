@@ -471,7 +471,7 @@ if(refuge) {
   // falling on pale linen. Limit that part without clipping speculars.
   float irradiance=max(lightSum.directDiffuse.r,max(lightSum.directDiffuse.g,lightSum.directDiffuse.b));
   lightSum.directDiffuse/=(1.+.17*max(0.,irradiance-1.01));
-  lightSum.indirectSpecular*=.52;
+  lightSum.indirectSpecular*=.9;
   vec3 reflected=reflect(-eye,n);
   // Intersect the specular lobe with the actual back window plane.
   float r=max(.025,-reflected.z);

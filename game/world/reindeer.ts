@@ -697,6 +697,7 @@ function breath(scene: Scene) {
   g.setAttribute('position', pos).setAttribute('shape', shape)
   const m = new ShaderMaterial({
     transparent: true,
+    reactive: 1,
     depthWrite: false,
     vertexShader: `
     layout(location=10) in vec3 shape;

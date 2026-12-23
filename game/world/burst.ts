@@ -16,6 +16,7 @@ export function bursts(scene: Scene) {
   const m = new ShaderMaterial({
     uniforms: { now },
     transparent: true,
+    reactive: 1,
     depthWrite: false,
     vertexShader: `
     layout(location=11) in vec3 track;layout(location=10) in vec3 shape;

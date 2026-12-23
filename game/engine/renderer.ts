@@ -12,6 +12,7 @@ import {
   PointLight,
   Points,
   Scene,
+  SurfaceMaterial,
   Texture,
   type Shader,
 } from './scene.ts'
@@ -29,6 +30,8 @@ type Item = {
   solid?: Variant
   depth?: Variant
   display?: Variant
+  motion?: Variant
+  held: boolean
   z: number
 }
 const makeItem = (
@@ -36,7 +39,16 @@ const makeItem = (
   style: Material,
   start = 0,
   count = mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count,
-): Item => ({ mesh, style, start, count, z: 0 })
+): Item => ({ mesh, style, start, count, held: false, z: 0 })
+type Kind = 'solid' | 'depth' | 'display' | 'motion'
+// Everything one camera needs to describe movement between two frames.
+export type Motion = {
+  target: RenderTarget
+  // Offset of the sampling grid in pixels.
+  jitter: Vector2
+  clip: Matrix4
+  previous: Matrix4
+}
 
 // With roll, the horizon tilts. Keep the higher of the two edge
 // intersections instead of drawing a full lake reflection on every step.
@@ -84,6 +96,10 @@ function inFrame(o: Mesh, planes: Vector4[]) {
   for (const p of planes) if (center.x * p.x + center.y * p.y + center.z * p.z + p.w < -radius) return false
   return true
 }
+// Opaque surfaces with a transform of their own. Instanced stands of trees
+// and custom shaders keep their place and follow from the camera alone.
+const movable = ({ mesh, style }: Item) =>
+  style instanceof SurfaceMaterial && !style.transparent && !(mesh instanceof Points)
 const identity = new Matrix4()
 const neutral = new Texture()
 neutral.data = new Uint8Array([255, 255, 255, 255])
@@ -167,10 +183,16 @@ export class Renderer {
     this.items.set(o, entries)
     return entries
   }
-  private variant(i: Item, shadow: boolean, display: boolean) {
-    const key = shadow ? 'depth' : display ? 'display' : 'solid'
+  private variant(i: Item, key: Kind) {
     if (i[key]) return i[key]
-    const { vertexShader, fragmentShader, uniforms } = source(i.mesh, i.style, this.scene, shadow, display)
+    const { vertexShader, fragmentShader, uniforms } = source(
+      i.mesh,
+      i.style,
+      this.scene,
+      key === 'depth' || key === 'motion',
+      key === 'display',
+      key === 'motion',
+    )
     return (i[key] = { program: this.device.program(vertexShader, fragmentShader), uniforms })
   }
   // Submit a batch as soon as its geometry is final. The next batch
@@ -208,15 +230,16 @@ export class Renderer {
     root.traverse((o) => {
       if (!(o instanceof Mesh)) return
       for (const i of this.list(o)) {
-        if (linear) this.variant(i, false, false)
-        if (display) this.variant(i, false, true)
-        if (o.castShadow || (o.dynamicShadow && !i.style.transparent)) this.variant(i, true, false)
+        if (linear) this.variant(i, 'solid')
+        if (display) this.variant(i, 'display')
+        if (o.castShadow || (o.dynamicShadow && !i.style.transparent)) this.variant(i, 'depth')
+        if (movable(i)) this.variant(i, 'motion')
       }
     })
     this.gl.flush()
   }
   queueScreen(quad: FullScreenQuad, display = false) {
-    this.variant(this.list(quad)[0], false, display)
+    this.variant(this.list(quad)[0], display ? 'display' : 'solid')
   }
   async compileAsync(scene: Scene) {
     this.queue(scene)
@@ -248,6 +271,11 @@ export class Renderer {
         if (uniforms) for (const name in uniforms) collect(uniforms[name].value)
       }
     })
+    const reliefs = new Set<Texture>()
+    scene.traverse((o) => {
+      if (o instanceof Mesh)
+        for (const { style } of this.list(o)) if (style.bumpMap && style.bumpScale) reliefs.add(style.bumpMap)
+    })
     const yieldBatch = async () => {
       this.gl.flush()
       await new Promise((resolve) => setTimeout(resolve, 1))
@@ -262,19 +290,25 @@ export class Renderer {
       this.device.preload([image])
       if (performance.now() >= limit) limit = await yieldBatch()
     }
+    for (const image of reliefs) {
+      this.device.slopes(image)
+      if (performance.now() >= limit) limit = await yieldBatch()
+    }
   }
-  private collect(o: Node3D) {
+  private collect(o: Node3D, held = false) {
     if (!o.visible) return
+    held ||= o instanceof Camera
     if (o instanceof Mesh) {
       if (o instanceof LakeMirror) this.mirror = o
       for (const item of this.list(o)) {
+        item.held = held
         this.active.push(item)
         if (o.dynamicShadow && !item.style.transparent) this.actors.push(item)
       }
     } else if (o instanceof PointLight) this.lights.points.push(o)
     else if (o instanceof HemisphereLight) this.lights.sky = o
     else if (o instanceof DirectionalLight) this.lights.sun = o
-    for (const c of o.children) this.collect(c)
+    for (const c of o.children) this.collect(c, held)
   }
   private state = -1
   private beginPass() {
@@ -282,11 +316,19 @@ export class Renderer {
     this.device.beginPass()
     this.pass++
   }
-  private draw(i: Item, shadow: boolean, display = false) {
+  private draw(i: Item, kind: Kind) {
     const { mesh: o, style: m, start, count } = i
     const gl = this.gl,
       d = this.device
-    const { program, uniforms } = this.variant(i, shadow, display)
+    const moving = kind === 'motion',
+      shadow = kind === 'depth' || moving
+    let slopes = neutral
+    if (!shadow && m.bumpMap && m.bumpScale) {
+      const [map, disturbed] = d.slopes(m.bumpMap)
+      slopes = map
+      if (disturbed) this.state = -1
+    }
+    const { program, uniforms } = this.variant(i, kind)
     const switched = d.use(program)
     if (program.pass !== this.pass) {
       program.pass = this.pass
@@ -294,6 +336,10 @@ export class Renderer {
       d.uniform('projectionMatrix', this.projection)
       d.uniform('cameraPosition', this.eye)
       d.uniform('mirrored', this.mirrored)
+      if (moving) {
+        d.uniform('steadyClip', this.motion!.clip)
+        d.uniform('previousClip', this.motion!.previous)
+      }
       d.uniform('exposure', this.toneMappingExposure)
       d.uniform('screenHeight', this.target?.height ?? gl.drawingBufferHeight)
       if (program.bindings.has('sunTint')) {
@@ -305,6 +351,7 @@ export class Renderer {
       for (const key of program.volumes) d.uniform(key, this.scene.lighting.uniforms[key]?.value)
     }
     d.uniform('modelMatrix', o.matrixWorld)
+    if (moving) d.uniform('previousModel', this.history.get(o)!.matrix)
     if (program.bindings.has('modelViewMatrix'))
       d.uniform('modelViewMatrix', this.modelView.multiply(this.view, o.matrixWorld))
     d.uniform('cut', m.alphaTest)
@@ -336,6 +383,7 @@ export class Renderer {
       d.uniform('hasEmit', !!m.emissiveMap)
       d.uniform('bumpScale', m.bumpMap ? m.bumpScale : 0)
       d.uniform('relief', m.bumpMap ?? neutral)
+      d.uniform('slopes', slopes)
       d.uniform('emberMap', m.emissiveMap ?? neutral)
       d.uniform('receive', o.receiveShadow)
       d.uniform('sunDepth', this.lights.sunDepth)
@@ -357,27 +405,32 @@ export class Renderer {
       (m.side << 3) |
       (Number(m.transparent) << 5) |
       (Number(!!m.blending) << 6) |
-      (Number(reversed) << 7)
+      (Number(reversed) << 7) |
+      (Number(m.reactive > 0) << 8)
     if (this.state !== state) {
       this.state = state
       if (m.depthTest) gl.enable(gl.DEPTH_TEST)
       else gl.disable(gl.DEPTH_TEST)
-      gl.depthMask(shadow || m.depthWrite)
+      gl.depthMask(!moving && (shadow || m.depthWrite))
       if (m.alphaToCoverage && !shadow) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
       else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)
       if (m.side === DoubleSide) gl.disable(gl.CULL_FACE)
       else {
         gl.enable(gl.CULL_FACE)
-        gl.cullFace((m.side === BackSide) !== shadow ? gl.FRONT : gl.BACK)
+        gl.cullFace((m.side === BackSide) !== (shadow && !moving) ? gl.FRONT : gl.BACK)
       }
       gl.frontFace(reversed !== this.mirrored ? gl.CW : gl.CCW)
       if (m.transparent && !shadow) {
         gl.enable(gl.BLEND)
+        // The alpha channel of the scene carries roughness. Reactive things
+        // raise it above one, which marks the pixel for the next filter.
+        const finish = this.target?.depthTexture && !this.mirrored
+        if (finish && m.reactive) gl.blendColor(0, 0, 0, 4)
         gl.blendFuncSeparate(
           gl.SRC_ALPHA,
           m.blending ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
-          this.target?.depthTexture && !this.mirrored ? gl.ZERO : gl.ONE,
-          this.target?.depthTexture && !this.mirrored ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
+          finish ? (m.reactive ? gl.CONSTANT_ALPHA : gl.ZERO) : gl.ONE,
+          finish ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
         )
       } else gl.disable(gl.BLEND)
     }
@@ -404,7 +457,8 @@ export class Renderer {
       const o = i.mesh
       if (
         !(o.layers.mask & mask) ||
-        (mirror && o === this.mirror) ||
+        ((mirror || this.probing) && o === this.mirror) ||
+        (this.probing && (i.held || i.style.transparent || o instanceof Points)) ||
         (shadow && !o.castShadow) ||
         !inFrame(o, planes)
       )
@@ -423,17 +477,75 @@ export class Renderer {
           a.mesh.renderOrder - b.mesh.renderOrder ||
           (a.style.transparent ? a.z - b.z : b.z - a.z),
       )
-    const display = !shadow && !mirror && !this.target
-    for (const item of queue) this.draw(item, shadow, display)
+    const kind = shadow ? 'depth' : !mirror && !this.target ? 'display' : 'solid'
+    for (const item of queue) this.draw(item, kind)
   }
-  screen(quad: FullScreenQuad) {
+  screen(quad: FullScreenQuad, region?: [number, number, number, number]) {
     this.beginPass()
     this.mirrored = false
-    this.device.targets.bind(this.target)
+    this.device.targets.bind(this.target, region, !region)
     this.view = this.projection = identity
-    this.draw(this.list(quad)[0], false, !this.target)
+    this.draw(this.list(quad)[0], this.target ? 'solid' : 'display')
   }
-  render(scene: Scene, camera: Camera) {
+  private probing = false
+  // Photograph the surroundings with the scene collected by the last frame.
+  // Hands, tools, mist and the mirrored lake stay out of the picture.
+  photograph(
+    target: RenderTarget,
+    region: [number, number, number, number],
+    view: Matrix4,
+    projection: Matrix4,
+    mask: number,
+  ) {
+    const old = this.target
+    this.target = target
+    this.probing = true
+    this.device.targets.bind(target, region)
+    try {
+      this.paint(view, projection, mask, false, false)
+    } finally {
+      this.probing = false
+      this.target = old
+    }
+  }
+  private motion?: Motion
+  private frame = 0
+  private history = new WeakMap<Mesh, { matrix: Matrix4; frame: number }>()
+  private paintMotion(view: Matrix4, projection: Matrix4, mask: number) {
+    const gl = this.gl
+    this.device.targets.bind(this.motion!.target)
+    this.beginPass()
+    this.mirrored = false
+    this.view = view
+    this.projection = projection
+    const planes = frustum(new Matrix4().multiply(projection, view))
+    // The resolved depth holds one sample of each edge. Lean towards the
+    // camera so that the same surface always passes its own depth test.
+    gl.enable(gl.POLYGON_OFFSET_FILL)
+    gl.polygonOffset(-1.5, -12)
+    for (const item of this.active) {
+      const { mesh } = item
+      const last = this.history.get(mesh)
+      if (last?.frame !== this.frame - 1 || !(mesh.layers.mask & mask) || !movable(item)) continue
+      const now = mesh.matrixWorld.elements,
+        was = last.matrix.elements
+      let moved = false
+      for (let i = 0; i < 16 && !moved; i++) moved = Math.abs(now[i] - was[i]) > 2e-6
+      if (moved && inFrame(mesh, planes)) this.draw(item, 'motion')
+    }
+    gl.disable(gl.POLYGON_OFFSET_FILL)
+  }
+  private remember() {
+    for (const { mesh } of this.active) {
+      const last = this.history.get(mesh)
+      if (last) {
+        last.matrix.copy(mesh.matrixWorld)
+        last.frame = this.frame
+      } else this.history.set(mesh, { matrix: mesh.matrixWorld.clone(), frame: this.frame })
+    }
+  }
+  render(scene: Scene, camera: Camera, motion?: Motion) {
+    this.frame++
     this.device.resolveProgram()
     this.scene = scene
     scene.updateWorldMatrix(false, true)
@@ -455,7 +567,7 @@ export class Renderer {
             const planes = frustum(new Matrix4().multiply(p, v))
             for (const item of this.actors) {
               const mesh = item.mesh
-              if (mesh.layers.mask & camera.layers.mask && inFrame(mesh, planes)) this.draw(item, true)
+              if (mesh.layers.mask & camera.layers.mask && inFrame(mesh, planes)) this.draw(item, 'depth')
             }
           }
         : undefined,
@@ -465,8 +577,19 @@ export class Renderer {
       projection = camera.projectionMatrix
     this.paintLake(view, projection)
     this.device.targets.bind(this.target)
-    this.paint(view, projection, camera.layers.mask, false, false)
+    let grid = projection
+    if (motion && this.target) {
+      grid = projection.clone()
+      grid.elements[8] -= (2 * motion.jitter.x) / this.target.width
+      grid.elements[9] -= (2 * motion.jitter.y) / this.target.height
+    }
+    this.paint(view, grid, camera.layers.mask, false, false)
     this.device.targets.resolve(!!this.target?.depthTexture)
+    this.motion = motion
+    if (motion) {
+      this.paintMotion(view, grid, camera.layers.mask)
+      this.remember()
+    }
   }
   private paintLake(view: Matrix4, projection: Matrix4) {
     const water = this.mirror

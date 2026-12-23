@@ -35,7 +35,7 @@ import { heavens, lunarAxis } from './polar.ts'
 import { woodlight } from './woodlight.ts'
 import { lodge } from './lodge.ts'
 import { shoreLife } from './shore.ts'
-import { light, palette, textures } from './kit.ts'
+import { handled, light, palette, textures } from './kit.ts'
 import { snowmobile } from './snowmobile.ts'
 import { parking, type Sled } from '../snowmobile.ts'
 export type View = {
@@ -80,6 +80,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   const screen = film(renderer, camera)
   screen.resize(high)
   screen.reserve()
+  screen.surroundings.attach(scene)
   const maps = textures()
   const optics = { ...factoryOptics }
   const shoulder = shoulderCamera()
@@ -151,10 +152,12 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
   const machine = snowmobile(scene, materials, camera)
   const home = belongings(scene, camera, materials, grounds)
   scene.add(camera)
+  handled(scene, materials.iron.bumpMap!)
   renderer.queue(scene, !lens.hdr)
   await stage('Schatten werden vorbereitet')
   for (const job of await maps.ready) if (job.status === 'rejected') throw job.reason
   const bounce = lightRooms(scene, house, steamHouse, yard.structures, await masks)
+  screen.surroundings.attach(scene)
   const cast = propLights(scene)
   let oldDoors = '',
     fine = true,
@@ -353,10 +356,17 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (message: str
       s.fuel.pit,
       photo ? lens.aperture : 0,
       optics,
-      !photo && !action && view?.mode === 'walk' && view.speed > 0.08,
+      !photo && !!view,
       t,
       dt,
       photo,
+      inHome(pos.x, pos.z, 'cabin')
+        ? 'cabin'
+        : inHome(pos.x, pos.z, 'sauna')
+          ? 'sauna'
+          : indoor
+            ? 'refuge'
+            : 'outdoors',
     )
     return nearby
   }

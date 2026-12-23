@@ -123,7 +123,7 @@ export function vapor(scene: Node3D, at: Point, size: number, drift: number, sha
   })
   const fog = Array.from({ length: 14 }, () => {
     const s = new Sprite(
-      new SpriteMaterial({ map: smokeMap, transparent: true, depthWrite: false, color: shade }),
+      new SpriteMaterial({ map: smokeMap, transparent: true, reactive: 1, depthWrite: false, color: shade }),
     )
     scene.add(s)
     return s
@@ -188,6 +188,7 @@ export function flames(parent: Node3D, at: Point, size: number, power: number) {
   // A narrow depth inside the stove prevents flames leaking through the ironwork.
   const mat = new ShaderMaterial({
     transparent: true,
+    reactive: 1,
     depthWrite: false,
     blending: AdditiveBlending,
     uniforms: { outside: { value: !boxed }, t: clock, turbulence: { value: noiseVolume() } },
@@ -254,6 +255,7 @@ export function flames(parent: Node3D, at: Point, size: number, power: number) {
       size: 0.024,
       color: new Color(5, 1.63, 0.26),
       transparent: true,
+      reactive: 1,
       depthWrite: false,
       map: painted(32, 32, (c) => {
         const g = c.createRadialGradient(16, 16, 0, 16, 16, 16)

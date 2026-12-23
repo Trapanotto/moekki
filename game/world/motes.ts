@@ -36,6 +36,7 @@ export function motes(scene: Scene) {
         uniforms: { tick, bath: { value: sauna }, refuge: { value: home === refuge } },
         blending: AdditiveBlending,
         transparent: true,
+        reactive: 1,
         depthWrite: false,
         vertexShader:
           panes +

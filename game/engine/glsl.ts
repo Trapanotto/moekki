@@ -44,9 +44,12 @@ out vec4 pixel;
 uniform vec3 cameraPosition;
 uniform float exposure;
 vec3 displayColor(vec3 rgb){
-  vec3 x=max(vec3(0.),rgb*exposure*.93);
-  // Filmic shoulder, followed by a linear to sRGB display transform.
-  x=clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
+  // The ACES reference and output transforms (fit by Stephen Hill). Bright
+  // flames lose saturation like film instead of clipping one channel.
+  vec3 x=max(vec3(0.),rgb*exposure*1.78);
+  x=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777)*x;
+  x=(x*(x+.0245786)-.000090537)/(x*(.983729*x+.4329510)+.238081);
+  x=clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*x,0.,1.);
   return mix(1.055*pow(x,vec3(1./2.4))-.055,12.92*x,lessThan(x,vec3(.0031308)));
 }
 `
@@ -107,12 +110,15 @@ uniform vec4 shadowParams[5];
 uniform highp sampler2DArrayShadow sunDepth,indoorDepth;
 uniform bool receive,writeFinish;
 uniform float roughness,metalness,bumpScale;
-uniform sampler2D relief;
+uniform sampler2D relief,slopes,environment;
+// Where each surrounding was captured, and how far its image has faded in.
+uniform vec4 probes[4];
 struct Lighting {vec3 directDiffuse,directSpecular,indirectDiffuse,indirectSpecular;};
 Lighting lightSum;
 vec3 albedo,f0;
 float width2,surfaceRoughness;
 float indoorTransmission=.03;
+float microVariance=0.,microRough=1.,microShade=1.;
 
 // Eight Vogel-disk taps, in texels. Shadow atlases have just one level.
 // Explicit gradients avoid implicit derivatives in divergent light loops.
@@ -167,6 +173,29 @@ void direct(vec3 n,vec3 view,vec3 l,vec3 flux){
  lightSum.directDiffuse+=flux*(.3183099*nl)*albedo;
  lightSum.directSpecular+=flux*nl*reflectance*distribution*masking;
 }
+// High dynamic range images of the surroundings: yard or forest, cottage,
+// sauna and refuge. Each is an octahedral map, filtered with the GGX lobe
+// in four steps of roughness. The fifth row holds relative irradiance.
+vec3 surround(int room,vec3 d,float row){
+ d/=abs(d.x)+abs(d.y)+abs(d.z);
+ vec2 p=d.y>=0.?d.xz:(1.-abs(d.zx))*vec2(d.x<0.?-1.:1.,d.z<0.?-1.:1.);
+ vec2 at=(vec2(float(room),row)*128.+64.+62.*p)/vec2(512.,640.);
+ return textureLod(environment,at,0.).rgb;
+}
+vec3 glossy(int room,vec3 d,float rough){
+ float row=clamp(rough*4.,0.,3.);
+ float low=floor(min(row,2.));
+ return mix(surround(room,d,low),surround(room,d,low+1.),row-low);
+}
+// Karis' fit of the split-sum integral over the GGX lobe.
+vec3 environmentResponse(float nv,float rough){
+ vec4 r=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
+ float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
+ vec2 ab=vec2(-1.04,1.04)*a+r.zw;
+ // Rough metal loses energy between its facets. Return it as colour.
+ vec3 once=f0*ab.x+ab.y;
+ return once*(1.+f0*(1./max(.2,ab.x+ab.y)-1.));
+}
 void illuminate(vec3 n,vec3 view,bool indoor,vec3 center,vec3 boxSize){
  lightSum.directDiffuse=lightSum.directSpecular=vec3(0.);
  vec3 sky=mix(groundLight,skyLight,.5+.5*n.y);
@@ -176,6 +205,31 @@ void illuminate(vec3 n,vec3 view,bool indoor,vec3 center,vec3 boxSize){
  vec3 env=mix(vec3(.039,.041,.058),vec3(.143,.168,.205),r.y*.5+.5);
  env+=vec3(.63,.392,.171)*pow(max(0.,dot(r,normalize(vec3(.66,.31,.67)))),mix(24.,2.,surfaceRoughness));
  lightSum.indirectSpecular=mix(f0,vec3(1.),edge*.74)*env;
+ int room=!indoor?0:center.z>50.?3:center.x<1.?2:1;
+ vec4 probe=probes[room];
+ if(probe.w>0.){
+   vec3 seen=r;
+   if(indoor){
+     // Walls are close. Follow the reflection to the wall it really meets.
+     vec3 low=center-vec3(boxSize.x,0.,boxSize.z)-worldSurface,high=center+boxSize-worldSurface;
+     vec3 reach=mix(low/min(r,-vec3(1e-4)),high/max(r,vec3(1e-4)),step(0.,r));
+     float t=max(.05,min(reach.x,min(reach.y,reach.z)));
+     seen=worldSurface+t*r-probe.xyz;
+   }
+   float nv=max(0.,dot(view,n));
+   vec3 image=glossy(room,seen,surfaceRoughness)*environmentResponse(nv,surfaceRoughness);
+   // A normal bent by relief can reflect into its own surface.
+   float horizon=clamp(1.+1.6*dot(r,normalize(worldNormal)*(gl_FrontFacing?1.:-1.)),0.,1.);
+   lightSum.indirectSpecular=mix(lightSum.indirectSpecular,image*horizon*horizon,probe.w);
+   // Keep the calibrated level of the ambient light. Its direction and
+   // colour now come from what the surface actually faces.
+   vec3 around=surround(room,n,4.);
+   // The ambient light already carries the hue of the sky. Do not tint twice.
+   around=mix(vec3(dot(around,vec3(.2126,.7152,.0722))),around,indoor?.7:.32);
+   lightSum.indirectDiffuse*=mix(vec3(1.),around,probe.w*(indoor?.4:.6));
+ }
+ lightSum.indirectDiffuse*=microShade;
+ lightSum.indirectSpecular*=microShade;
  if(dot(n,sunAxis)>0.)direct(n,view,sunAxis,sunTint*(indoor?indoorTransmission:block(0,n)*smoothstep(0.,.07,dot(n,sunAxis))));
  for(int i=0;i<lights;i++){
    vec3 ray=lightPosition[i].xyz-worldSurface;
@@ -203,13 +257,23 @@ vec3 raisedNormal(vec3 n,vec2 slope,float cap){
  vec3 tilt=sign(area)*(slope.x*x+slope.y*y)/max(1e-9,abs(area));
  return normalize(n-tilt*inversesqrt(1.+dot(tilt,tilt)/(cap*cap)));
 }
+// The normal map stores gradients per texel, their mean square and the
+// height. What the mip levels average away returns as roughness.
 vec3 detailedNormal(vec3 n){
  if(bumpScale==0.)return n;
- vec2 dx=dFdx(st),dy=dFdy(st);
- float b=texture(relief,st).r;
- vec2 slope=vec2(texture(relief,st+dx).r-b,texture(relief,st+dy).r-b);
+ vec4 m=texture(slopes,st);
+ vec2 size=vec2(textureSize(slopes,0));
+ vec2 dx=dFdx(st)*size,dy=dFdy(st)*size;
  float cap=mix(.32,.048,smoothstep(.0,.53,metalness));
- n=raisedNormal(n,slope*bumpScale,cap);
+ n=raisedNormal(n,vec2(dot(m.xy,dx),dot(m.xy,dy))*bumpScale,cap);
+ vec3 u=dFdx(worldSurface),v=dFdy(worldSurface);
+ float density=(dot(dx,dx)+dot(dy,dy))/max(1e-12,dot(u,u)+dot(v,v));
+ microVariance=min(.12,max(0.,m.z-dot(m.xy,m.xy))*bumpScale*bumpScale*density);
+ // Raised fibres are worn smooth. Pores and gaps stay rough and dim.
+ float mean=textureLod(slopes,st,20.).a;
+ float height=clamp((m.a-mean)/(.12+mean),-1.,1.);
+ microRough=1.-.1*height;
+ microShade=1.+.2*min(0.,height);
  return n;
 }
 `
@@ -260,11 +324,12 @@ void main(){
  vec3 eye=normalize(vViewPosition);
  vec3 surfaceNormal=detailedNormal(normalize(worldNormal)*(gl_FrontFacing?1.:-1.));
  float grain=roughness;
+ grain*=microRough;
  if(hasGrain)grain*=mix(1.13,.74,texel.g);
  /*finish*/
  // Approximate filtering of the microfacet distribution across a pixel.
  vec3 gx=dFdx(surfaceNormal),gy=dFdy(surfaceNormal);
- float variance=min(.064,.065*(dot(gx,gx)+dot(gy,gy)));
+ float variance=min(.064,.065*(dot(gx,gx)+dot(gy,gy)))+microVariance;
  width2=min(1.,pow(clamp(grain,.145,1.),4.)+variance);
  surfaceRoughness=sqrt(sqrt(width2));
  albedo=diffuseColor.rgb*(1.-metalness);
@@ -291,7 +356,28 @@ void main(){
  #endif
 }
 `
-export function source(o: Mesh | null, m: Material, scene: Scene, shadow = false, screen = false): Shader {
+// Screen-space movement since the last frame. Only objects with a moving
+// transform are drawn, everything else follows from depth and camera.
+const travel = `
+in vec2 st;
+in vec4 nowAt,wasAt;
+uniform sampler2D map;
+uniform float cut;
+void main(){
+ #ifdef ALBEDO
+ if(texture(map,st).a<cut)discard;
+ #endif
+ pixel=vec4(.5*(nowAt.xy/nowAt.w-wasAt.xy/max(.001,wasAt.w)),0.,0.);
+}
+`
+export function source(
+  o: Mesh | null,
+  m: Material,
+  scene: Scene,
+  shadow = false,
+  screen = false,
+  motion = false,
+): Shader {
   const custom = m instanceof ShaderMaterial
   const features: string[] = []
   if (o instanceof InstancedMesh) {
@@ -339,7 +425,20 @@ export function source(o: Mesh | null, m: Material, scene: Scene, shadow = false
   m.customize(shader)
   // Surface-only pigment hooks may prepend samplers to the depth pass.
   // Keep the matching vertex deformation, but share the small cutout shader.
-  if (shadow && !custom) shader.fragmentShader = depth
+  if (shadow && !custom) shader.fragmentShader = motion ? travel : depth
+  if (motion)
+    shader.vertexShader =
+      'uniform mat4 steadyClip,previousClip,previousModel;\nout vec4 nowAt,wasAt;\n' +
+      shader.vertexShader.replace(
+        ' gl_Position=projectionMatrix*view;',
+        ` gl_Position=projectionMatrix*view;
+ mat4 was=previousModel;
+ #ifdef INSTANCED
+ was*=instanceMatrix;
+ #endif
+ nowAt=steadyClip*model*vec4(transformed,1.);
+ wasAt=previousClip*was*vec4(transformed,1.);`,
+      )
   if (!shadow && !model && m instanceof SurfaceMaterial && m.map) finishes.get(m.map)?.(shader)
   if (
     lit &&

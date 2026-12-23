@@ -166,6 +166,7 @@ function wake(water: Group) {
     new PlaneGeometry(2.4, 2.4),
     new ShaderMaterial({
       transparent: true,
+      reactive: 1,
       depthWrite: false,
       uniforms: { age, strength },
       vertexShader: `out vec2 at;

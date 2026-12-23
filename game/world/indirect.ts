@@ -26,7 +26,12 @@ uniform vec2 size;
 uniform bool reflections,bounce,anyObjects;
 uniform vec3 sunTint,sunAxis,cabinOrigin,saunaOrigin;
 uniform vec4 objects[4],bodyAxes[4],fireLight,doorLight;
+uniform float turn;
 in vec2 v;
+// Fixed across the picture, turned a little further in each frame.
+float dither(float salt){
+  return fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))+turn*.618034+salt);
+}
 
 float depthAt(vec2 uv){
   float d=textureLod(depthMap,uv,0.).r*2.-1.;
@@ -54,7 +59,7 @@ vec3 contactShade(vec3 p,vec3 n){
   bool sauna=abs(bath.x)<2.16 && abs(bath.z)<1.76 && bath.y<2.42;
   bool hut=abs(world.x+26.)<2.46 && abs(world.z-91.)<1.96 && world.y<8.4;
   vec3 delta=sunAxis*8.;
-  float strength=.235*smoothstep(.18,1.38,sunTint.b);
+  float strength=.36*smoothstep(.18,1.38,sunTint.b);
   float local=.0;
   if(indoors||sauna||hut){
     // The pendant dominates the rug, the near stove catches the tongs,
@@ -89,11 +94,12 @@ vec3 contactShade(vec3 p,vec3 n){
   if(strength<.01||facing<.04||distanceToLight<.038)return vec3(0.);
   float texel=-2.*p.z*unproject[1][1]/size.y;
   float start=.0023+.82*texel;
-  float range=min(distanceToLight*.84,.27+.022*(-p.z));
+  float range=min(distanceToLight*.84,.3+.04*(-p.z));
+  float shift=dither(.37);
   vec3 origin=p+n*start;
   float contact=0.;
   for(int j=0;j<10;j++){
-    float u=(float(j)+.55)*.1;
+    float u=(float(j)+.1+.9*shift)*.1;
     vec3 q=origin+l*(range*u*(.32+.68*u));
     if(q.z>-.089)break;
     vec2 at=projectPoint(q);
@@ -113,13 +119,15 @@ vec3 contactShade(vec3 p,vec3 n){
 vec3 gatherDiffuse(vec3 p,vec3 n,vec2 uv,vec3 receiver){
   vec2 footprint=.5/vec2(unproject[0][0],unproject[1][1]);
   vec2 radius=footprint*min(.44,.98/(-p.z));
-  vec2 dir=vec2(.947,.321);
+  float angle=6.2831853*dither(0.);
+  vec2 dir=vec2(cos(angle),sin(angle));
+  float shift=dither(.71);
   vec3 incoming=vec3(0.);
-  // A fixed spiral stays quiet on long straight boards. Weight according
+  // The spiral turns from frame to frame. Weight according
   // to the solid angle of the emitter and reject geometry behind the plane.
   float contact=.0;
   for(int i=0;i<12;i++){
-    float u=(float(i)+.5)/12.;
+    float u=(float(i)+shift)/12.;
     dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
     vec2 at=uv+dir*radius*u*(.58+.42*u);
     vec3 delta=positionAt(at)-p;
@@ -156,14 +164,15 @@ vec3 traceHighlight(vec3 p,vec3 n,float rough){
   vec3 dir=reflect(incident,n);
   if(dir.z>.46||nv<.035)return vec3(0.);
   float grazing=pow(1.-nv,4.);
-  float fresnel=mix(.063,.81,grazing)*(1.-smoothstep(.26,.805,rough));
+  float fresnel=mix(.063,.81,grazing)*(1.-smoothstep(.26,.64,rough));
   float start=.024+.002*abs(p.z);
   vec3 origin=p+n*start;
   float last=0.;
   // Advance in view space and refine the first crossing to sub-step
   // precision. Reject disocclusions instead of smearing a foreground edge.
+  float shift=dither(.19);
   for(int i=0;i<17;i++){
-    float k=float(i+1);
+    float k=float(i)+.5+shift;
     float t=k*(.027+k*(.0024+k*.00098));
     vec3 q=origin+t*dir;
     if(q.z>-.1)break;
@@ -205,8 +214,10 @@ void main(){
   vec3 p=positionAt(uv);
   float stop=-p.z;
   vec4 material=textureLod(source,uv,0.);
+  // Above one, flakes or sparks cover a surface of unknown finish.
+  if(material.a>1.02)material.a=.9;
   pixel=vec4(0.,0.,0.,stop);
-  if(stop<.16||stop>=13.||material.a>.98||(!bounce&&material.a>=.805))return;
+  if(stop<.16||stop>=34.||material.a>.98||(!bounce&&material.a>=.64))return;
   vec2 dx=vec2(2./size.x,0.),dy=vec2(0.,2./size.y);
   vec3 l=p-positionAt(uv-dx),r=positionAt(uv+dx)-p;
   vec3 b=p-positionAt(uv-dy),t=positionAt(uv+dy)-p;
@@ -216,12 +227,14 @@ void main(){
   if(edge>17.)return;
   vec3 n=normalize(cross(x,y));
   vec3 sum=vec3(0.);
+  vec3 shade=vec3(0.);
   if(bounce){
     vec3 blocked=contactShade(p,n);
-    sum=gatherDiffuse(p,n,uv,material.rgb)*(1.-blocked*.53)-blocked*min(material.rgb,vec3(.87));
+    if(stop<13.)sum=gatherDiffuse(p,n,uv,material.rgb)*(1.-blocked*.53);
+    shade=blocked*min(material.rgb,vec3(.87))*(1.-smoothstep(20.,34.,stop));
   }
-  if(reflections&&material.a<.805)sum+=traceHighlight(p,n,material.a);
-  pixel.rgb=sum*(1.-smoothstep(7.,13.,stop))*(1.-smoothstep(8.,17.,edge));
+  if(reflections&&material.a<.64&&stop<13.)sum+=traceHighlight(p,n,material.a);
+  pixel.rgb=(sum*(1.-smoothstep(7.,13.,stop))-shade)*(1.-smoothstep(8.,17.,edge));
 }
 `
 
@@ -229,7 +242,7 @@ export const reconstructIndirect = `
 uniform sampler2D indirectMap;
 uniform bool hasIndirect;
 vec3 returnLight(vec2 uv,float depth){
-  if(!hasIndirect||depth>13.)return vec3(0.);
+  if(!hasIndirect||depth>34.)return vec3(0.);
   vec2 dims=vec2(textureSize(indirectMap,0));
   vec2 grid=uv*dims-.5;
   vec2 f=fract(grid);

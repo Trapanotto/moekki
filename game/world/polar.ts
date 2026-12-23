@@ -423,7 +423,8 @@ export function heavens(scene: Scene, sky: Texture) {
           c+=lanternTrail(ray,vec3(-7.2,1.136,-14.),world)
             +lanternTrail(ray,vec3(-9.2,1.136,-14.),world);
         }
-        float fresnel=.12+.74*pow(1.-clamp(dot(v,normal),0.,1.),3.88);
+        // Schlick for water: two per cent straight down, a mirror at the horizon.
+        float fresnel=.02+.98*pow(1.-clamp(dot(v,normal),0.,1.),5.);
         // Peat stains Inari's water. By day the deep parts look slate, not navy.
         c=mix(c,vec3(dot(c,vec3(.21,.71,.08)))*vec3(.97,1.,1.06),.5*daylight.x);
         vec3 diffuse=mix(vec3(.003,.019,.041),vec3(.016,.023,.029),daylight.x)*(1.+.57*n);
@@ -527,6 +528,7 @@ export function heavens(scene: Scene, sky: Texture) {
       },
     },
     transparent: true,
+    reactive: 1,
     depthWrite: false,
     vertexShader:
       moon +

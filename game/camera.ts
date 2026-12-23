@@ -6,6 +6,8 @@ export const factoryOptics = {
   distortion: 100,
   sharpness: 95,
   movement: 68,
+  blur: 40,
+  smoothing: true,
   shafts: true,
   bounce: true,
   reflections: true,

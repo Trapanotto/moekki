@@ -14,6 +14,7 @@ uniform vec4 weather,fireLight;
 uniform vec4 doorLight;
 uniform float mistFilm;
 uniform bool anyObjects;
+uniform float turn;
 uniform vec4 objects[4],bodyAxes[4];
 uniform highp sampler3D cabinField,saunaField;
 
@@ -86,7 +87,7 @@ void main(){
  float budget=clamp(march*5.92,16.,28.);
  int steps=int(ceil(budget));
  float stepSize=march/budget;
- float jitter=.09+.82*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+ float jitter=.09+.82*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))+turn*.618034);
  vec3 start=origin+ray*(stepSize*jitter);
  vec3 stepRay=ray*stepSize;
  vec3 shadow=(shadowMatrix[0]*vec4(start,1.)).xyz*.5+.5;

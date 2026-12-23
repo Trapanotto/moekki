@@ -87,6 +87,7 @@ type Style = {
   size?: number
   rotation?: number
   fog?: boolean
+  reactive?: number
 }
 export class Material {
   color = new Color()
@@ -111,6 +112,9 @@ export class Material {
   size = 1
   rotation = 0
   fog = true
+  // Fast, see-through things such as flakes, sparks and smoke have no depth
+  // of their own. Temporal filtering must follow the current frame there.
+  reactive = 0
   customize: (s: Shader) => void = () => {}
   constructor({ color = 0xffffff, emissive = 0, ...opts }: Style = {}) {
     Object.assign(this, opts)

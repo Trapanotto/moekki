@@ -5,6 +5,7 @@ import {
   CanvasTexture,
   Color,
   CylinderGeometry,
+  DoubleSide,
   Euler,
   Float32BufferAttribute,
   Group,
@@ -21,6 +22,7 @@ import {
   RepeatWrapping,
   RoundedBoxGeometry,
   SRGBColorSpace,
+  Scene,
   SphereGeometry,
   Sprite,
   SpriteMaterial,
@@ -434,6 +436,20 @@ function surface(map: Texture, color: string, bumpScale: number, roughness = 0.7
     roughness,
   })
   return mat
+}
+// Nothing real is perfectly smooth. Lacquer, paper, enamel and ice without a
+// map of their own share the fine relief of handled things. Eyes, lamps and
+// clear glass stay polished, fur and leaves have their own shading.
+export function handled(scene: Scene, relief: Texture) {
+  scene.traverse((o) => {
+    if (!(o instanceof Mesh) || !o.geometry.attributes.uv) return
+    for (const mat of [o.material].flat()) {
+      if (!(mat instanceof SurfaceMaterial) || mat.bumpMap || mat.transparent || mat.side === DoubleSide) continue
+      if (mat.roughness < 0.2 || mat.roughness > 0.95) continue
+      mat.bumpMap = relief
+      mat.bumpScale = mat.roughness < 0.5 ? 0.00009 : 0.0002
+    }
+  })
 }
 function metallicFinish(s: import('../engine/index.ts').Shader) {
   s.uniforms.patinated ??= { value: false }

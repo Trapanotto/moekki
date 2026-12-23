@@ -68,6 +68,7 @@ export function spindrift(scene: Scene, spruces: number[][] = []) {
   const m = new ShaderMaterial({
     uniforms: { flow, launch, motion, sprayTime },
     transparent: true,
+    reactive: 1,
     depthWrite: false,
     vertexShader: `
     layout(location=11) in vec3 track;layout(location=10) in vec3 shape;

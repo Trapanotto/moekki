@@ -482,13 +482,13 @@ async function run() {
         ? Math.min(innerWidth * innerHeight * devicePixelRatio ** 2, cap) * adaptive.scale ** 2
         : cap
     world.resize(quality.value !== 'eco', pixels)
-    for (const key of ['autoExposure', 'shafts', 'glare'])
+    for (const key of ['autoExposure', 'shafts', 'glare', 'blur', 'smoothing'])
       get<HTMLInputElement>(key).disabled = !lens.available
     for (const key of ['distortion', 'sharpness']) get<HTMLInputElement>(key).disabled = !lens.hdr
     const note = get('cameraInfo')
     note.hidden = lens.available
     note.textContent = lens.hdr
-      ? 'Diese drei Lichteffekte benötigen mindestens die mittlere Grafikstufe.'
+      ? 'Diese Effekte benötigen mindestens die mittlere Grafikstufe.'
       : 'Dieser Browser unterstützt die erweiterten HDR-Effekte nicht.'
     redraw = true
   }

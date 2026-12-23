@@ -12,6 +12,8 @@ export class RenderTarget {
   depthBuffer: boolean
   depthTexture?: Texture
   mipmapped = false
+  // Draw against the resolved depth of another target of the same size.
+  share?: RenderTarget
   constructor(
     w: number,
     h: number,
@@ -89,6 +91,7 @@ type Frame = {
   read: WebGLFramebuffer
   buffers: WebGLRenderbuffer[]
   images: WebGLTexture[]
+  shared?: WebGLTexture
 }
 export class Targets {
   clearAlpha = 1
@@ -141,6 +144,10 @@ export class Targets {
     }
     attach(target.texture, gl.COLOR_ATTACHMENT0, format)
     if (target.depthTexture) attach(target.depthTexture, gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24)
+    if (target.share?.depthTexture) {
+      out.shared = this.images.get(target.share.depthTexture)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, out.shared ?? null, 0)
+    }
     if (samples) {
       if (reserve) this.reserved.push(read)
       else this.check()
@@ -154,7 +161,7 @@ export class Targets {
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, kind, gl.RENDERBUFFER, rb)
     }
     if (samples) buffer(gl.COLOR_ATTACHMENT0, format)
-    if (target.depthBuffer && (samples || !target.depthTexture))
+    if (target.depthBuffer && !target.share && (samples || !target.depthTexture))
       buffer(gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24)
     if (reserve) this.reserved.push(draw)
     else this.check()
@@ -177,10 +184,19 @@ export class Targets {
     this.reserved.length = 0
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this.current?.draw ?? null)
   }
-  bind(target: RenderTarget | null) {
+  // A region leaves the rest of an atlas intact. Without a clear its old
+  // contents can still be blended with the new ones.
+  bind(target: RenderTarget | null, region?: [number, number, number, number], clear = true) {
     const gl = this.gl
     let frame = target ? this.targets.get(target) : undefined
-    if (target && frame && (frame.w !== target.width || frame.h !== target.height)) {
+    const depth = target?.share?.depthTexture
+    if (
+      target &&
+      frame &&
+      (frame.w !== target.width ||
+        frame.h !== target.height ||
+        (depth && frame.shared !== this.images.get(depth)))
+    ) {
       gl.deleteFramebuffer(frame.read)
       if (frame.draw !== frame.read) gl.deleteFramebuffer(frame.draw)
       for (const tex of frame.images) gl.deleteTexture(tex)
@@ -190,10 +206,21 @@ export class Targets {
     if (target && !frame) frame = this.allocate(target)
     this.current = frame
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame?.draw ?? null)
-    gl.viewport(0, 0, frame?.w ?? gl.drawingBufferWidth, frame?.h ?? gl.drawingBufferHeight)
+    if (region) gl.viewport(...region)
+    else gl.viewport(0, 0, frame?.w ?? gl.drawingBufferWidth, frame?.h ?? gl.drawingBufferHeight)
+    if (!clear) return
     gl.clearColor(0, 0, 0, target ? 1 : this.clearAlpha)
     gl.depthMask(true)
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    if (region) {
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(...region)
+    }
+    gl.clear(target?.share ? gl.COLOR_BUFFER_BIT : gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    if (region) gl.disable(gl.SCISSOR_TEST)
+  }
+  // Return to the current target after a texture was converted mid-pass.
+  rebind() {
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this.current?.draw ?? null)
   }
   // Downsample after the reflected scene is complete. Sampling only the
   // full resolution buffer aliases badly at oblique wave slopes.

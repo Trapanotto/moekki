@@ -35,6 +35,7 @@ export function breath(scene: Scene, camera: PerspectiveCamera) {
     geometry,
     new ShaderMaterial({
       transparent: true,
+      reactive: 1,
       depthWrite: false,
       uniforms: { warmth },
       vertexShader: `
