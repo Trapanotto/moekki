@@ -1,8 +1,8 @@
-import { type Anchor, type Evening, type Slot, slots, tick } from './evening.ts'
+import { type Anchor, type Evening, type Slot, bank, cosy, nightFire, rackSize, slots, tick } from './evening.ts'
 import { type Player, type TravelMode } from './player.ts'
 import { floor, eye, type Point, type FocusTarget } from './grounds.ts'
 import { radius } from './region.ts'
-import { until } from './almanac.ts'
+import { until, winter } from './almanac.ts'
 import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
 import { BootSnow } from './thaw.ts'
 export const memories = {
@@ -16,6 +16,9 @@ export const memories = {
   shoe: 'Mit Schneeschuhen unterwegs',
   refuge: 'Eine Nacht in Kaarna',
   fell: 'Einen Baum gefällt',
+  haul: 'Brennholz mit dem Schneemobil geholt',
+  stocked: 'Ein voller Holzkorb am Kamin',
+  warmnight: 'Warm durch die Polarnacht',
   leap: 'Mit Anlauf in den See gesprungen',
   flight: 'Mit dem Schneemobil über die Schanze',
 }
@@ -32,7 +35,32 @@ const valid = (v: unknown, limit: number): v is number =>
 export const points: FocusTarget[] = [
   { id: 'sleep', pos: [5.78, 1.246, -1.93], half: [1.08, 0.19, 0.51] },
   { id: 'cook', pos: [2.182, 1.616, -1.623], half: [0.159, 0.09, 0.15] },
+  { id: 'rack', pos: [2.842, 0.9, -1.78], half: [0.37, 0.37, 0.2] },
 ]
+// What the thermometer and the stove promise for the night.
+export function bedside(s: Evening, now: number) {
+  const fire = nightFire(s)
+  if (!fire) return 'Der Kamin ist aus. Ohne Feuer wird die Nacht kalt.'
+  if (fire >= until(now, 9)) return 'Der Kamin brennt bis zum Morgen.'
+  return (
+    'Das Holz im Korb reicht bis etwa ' +
+    winter(now + fire).clock.slice(0, 3) +
+    '00 Uhr. ' +
+    (s.rack < rackSize ? 'Leg noch Scheite in den Korb.' : 'Leg am Kamin noch nach.')
+  )
+}
+// One suggestion at a time for the diary, from the most pressing need on.
+export function idea(s: Evening, stay: Stay) {
+  if (s.load) return 'Auf dem Schneemobil liegen Stammstücke. Halte am Hackklotz und steig ab.'
+  if (!s.rounds && s.wood + s.rack < 4)
+    return 'Das Holz geht aus. Fahr mit dem Schneemobil in den Wald, fälle einen Baum und lade die Stücke auf.'
+  if (s.warmth < 8 && !s.fuel.hearth) return 'Die Hütte ist ausgekühlt. Heize den Kamin ein.'
+  if (s.fish && stay.dish < 0) return 'Aus dem Fisch wird auf dem Kamin eine Suppe.'
+  if (!stay.notes.includes('stocked')) return 'Fülle den Holzkorb am Kamin. Zehn Scheite halten das Feuer eine ganze Nacht.'
+  if (!stay.notes.includes('warmnight')) return 'Zünde den Kamin an und schlaf in der warmen Hütte bis zum Morgen.'
+  if (!stay.notes.includes('haul')) return 'Park das Schneemobil neben einem gefällten Baum und bring Holz nach Hause.'
+  return 'Ein paar Ideen für den Abend. Du hast alle Zeit der Welt.'
+}
 export class Stay {
   readonly boots = new BootSnow()
   glovesOff = false
@@ -60,6 +88,8 @@ export class Stay {
   walk = 0
   // Both hands carry one tool at most.
   tool?: 'shovel' | 'axe'
+  // How the last night went. The app greets the sleeper with it.
+  woke: '' | 'warm' | 'cold' = ''
   get shovel() {
     return this.tool === 'shovel'
   }
@@ -317,8 +347,12 @@ export class Stay {
   }
   sleep(s: Evening, place: 'sleep' | 'refuge', to: number) {
     const elapsed = until(this.time(s), to)
+    bank(s, elapsed)
     this.advance(s, elapsed)
     tick(s, elapsed)
+    // Kaarna keeps its own small stove going.
+    this.woke = place === 'refuge' ? '' : s.warmth >= cosy ? 'warm' : s.warmth < 9 ? 'cold' : ''
+    if (this.woke === 'warm' && elapsed > 1200) this.remember('warmnight')
     s.radio = 0
     this.spills.length = 0
     this.boots.reset()

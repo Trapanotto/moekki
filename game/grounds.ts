@@ -25,6 +25,9 @@ export const start = { x: -7.253, z: 7.812, yaw: -0.488, pitch: -0.035 }
 export const eye = 1.65
 export const chopX = 0.25,
   chopZ = 5.25
+// Uncut rounds wait beside the chopping block.
+export const yardX = 1.24,
+  yardZ = 5.56
 export const pitX = -2.7,
   pitZ = 1.2
 export const targets: Partial<Record<Target, Point>> = {

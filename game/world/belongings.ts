@@ -37,10 +37,12 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   const room = keepsakes(scene, p, world)
   const forest = wilderness(scene, p, world)
   const entrance: FocusTarget = { id: 'door', pos: cabinDoorTarget(false), half: [0.65, 1.06, 0.06] }
+  const drawer: FocusTarget = { id: 'drawer', pos: drawerTarget, half: [0.34, 0.116, 0.114] }
+  const cupboard: FocusTarget = { id: 'cupboard', pos: cupboardTarget, half: [0.24, 0.35, 0.1] }
   const targets: FocusTarget[] = [
     ...points,
-    { id: 'drawer', pos: drawerTarget, half: [0.34, 0.116, 0.114] },
-    { id: 'cupboard', pos: cupboardTarget, half: [0.24, 0.35, 0.1] },
+    drawer,
+    cupboard,
     { id: 'gloves', pos: gloveTarget, half: [0.082, 0.059, 0.155], range: 1.9 },
     entrance,
     { id: 'refuge', pos: cabinBedTarget, half: [0.51, 0.242, 1.13] },
@@ -393,8 +395,8 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     }
     entrance.pos = cabinDoorTarget(stay.door)
     entrance.half = stay.door ? [0.069, 1.06, 0.65] : [0.65, 1.06, 0.06]
-    targets[2].pos = stay.drawer ? drawerTargetOpen : drawerTarget
-    targets[3].pos = stay.cupboard ? cupboardTargetOpen : cupboardTarget
+    drawer.pos = stay.drawer ? drawerTargetOpen : drawerTarget
+    cupboard.pos = stay.cupboard ? cupboardTargetOpen : cupboardTarget
     if (!world.focusExtra || lastStay !== stay) {
       lastStay = stay
       world.focusExtra = () => (stay.targets.length ? targets.concat(stay.targets) : targets)

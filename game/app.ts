@@ -2,7 +2,7 @@ import { handheld } from './device.ts'
 import { touchControls } from './touch.ts'
 import './ui.css'
 import { Grasp } from './grasp.ts'
-import { Stay, memories, dishes } from './life.ts'
+import { Stay, bedside, dishes, idea, memories } from './life.ts'
 import { winter } from './almanac.ts'
 import { monitor, Resolution, FrameClock } from './budget.ts'
 import { factoryOptics, type Optics } from './camera.ts'
@@ -13,8 +13,22 @@ import { album, locationName } from './album.ts'
 import { Weather, skies, type Sky } from './weather.ts'
 import { survey } from './survey.ts'
 import { chart } from './chart.ts'
-import { arrive, tick, restore, encode, maxWood, moments, type Memory, type Slot } from './evening.ts'
-import { clamp, deckHeight, floor, inHome } from './grounds.ts'
+import {
+  arrive,
+  tick,
+  restore,
+  encode,
+  maxWood,
+  moments,
+  rackSize,
+  sledSize,
+  stack,
+  unload,
+  yardSize,
+  type Memory,
+  type Slot,
+} from './evening.ts'
+import { clamp, deckHeight, floor, inHome, yardX, yardZ } from './grounds.ts'
 import { Player } from './player.ts'
 import { Soundscape, loadRecordings } from './sound.ts'
 import { landscape } from './world/scene.ts'
@@ -310,13 +324,38 @@ async function run() {
       ? world.timber.aim(v.x, v.z, v.yaw)
       : undefined
   }
+  // The snowmobile takes whole rounds if it stands next to the trunk.
+  const sledNear = () =>
+    player.s.load < sledSize &&
+    Math.hypot(player.sled.pose.x - player.view.x, player.sled.pose.z - player.view.z) < 11
+  function dismounted() {
+    const { x, z } = player.sled.pose
+    if (!player.s.load || Math.hypot(x - yardX, z - yardZ) > 15) return
+    const n = unload(player.s)
+    if (!n) {
+      toast('Am Hackklotz ist kein Platz mehr. Spalte zuerst etwas Holz.')
+      return
+    }
+    stay.remember('haul')
+    audio?.handle('wood')
+    toast((n === 1 ? 'Ein Stammstück' : n + ' Stammstücke') + ' am Hackklotz abgeladen')
+  }
   function chop() {
     const aim = treeInReach()
     if (!aim) return
-    const result = world.timber.strike(aim, player.view.yaw, player.s.wood < maxWood)
-    if (result === 'full') toast('Der Rucksack ist voll. Lege Holz am Feuer nach.')
+    const hauling = aim.cut?.stage === 'bolts' && sledNear()
+    const result = world.timber.strike(aim, player.view.yaw, hauling || player.s.wood < maxWood)
+    if (result === 'full')
+      toast(
+        player.s.load >= sledSize
+          ? 'Arme und Schneemobil sind voll. Bring das Holz zur Hütte.'
+          : 'Die Arme sind voll. Park das Schneemobil neben dem Stamm und lade auf.',
+      )
     else player.jolt(0.35)
-    if (result === 'wood') {
+    if (result === 'wood' && hauling) {
+      player.s.load++
+      toast('Aufgeladen · ' + player.s.load + ' / ' + sledSize)
+    } else if (result === 'wood') {
       player.s.wood = Math.min(maxWood, player.s.wood + 2)
       toast('Holz × ' + player.s.wood)
     } else if (result === 'limb') toast('Der Stamm ist zersägt. Spalte die Stücke mit E.')
@@ -558,6 +597,11 @@ async function run() {
     if (id === 'diary') {
       const sky = winter(stay.time(player.s))
       get('dayInfo').textContent = 'Tag ' + sky.day + ' · ' + sky.clock + ' · ' + sky.frost + ' °C'
+      const s = player.s
+      get('idea').textContent = idea(s, stay)
+      get('stores').textContent =
+        'Hütte ' + Math.round(s.warmth) + ' °C   ·   Holzkorb ' + s.rack + ' / ' + rackSize +
+        '   ·   Hackklotz ' + s.rounds + ' / ' + yardSize + (s.load ? '   ·   Schneemobil ' + s.load : '')
       if (Math.abs(player.view.x) > 15 || Math.abs(player.view.z) > 16) survey(map, player.view)
       else chart(map, player.view)
       get('moments').replaceChildren(
@@ -693,6 +737,13 @@ async function run() {
       weather.depth += weather.density * elapsed * 0.00041
       weather.advance(visualTime, 6, forecast.value as Sky, snow.valueAsNumber / 100, stay.time(player.s))
       get('toast').textContent = ''
+      if (stay.woke === 'cold') {
+        player.chill = Math.max(player.chill, 0.55)
+        toast('Das Feuer ist ausgegangen · ' + Math.round(player.s.warmth) + ' °C in der Hütte')
+      } else if (stay.woke === 'warm') {
+        player.chill = 0
+        toast('Der Kamin hat dich warm gehalten · ' + Math.round(player.s.warmth) + ' °C')
+      }
       fade.firstElementChild!.textContent = destination === 9 ? 'Hyvää huomenta' : 'Hyvää iltaa'
       audio?.detail('wake')
       save()
@@ -710,10 +761,19 @@ async function run() {
         stay.shovel = false
         grasp.take(id, player)
         return
+      } else if (id === 'rack') {
+        const wood = player.s.wood
+        toast(stack(player.s))
+        if (player.s.wood !== wood) audio?.handle('wood')
+        if (player.s.rack >= 10) stay.remember('stocked')
       } else if (id === 'sleep' || id === 'refuge') {
         rest = id
         get('bedtime').textContent =
-          winter(stay.time(player.s)).clock + ' Uhr · Deine Sachen bleiben, wo du sie hingelegt hast.'
+          winter(stay.time(player.s)).clock +
+          ' Uhr · ' +
+          (id === 'sleep'
+            ? bedside(player.s, stay.time(player.s))
+            : 'Deine Sachen bleiben, wo du sie hingelegt hast.')
         pause('sleep')
         return
       } else if (id === 'cook') {
@@ -762,7 +822,9 @@ async function run() {
       return
     }
     if (target) stay.shovel = false
+    const riding = player.view.mode === 'ride'
     toast(player.interact(key))
+    if (riding && player.view.mode !== 'ride') dismounted()
     save()
   }
   get('resumeAt').onclick = () => {
@@ -1106,7 +1168,7 @@ async function run() {
     get('under').style.opacity = String(v.mode === 'dip' ? clamp((0.1 - v.y) * 7, 0, 1) : 0)
     const { fishing } = player
     const fight = fishing.phase === 'fight',
-      cold = v.mode === 'dip'
+      cold = v.mode === 'dip' || (v.mode === 'walk' && player.chill > 0.12)
     const gauge = get('gauge')
     gauge.hidden = !fight && !cold
     if (!gauge.hidden) {
@@ -1129,10 +1191,17 @@ async function run() {
       : extra
         ? extra === 'snowmobile'
           ? 'Auf das Schneemobil steigen'
+          : extra === 'rack'
+            ? 'Holzkorb ' + s.rack + ' / ' + rackSize +
+              (s.wood && s.rack < rackSize ? ' · Scheite einlegen' : !s.wood && s.rack ? ' · Holz nehmen' : '')
           : stay.label(extra) + (extra.endsWith('-placed') ? ' · Rechte Maustaste halten zum Bewegen' : '')
         : player.label() ||
           (stay.shovel && !player.timer && v.mode === 'walk' ? 'Schnee räumen' : '') ||
-          (chance && !stay.chopping ? world.timber.label(chance) : '')
+          (chance && !stay.chopping
+            ? chance.cut?.stage === 'bolts' && sledNear()
+              ? 'Auf das Schneemobil laden · noch ' + chance.cut.bolts
+              : world.timber.label(chance)
+            : '')
     const rodHint =
       angling && (!player.timer || player.fishing.active) ? bindings.text(player.fishing.label()) : ''
     const rod = get('rod')
@@ -1161,7 +1230,9 @@ async function run() {
                 )
               : v.mode === 'walk' && !action && inside
                 ? 'Aufguss am Eimer   ·   ' + Math.round(s.heat) + ' °C'
-                : ''
+                : v.mode === 'walk' && !action && inHome(v.x, v.z, 'cabin')
+                  ? 'Hütte ' + Math.round(s.warmth) + ' °C   ·   Holzkorb ' + s.rack + ' / ' + rackSize
+                  : ''
     if (get('tip').textContent !== hint) get('tip').textContent = hint
     const heldItem = carried(player)
     const item =

@@ -38,6 +38,19 @@ Auf der Kommode am Fenster liegt eine kleine Ablage zwischen Kerzen und Zeitung.
 3. **Angeln und kochen** · Setz dich mit **E** am Hüttensteg oder Oststeg hin. Wirf mit **R** aus und drücke **R**, wenn die Pose untertaucht. Halte **R**, um den Fisch einzuholen, und lass los, sobald er zieht. Zu viel Zug lässt die Schnur reißen. Bleibt sie zu lange schlaff, löst sich der Fisch. Entscheide am Fang mit **R** oder **F** über Freilassen oder Mitnehmen. Im Topf auf dem brennenden Holzofen kannst du Fischsuppe oder Haferbrei zubereiten. Mit **E** am Topf rührst du um und verkürzt die Garzeit. Von allein ist das Essen nach 22 Sekunden über der Flamme fertig. Drücke dann **E** zum Essen.
 4. **Übernachten** · Am Bett der Seehütte oder in Kaarna kannst du bis 09:00 Uhr schlafen oder bis 18:00 Uhr ruhen. In der Grundeinstellung entspricht eine Stunde aktiver Spielzeit einem ganzen Tag. Unter **Einstellungen → Zeitverlauf** kannst du den Abend auf die doppelte oder vierfache Dauer verlängern. Die Wanduhr, der Himmel und die Wetterfronten folgen dieser Einstellung. Kochen, Heizen und Gehen behalten ihr Tempo. Öfen brennen weiter, Kaffee kühlt ab und Schnee füllt alte Spuren. Unter **J** stehen Tag, Uhrzeit und Temperatur.
 
+## Holz und Wärme
+
+Die Seehütte kühlt aus, wenn der Kamin nicht brennt, bei offener Tür besonders schnell. In der Hütte stehen Temperatur und Holzvorrat oben links. Unter 9 °C siehst du drinnen deinen Atem, und die Scheiben vereisen.
+
+1. **Spalten** · Neben dem Hackklotz liegen anfangs fünf Stammstücke. Jedes ergibt zwei Scheite.
+2. **Holz holen** · Ist der Vorrat aufgebraucht, fährst du mit dem Schneemobil in den Wald und fällst mit der Axt (**X**) einen Baum. Steht das Schneemobil höchstens elf Meter entfernt, lädst du die Stammstücke mit **E** auf. Es trägt sechs Stück. Steig in der Nähe des Hackklotzes ab, dann werden sie abgeladen.
+3. **Holzkorb füllen** · Schau auf den Ständer neben dem Kamin und drücke **E**. Du legst alle Scheite hinein oder nimmst mit leeren Armen bis zu vier heraus. Er fasst 14.
+4. **Warm schlafen** · Beim Schlafen legt der brennende Kamin aus dem Korb nach. Ein Scheit hält nachts anderthalb Stunden. Für die Nacht von 18:00 bis 09:00 Uhr reichen zehn. Am Bett steht, wie lange das Holz reicht. Geht das Feuer aus, wachst du durchgefroren auf und rennst langsamer, bis du dich aufgewärmt hast.
+
+Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes ansteht.
+
+## Gegenstände und Ausrüstung
+
 Öffne mit **I** den Rucksack, wähle mit **1–4** einen Gegenstand und drehe ihn mit Maus oder Pfeiltasten. Mit **E** nimmst du ihn in die Hand. Schau auf einen freien Platz und stelle ihn mit einem kurzen Druck auf **G** ab. Die Hand lässt erst in der Nähe der Oberfläche los. Auf dem Tisch musst du Platz für Kerze, Geschirr und Bücher lassen. Falls du etwas verlegst, zeigt der Rucksack Entfernung und Richtung an.
 
 **Freies Greifen** · Halte **G** für den Gegenstand in deiner Hand oder die **rechte Maustaste** über einem abgestellten Gegenstand. Bewege die Maus und verändere mit dem Mausrad den Abstand. Mit **Umschalt + Mausrad** drehst du ihn. Lässt du die Taste los, setzt die Hand den Gegenstand ab oder lässt ihn fallen. Beim Loslassen übernimmt der Gegenstand die Bewegung deiner Hand. Ein voller Eimer reagiert träger als eine Tasse. Mit **E** oder einem Linksklick gibst du ihm einen kleinen Schubs. Mit gedrückter **Umschalttaste** stößt du ihn kräftiger an. Kippen Tasse oder Eimer, schwappt Flüssigkeit über den Rand. **Q** bricht den Griff ab. Verschüttete Portionen sind verbraucht. Ein kurzer Druck auf **E** nimmt einen abgestellten Gegenstand wieder ins Inventar.
@@ -130,6 +143,7 @@ Die vorberechneten Texturen für Strick und Leder sowie die statischen Lichtdate
 - `npm run test:stay` prüft Ausrüstung, Schnee, Möbel, Fischsuppe, Übernachten, Laden und beide Wege nach Kaarna. Der Test greift die Tasse mit der Maus, dreht sie, bricht ab, nimmt sie auf und hebt sie nach einem Schubs vom Boden auf. Mit der Umgebungsvariable `MOKKI_STILLS` als Zielordner entstehen dabei Bildschirmfotos.
 - `npm run test:ride` prüft das Aufsteigen, den Fotomodus, die Fahrt, die Bremse, beide Spurarten und den gespeicherten Parkplatz.
 - `npm run test:winter` prüft Handschuhe, Holzofen, Umrühren, den Griff am vollen Eimer, Verschütten und den gespeicherten Zeitverlauf in einem zweiten Browserdurchlauf.
+- `npm run test:wood` fällt einen Baum, bringt das Holz mit dem Schneemobil zum Hackklotz, füllt den Holzkorb und prüft eine kalte und eine warme Nacht.
 - `npm run test:touch` spielt auf einem simulierten Handy und prüft Ladebalken, Daumenstick, Umsehen, Ausrüstung, Pause und Hochformat.
 - `npm run bench` misst nach dem Build den ersten Aufruf, das Neuladen und die Bildabstände in Millisekunden bei 1920 × 1080 in Edge oder Chromium. `npm run bench -- pfad/zum/alten/dist` misst zuerst den angegebenen Vergleichsbuild. Die Zahlen hängen von Grafikkarte, Treiber und Bildschirmfrequenz ab.
 - `npm run test:dist` prüft nach dem Build den Unterpfad und die Einzeldatei bei abgeschaltetem Netzwerk. Die Browsertests verwenden unter Windows Edge. Auf anderen Systemen verwenden sie Playwright Chromium, installierbar mit `npx playwright install chromium`. `BROWSER_CHANNEL` kann den Browser wählen.

@@ -34,6 +34,7 @@ import { factoryOptics, sensorFov, shoulderCamera } from '../camera.ts'
 import { heavens, lunarAxis } from './polar.ts'
 import { woodlight } from './woodlight.ts'
 import { lodge } from './lodge.ts'
+import { firewoodStores } from './firewood.ts'
 import { shoreLife } from './shore.ts'
 import { handled, light, palette, textures } from './kit.ts'
 import { snowmobile } from './snowmobile.ts'
@@ -152,6 +153,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
   const herd = reindeer(scene, materials, grounds)
   const angling = fishingGear(scene, camera, materials)
   const machine = snowmobile(scene, materials, camera)
+  const stores = firewoodStores(scene, materials, grounds, machine.body)
   const home = belongings(scene, camera, materials, grounds)
   scene.add(camera)
   handled(scene, materials.iron.bumpMap!)
@@ -288,6 +290,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     receiver(s.radio, t, dt)
     const riding = view?.mode === 'ride'
     machine(view?.sled ?? parked, t, dt, riding, photo)
+    if (stores(s)) renderer.shadowMap.needsUpdate = true
     if (tracks.animate(t, weather, pos.x, pos.z, s.fuel.pit, dt, riding ? view?.sled : undefined))
       renderer.shadowMap.needsUpdate = true
     grass(t, weather.wind)
@@ -345,7 +348,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     )
     cast(stay, home(stay, s, t, dt, view, photo, grip, alpha))
     dust(t, pos.x, pos.z, lens.available && optics.shafts)
-    exhale(view, dt, weather.wind, photo || indoor || fishing.active || !!action || !fine, s.lamp)
+    exhale(view, dt, weather.wind, photo || (indoor && !(s.warmth < 9 && inHome(pos.x, pos.z, 'cabin'))) || fishing.active || !!action || !fine, s.lamp)
     if (view) angling(fishing, t, view)
     renderer.info.reset()
     adaptation += (Number(indoor) - adaptation) * (1 - Math.exp(-dt * (indoor ? 2.4 : 4)))

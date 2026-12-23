@@ -10,7 +10,6 @@ import {
 import { Batch, glow, light, painted, sequence, half, tau, plain, type Palette, type Mat } from './kit.ts'
 import { cushion, drape, wool } from './textiles.ts'
 import { rugFold } from '../thaw.ts'
-import { billet } from './hearth.ts'
 
 function carpet(b: Batch, p: Palette) {
   // Warp-faced raanu rug with offset weft, stepped diamonds and knotted fringe.
@@ -492,25 +491,13 @@ function reading(b: Batch, p: Palette) {
 }
 
 export function interior(base: Group, b: Batch, p: Palette, sx: number, sz: number) {
-  const rand = sequence(43712)
-  // Iron log rack with staggered billets.
+  // Iron log rack. The billets in it belong to the player's store.
   for (const side of [-1, 1]) {
     b.board(p.graphite, sx + 0.882, 0.055, sz + 0.154 * side, 0.724, 0.041, 0.037)
     for (const end of [-1, 1])
       b.board(p.graphite, sx + 0.882 + end * 0.344, 0.35, sz + 0.154 * side, 0.028, 0.69, 0.028)
     b.board(p.graphite, sx + 0.882 + side * 0.344, 0.702, sz, 0.029, 0.027, 0.332)
   }
-  for (let j = 0; j < 4; j++)
-    for (let i = 0; i < (j % 2 ? 3 : 4); i++)
-      billet(
-        b,
-        p,
-        sx + 0.642 + i * 0.159 + (j % 2) * 0.076,
-        0.146 + j * 0.14 + rand() * 0.009,
-        sz + rand() * 0.043 - 0.017,
-        0.074 + rand() * 0.014,
-        0.42 + rand() * 0.07,
-      )
   wallPrint(b, p)
   const clock = wallClock(base, b, p)
   coffeePot(b, p, sx - 0.202, sz + 0.182)

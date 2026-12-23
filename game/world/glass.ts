@@ -12,7 +12,9 @@ export function paneClimate(room: Door) {
     const vent = s.door[room] ? 1 : 0
     const cold = Math.min(1, Math.max(0, (-outside - 4) / 15))
     const heat = sauna ? Math.max(0, (s.heat - 12) / 76) : Math.min(1, s.fuel.hearth / 11)
-    const ice = Math.max(0, Math.min(1, 0.26 + 0.82 * cold - 0.78 * heat + 0.13 * vent))
+    // The room stays warm for a while after the fire has died.
+    const room24 = sauna ? heat : Math.max(heat, Math.min(1, Math.max(0, (s.warmth - 13) / 9)))
+    const ice = Math.max(0, Math.min(1, 0.26 + 0.82 * cold - 0.78 * room24 + 0.13 * vent))
     const plume = sauna
       ? Math.min(1, s.steam / 5) * Math.min(1, Math.max(0, (8.16 - s.steam) * 1.6))
       : Math.min(1, simmer / 10) * heat * 0.68

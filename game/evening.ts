@@ -45,6 +45,12 @@ export type Evening = {
   brew: number
   kettle: 'empty' | 'water' | 'coffee'
   heat: number
+  // Air in the lake cabin, in degrees.
+  warmth: number
+  // Billets beside the stove, uncut rounds at the block and on the snowmobile.
+  rack: number
+  rounds: number
+  load: number
   steam: number
   fuel: Record<Stove, number>
   laid: Record<Stove, boolean>
@@ -65,6 +71,10 @@ export function arrive(): Evening {
     brew: 0,
     kettle: 'empty',
     heat: 12,
+    warmth: 11,
+    rack: 2,
+    rounds: 5,
+    load: 0,
     steam: 0,
     fuel: { hearth: 0, kiuas: 0, pit: 145 },
     laid: { hearth: false, kiuas: false, pit: false },
@@ -79,6 +89,46 @@ export function remember(s: Evening, m: Memory) {
   if (!s.memories.includes(m)) s.memories.push(m)
 }
 export const maxWood = 4
+export const rackSize = 14
+export const yardSize = 10
+export const sledSize = 6
+// A banked fire at night burns slower than one that is watched.
+export const nightLog = 225
+export const cosy = 15
+// How long the stove burns if nobody wakes up to feed it.
+export const nightFire = (s: Evening) => (s.fuel.hearth ? s.fuel.hearth + s.rack * nightLog : 0)
+// Bank the stove for the coming hours. Only the billets it needs are used.
+export function bank(s: Evening, elapsed: number) {
+  if (!s.fuel.hearth) return 0
+  const used = Math.min(s.rack, Math.max(0, Math.ceil((elapsed - s.fuel.hearth) / nightLog)))
+  s.rack -= used
+  s.fuel.hearth += used * nightLog
+  return used
+}
+// Put down everything in the arms, or take billets out with empty hands.
+export function stack(s: Evening) {
+  if (s.wood) {
+    const n = Math.min(s.wood, rackSize - s.rack)
+    if (!n) return 'Der Holzkorb ist voll. Das reicht für die längste Nacht.'
+    s.rack += n
+    s.wood -= n
+    if (!s.wood && s.held === 'wood') s.held = null
+    return 'Holzkorb ' + s.rack + ' / ' + rackSize
+  }
+  if (!s.rack) return 'Der Holzkorb ist leer. Spalte Holz am Hackklotz.'
+  const n = Math.min(maxWood, s.rack)
+  s.rack -= n
+  s.wood = n
+  if (!s.lamp) s.held = 'wood'
+  return n === 1 ? 'Ein Scheit genommen' : n + ' Scheite genommen'
+}
+// Rounds roll off the snowmobile when it is parked near the block.
+export function unload(s: Evening) {
+  const n = Math.min(s.load, yardSize - s.rounds)
+  s.load -= n
+  s.rounds += n
+  return n
+}
 export const brewingTime = 14
 export const boilTime = 7
 export const hot = 60
@@ -90,6 +140,10 @@ export function tick(s: Evening, dt: number, wind = 0) {
   const cooling = s.door.sauna ? 0.025 + 0.006 * draft : 0.006 + 0.0004 * draft
   const peak = 88 - (88 - s.heat) * Math.exp(-gain * burn)
   s.heat = 12 + (peak - 12) * Math.exp(-cooling * (dt - burn))
+  const lit = Math.min(s.fuel.hearth, dt)
+  const airy = s.door.cabin
+  const warm = 24 - (24 - s.warmth) * Math.exp(-(airy ? 0.006 : 0.014) * lit)
+  s.warmth = 1 + (warm - 1) * Math.exp(-(airy ? 0.012 + 0.002 * draft : 0.0022) * (dt - lit))
   s.steam = Math.max(0, s.steam - dt)
   if (s.kettle !== 'empty') {
     const heating = Math.min(dt, s.fuel.pit)
@@ -127,7 +181,8 @@ export function prompt(s: Evening, id: Target): string {
   const temperature = s.heat < hot ? Math.floor(s.heat) : Math.round(s.heat)
   switch (id) {
     case 'chop':
-      return s.wood === maxWood ? 'Holzvorrat voll' : names.chop
+      if (s.wood === maxWood) return 'Arme voll · Holz ablegen'
+      return s.rounds ? names.chop + ' · noch ' + s.rounds : 'Kein Stammstück mehr da'
     case 'water':
       return s.water === 3 ? 'Eimer voll · Drei Aufgüsse' : names.water
     case 'radio':
@@ -174,7 +229,8 @@ export type Intent = { id: Target; variant?: Variant }
 export function plan(s: Evening, id: Target): Intent | string {
   switch (id) {
     case 'chop':
-      if (s.wood === maxWood) return 'Die Arme sind voll. Lege Holz am Feuer nach.'
+      if (s.wood === maxWood) return 'Die Arme sind voll. Lege Holz am Feuer nach oder in den Korb am Kamin.'
+      if (!s.rounds) return 'Hier liegt nichts mehr zum Spalten. Nimm mit X die Axt und fälle im Wald einen Baum.'
       break
     case 'pit':
     case 'hearth':
@@ -238,6 +294,7 @@ export function commit(s: Evening, { id, variant }: Intent): Result {
       s[id] = !s[id]
       return done()
     case 'chop':
+      s.rounds--
       s.wood = Math.min(maxWood, s.wood + 2)
       remember(s, 'wood')
       return done(s.wood + ' Scheite · Kamin, Sauna oder Lagerfeuer')
@@ -306,6 +363,8 @@ export function restore(json: string | null): Evening | null {
     if (s && !Object.hasOwn(s, 'fish')) s.fish = 0
     if (s && !Object.hasOwn(s, 'held')) s.held = s.coffee ? 'coffee' : null
     if (s && !Object.hasOwn(s, 'kettle')) s.kettle = s.brew > 0 ? 'coffee' : 'empty'
+    for (const [k, v] of Object.entries({ warmth: 11, rack: 2, rounds: 5, load: 0 }))
+      if (s && !Object.hasOwn(s, k)) s[k] = v
     if (s && !Object.hasOwn(s, 'laid')) s.laid = { hearth: false, kiuas: false, pit: false }
     if (
       version !== 1 ||
@@ -322,6 +381,10 @@ export function restore(json: string | null): Evening | null {
       (s.kettle === 'empty' && s.brew !== 0) ||
       (s.kettle !== 'empty' && s.coffee > 0) ||
       !within(s.heat, 88) ||
+      !within(s.warmth, 24) ||
+      !count(s.rack, rackSize) ||
+      !count(s.rounds, yardSize) ||
+      !count(s.load, sledSize) ||
       !within(s.steam, 9) ||
       ![s.fuel.pit, s.fuel.kiuas, s.fuel.hearth].every((x) => within(x, 330)) ||
       !['pit', 'hearth', 'kiuas'].every(

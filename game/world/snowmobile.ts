@@ -766,7 +766,7 @@ export function snowmobile(scene: Scene, p: Palette, camera: PerspectiveCamera) 
   let lastDistance = NaN,
     wasRiding = false,
     wasNear = true
-  return (s: Sled, t: number, dt: number, riding: boolean, photo = false) => {
+  const update = (s: Sled, t: number, dt: number, riding: boolean, photo = false) => {
     const dx = camera.position.x - s.x,
       dz = camera.position.z - s.z
     const near = riding || dx * dx + dz * dz < 85 * 85
@@ -798,4 +798,5 @@ export function snowmobile(scene: Scene, p: Palette, camera: PerspectiveCamera) 
     wasRiding = riding
     wasNear = true
   }
+  return Object.assign(update, { body })
 }

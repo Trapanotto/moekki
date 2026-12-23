@@ -847,10 +847,12 @@ export class Player {
     }
     const len = Math.hypot(f, h)
     const fast = k('ShiftLeft') || k('ShiftRight')
+    // Stiff legs. Warm up at a fire to run freely again.
+    const stiff = 1 - 0.28 * this.chill
     const travel = this.travel
     const skiing = travel === 'ski'
     const speedScale = strideSpeed[travel]
-    const drive = (speedScale * (fast ? runSpeed : walkSpeed * this.pace)) / (len || 1)
+    const drive = (speedScale * (fast ? runSpeed * stiff : walkSpeed * this.pace)) / (len || 1)
     const grade = skiing && f > 0 ? this.incline : 0
     const forward = f * drive * (f < 0 ? (skiing ? 0.34 : 0.76) : 1 - 0.41 * grade),
       side = h * drive * (skiing ? 0.37 : 0.87)

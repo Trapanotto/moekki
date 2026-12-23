@@ -19,6 +19,7 @@
     "test:stay": "node tests/stay.mjs",
     "test:ride": "node tests/ride.mjs",
     "test:winter": "node tests/winter.mjs",
+    "test:wood": "node tests/wood.mjs",
     "test:touch": "node tests/touch.mjs"
   },
   "dependencies": {
