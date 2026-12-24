@@ -49,7 +49,7 @@ export const eye = { x: 0.0315, y: 0.098, z: 0.0655, r: 0.0121 }
 const squeeze = (y: number, long: number) => (y < 0.098 ? 0.098 - (0.098 - y) / long : y)
 
 // Lips reach out to below the pupils' inner edge, those of children less far.
-export const mouth = (t: Traits) => 1.13 - 0.17 * t.child
+export const mouth = (t: Traits) => 1.13 - 0.24 * t.child
 // Half height of the open eye above and below its middle line.
 const slit = (u: number, t: Traits): [number, number] => {
   // u runs from the inner to the outer corner.
@@ -127,10 +127,10 @@ export function head(t: Traits): Field {
     d = carved(d, limb(q, y - rim, z - depth, [0, 0, 0.004], [0.0262, 0.0014, 0.001], 0.0005), 0.003)
     d = carved(d, hypot(q - 0.0275, y - 0.0302, z - 0.077) - 0.0005, 0.0045)
     // The fold under the lower lip.
-    d = carved(d, limb(m, y, z, [0, 0.0118, 0.0922], [0.013, 0.013, 0.0882], 0.0002), 0.007)
+    d += 0.0011 * exp(-(((y - 0.0125) / 0.0046) ** 2) - (x / 0.0125) ** 2)
     // From the nose to the corner of the mouth.
     const fold = 0.0002 + 0.0007 * old - 0.0002 * c
-    d = carved(d, limb(s, y, z, [0.0195, 0.0575, 0.083], [0.0305, 0.0335, 0.0785], fold), 0.0055 + 0.003 * old - 0.002 * c)
+    if (c < 0.5) d = carved(d, limb(s, y, z, [0.0195, 0.0575, 0.083], [0.0305, 0.0335, 0.0785], fold), 0.0055 + 0.003 * old - 0.002 * c)
     if (old > 0.3) d = carved(d, limb(s, y, z, [0.024, 0.0835, 0.0772], [0.04, 0.0825, 0.0705], 0.0001, 0.0002), 0.0045)
 
     }
@@ -222,8 +222,8 @@ export function complexion(t: Traits, skin: V, hair: V, cold: number, seed: numb
     // Thin skin around the eyes shows blue and brown.
     const line = lidline(s, t)
     const socket = exp(-(((s - 0.031) / 0.0175) ** 2) - ((y - 0.096) / 0.0125) ** 2)
-    c = blend(c, [skin[0] * 0.66, skin[1] * 0.48, skin[2] * 0.5], (0.16 + 0.1 * old) * socket)
-    c = blend(c, [skin[0] * 0.55, skin[1] * 0.42, skin[2] * 0.5], (0.16 + 0.2 * old) * bell(s - 0.026, 0.012) * bell(y - 0.0855, 0.0042))
+    c = blend(c, [skin[0] * 0.66, skin[1] * 0.48, skin[2] * 0.5], (0.16 + 0.1 * old - 0.08 * t.child) * socket)
+    c = blend(c, [skin[0] * 0.55, skin[1] * 0.42, skin[2] * 0.5], (0.16 + 0.2 * old - 0.12 * t.child) * bell(s - 0.026, 0.012) * bell(y - 0.0855, 0.0042))
     // Rims of the lids: moist and red below, dark with lashes above.
     if (line.u > -0.05 && line.u < 1.05) {
       const inside = step(-0.05, 0.06, line.u) * step(1.05, 0.94, line.u)

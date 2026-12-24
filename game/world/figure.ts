@@ -345,7 +345,7 @@ const alive =
           }`,
         )
         .replace('lightSum.directDiffuse+=flux*(.3183099*nl)*albedo;', 'lightSum.directDiffuse+=flux*.3183099*albedo*(nl+(1.-nl)*(1.-strandy)*vec3(.16,.045,.022)*smoothstep(0.,.12,nl));')
-        .replace('/*response*/', 'lightSum.indirectDiffuse*=mix(vec3(1.12,1.,.95),vec3(1.55),strandy);\n lightSum.directSpecular*=mix(.5,1.,strandy);\n float strong=max(lightSum.directDiffuse.r,max(lightSum.directDiffuse.g,lightSum.directDiffuse.b));\n lightSum.directDiffuse*=inversesqrt(1.+strong*strong*mix(3.8,1.2,strandy));\n /*response*/')
+        .replace('/*response*/', 'lightSum.indirectDiffuse*=mix(vec3(1.3,1.06,.97),vec3(1.55),strandy);\n lightSum.directSpecular*=mix(.5,1.,strandy);\n float strong=max(lightSum.directDiffuse.r,max(lightSum.directDiffuse.g,lightSum.directDiffuse.b));\n lightSum.directDiffuse*=inversesqrt(1.+strong*strong*mix(3.8,1.2,strandy));\n /*response*/')
   }
 // The shader of skin and hair is linked behind the loading bar. Otherwise the
 // first person in sight would hold up the picture.
@@ -734,6 +734,8 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     until = 0
   let blink = 1.5 + 3 * Math.random(),
     yaw = 0,
+    turned = 0,
+    turning = false,
     pitch = 0,
     lively = 0,
     song = 0
@@ -742,7 +744,13 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     const k = 1 - exp(-dt * 3.2)
     const idle = 0.09 * sin(0.31 * t + phase) + 0.05 * sin(0.83 * t + 2 * phase)
     const seen = toward && abs(toward.yaw) < 1.9
-    yaw += ((seen ? max(-1.05, min(1.05, toward.yaw)) : idle * 1.6) - yaw) * k
+    // Whoever stands turns to the visitor with the whole body, unhurried.
+    const whole = !sitting && stride === undefined && pose !== 'push' && !look.sack
+    const goal = whole && seen && (abs(toward.yaw - turned) > 0.42 || turning) ? toward.yaw : whole ? turned : 0
+    turning = whole && abs(goal - turned) > 0.06
+    turned += max(-1.5 * dt, min(1.5 * dt, (goal - turned) * k))
+    const reach = sitting ? 0.8 : 0.7
+    yaw += ((seen ? max(-reach, min(reach, toward.yaw - turned)) : idle * 1.6) - yaw) * k
     pitch += ((seen ? max(-0.5, min(0.42, toward.pitch)) : 0.05) - pitch) * k
     lively += (Number(talking === true) - lively) * k
     song += (Number(talking === 'song') - song) * k
@@ -761,7 +769,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     chest.scale.set(stout + 0.004 * breath, 1, stout * stout + 0.012 * breath)
     const walk = stride === undefined ? 0 : sin(stride)
     if (!sitting) {
-      body.rotation.set(0, yaw * 0.12, (stride === undefined ? -0.034 * lean : 0) + 0.01 * sin(0.42 * t + phase))
+      body.rotation.set(0, turned + yaw * 0.12, (stride === undefined ? -0.034 * lean : 0) + 0.01 * sin(0.42 * t + phase))
       body.position.x = stride === undefined ? -0.026 * lean : 0
       if (stride !== undefined) {
         body.position.y = 0.03 + 0.895 * f.leg - 0.022 * abs(sin(stride))
@@ -836,7 +844,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       aside = wide * (2 * Math.random() - 1)
       lift = 0.5 * wide * (2 * Math.random() - 1)
     }
-    const ahead = seen ? max(-0.38, min(0.38, toward.yaw - yaw)) : 0,
+    const ahead = seen ? max(-0.38, min(0.38, toward.yaw - turned - yaw)) : 0,
       above = seen ? max(-0.2, min(0.2, toward.pitch - pitch)) : 0
     glance += (ahead + aside - glance) * (1 - exp(-dt * 22))
     for (const ball of balls) ball.rotation.set(-above - lift, glance, 0, 'YXZ')

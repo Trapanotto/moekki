@@ -119,7 +119,7 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
           q = hypot(r[0], r[1], r[2])
         normal.push(r[0] / q, r[1] / q, r[2] / q)
         uv.push((column + 0.5 + 0.47 * k) / 8, 1 - u)
-        shade.push(dark * (0.62 + 0.38 * min(1, u * 2.6)))
+        shade.push(dark * (0.78 + 0.22 * min(1, u * 2.6)))
       }
       if (i) {
         const q = first + 2 * i
@@ -152,8 +152,11 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
   // The last ones are fine hairs along the edge of the forehead.
   const fringe = cut === 'wreath' || covered(look) ? 0 : 330,
     edge = brink(look)
-  for (let i = 0; i < count + fringe; i++) {
-    const fuzz = i >= count
+  // Locks that begin along the parting cover the crown.
+  const parting = cut === 'bob' && !covered(look) ? 200 : 0
+  for (let i = 0; i < count + fringe + parting; i++) {
+    const crest = i >= count + fringe,
+      fuzz = i >= count && !crest
     if (i % 40 === 39) yield
     const h = 1 - (1.86 * (i + dice())) / count,
       a = i * step1 + 0.3 * dice(),
@@ -164,6 +167,7 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
       const s = 0.069 * dice() ** 0.75
       p = [i % 2 ? s : -s, edge(s) + 0.0005 + 0.009 * dice(), 0.09 - 6 * s * s]
     }
+    if (crest) p = [part + (i % 2 ? 0.0015 : -0.0015), 0.215, -0.095 + 0.15 * dice()]
     for (let k = 0; k < 4; k++) {
       const e = skull(...p),
         g = slope(skull, p)
@@ -194,6 +198,14 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
         const want = (cut === 'short' ? -0.0012 : 0.0002) + (lift + 0.0012) * min(1, u * 3),
           e = shape(...q) - want
         q = [q[0] - g[0] * e, q[1] - g[1] * e, q[2] - g[2] * e]
+      }
+      if (cut === 'bob' && q[1] < 0.125) {
+        // Hair lies on the cheek, not in it.
+        const e = face(...q) - 0.0022 - 0.0015 * lift * 300
+        if (e < 0) {
+          const o = slope(face, q)
+          q = [q[0] - o[0] * e, q[1], q[2] - o[2] * e]
+        }
       }
       points.push(q)
       outs.push(g)
