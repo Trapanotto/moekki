@@ -628,6 +628,8 @@ export function reachingHand(camera: PerspectiveCamera, p: Palette) {
     inverse = new Quaternion()
   const angle = new Euler(0, 0, 0, 'YXZ')
   const offset = new Vector3()
+  // The hand that took a door handle keeps it.
+  let nearer = 1
   return (
     target?: Point,
     progress = 0,
@@ -657,9 +659,10 @@ export function reachingHand(camera: PerspectiveCamera, p: Palette) {
     // The ends of a billet are interchangeable. The nearer right-hand
     // end should stay in the right hand, even when viewed from behind.
     const swap = kind === 'wood' && Math.cos(relativeYaw) < 0
+    if (kind === 'lever' && progress < 0.25) nearer = rig.worldToLocal(offset.set(...target)).x < 0 ? -1 : 1
     for (const side of [-1, 1]) {
       const support = kind === 'water' && side < 0 && loaded(quantity)
-      if (!support && kind !== 'wood' && side !== (kind === 'lamp' ? -1 : 1)) continue
+      if (!support && kind !== 'wood' && side !== (kind === 'lamp' ? -1 : kind === 'lever' ? nearer : 1)) continue
       const { amount, arc, close, spread, delay } = support
         ? contactPhase(
             progress - 0.038 * (1 - smooth(0.19, 0.4, progress)) + 0.043 * smooth(0.73, 0.93, progress),

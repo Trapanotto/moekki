@@ -210,6 +210,7 @@ export function rituals(
     )
   }
   let settle = 0
+  let leaf = { face: 1, side: 1 }
   return (
     s: Evening,
     t: number,
@@ -510,10 +511,19 @@ export function rituals(
     }
     if (a === 'sauna' || a === 'cabin') {
       const house = a === 'sauna' ? sauna : cabin
-      // The handle is on the right from outside and on the left from within.
-      const outside = v.z > targets[a]![2]
-      const hold = smooth(0, 0.25, u) * (1 - (outside ? smooth(0.34, 0.62, u) : smooth(0.52, 0.86, u)))
-      reach(outside ? right : left, house.hinge, [0.947, 1.101, outside ? 0.144 : -0.144], hold, outside ? -1.37 : 1.37, outside ? 1 : -1)
+      // Take the handle on the near side of the leaf, wherever it stands,
+      // with the hand closest to it. Both stay the same while it swings.
+      const before = house.hinge.worldToLocal(rig.localToWorld(point.set(0, 0, 0))).z
+      if (u < 0.25) {
+        const near = before > 0
+        const across = rig.worldToLocal(house.hinge.localToWorld(point.set(0.947, 1.101, near ? 0.144 : -0.144))).x
+        leaf = { face: near ? 1 : -1, side: across > 0 ? 1 : -1 }
+      }
+      const { face, side } = leaf
+      // Let go as soon as the leaf swings past and shows its other face.
+      const free = u < 0.25 ? 1 : smooth(0.15, 0.5, before * face)
+      const hold = free * smooth(0, 0.25, u) * (1 - smooth(0.36, 0.66, u))
+      reach(side > 0 ? right : left, house.hinge, [0.947, 1.101, face * 0.144], hold, side * -1.37, side)
     }
     if (a === 'chop') {
       const angle = Math.atan2(chopZ - v.z, v.x - chopX) + 0.54
