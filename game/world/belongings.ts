@@ -32,6 +32,7 @@ import { forestCabin } from '../region.ts'
 import { restPose, restScale, restRotation } from './carry.ts'
 import { hands, knit, reachingHand } from './hands.ts'
 import { snowballs } from './snowballs.ts'
+import { snowman } from './snowman.ts'
 import { pressing, throwing } from '../snowball.ts'
 import { parcels } from './freight.ts'
 import { Step, errands, freight } from '../errands.ts'
@@ -409,6 +410,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   const axe = new Group()
   rig.add(axe)
   const balls = snowballs(scene, p)
+  const figure = snowman(scene, p, world, knit(p))
   const snowball = balls.ball()
   rig.add(snowball)
   world.splat = balls.stick
@@ -571,7 +573,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     cupboard.pos = stay.cupboard ? cupboardTargetOpen : cupboardTarget
     if (!world.focusExtra || lastStay !== stay) {
       lastStay = stay
-      world.focusExtra = () => [...targets, ...stay.targets, ...streetTargets, ...within(stay.inside ?? visiting.open)]
+      world.focusExtra = () => [...targets, stay.snowman.target, ...stay.targets, ...streetTargets, ...within(stay.inside ?? visiting.open)]
     }
     for (const key of ['wood', 'coffee', 'lamp', 'water'] as const) {
       const m = stay.renderPose(key, alpha),
@@ -750,8 +752,10 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       !!view && stay.gear === 'ski' && !stay.tool && !acting && !s.held && !s.lamp && deckHeight(view.x, view.z) === undefined
     const steering = onKick && !stay.tool && !acting && !s.held && !s.lamp
     balls.update(stay.snowballs, alpha)
+    figure(stay.snowman)
+    const pushing = !!view && stay.snowman.rolling && !acting && !photo
     const { formed, forming, arm } = stay.snowballs
-    const lobbing = !!view && !stay.tool && !acting && !s.held && (forming || formed > 0 || arm > 0)
+    const lobbing = !!view && !pushing && !stay.tool && !acting && !s.held && (forming || formed > 0 || arm > 0)
     snowball.visible = lobbing && formed > 0
     // While it is still in the hands it cannot stand on the boards.
     brownie(t, !!stay.pass && (stay.pass.thing === 'bowl' ? stay.pass.time < 0.8 * passing : stay.pass.thing === 'carving'))
@@ -762,7 +766,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     const playing = !!view && stay.hymn > 0.4 && !pass && !stay.tool && !acting && !s.held && !s.lamp && Math.hypot(view.x - bench[0], view.z - bench[2]) < 1.25
     const handing = !!view && !!pass && !stay.tool && !acting && !s.held && !s.lamp
     for (const [thing, g] of parcel) g.visible = handing && pass.thing === thing
-    rig.visible = !!view && !grasp && (!!stay.tool || poling || steering || lobbing || handing || playing) && !stay.meal && !photo && view.mode === 'walk'
+    rig.visible = !!view && !grasp && (!!stay.tool || poling || steering || lobbing || pushing || handing || playing) && !stay.meal && !photo && view.mode === 'walk'
     for (const { pole } of poles) pole.visible = poling
     if (!rig.visible || !view) return places
     // Past a glance down the arms follow the eyes, elbows out of the frame.
@@ -816,6 +820,29 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         camera.worldToLocal(point)
         // Palms down, whichever way the head is tilted.
         hand.hold(point.toArray(), [-0.05 - view.pitch, 0, d * 1.57], 0.72 + 0.1 * Math.sin(3 * into))
+      }
+      return places
+    }
+    if (pushing) {
+      tool.visible = axe.visible = false
+      for (const { pole } of poles) pole.visible = false
+      const { x, z, r } = stay.snowman.ball!
+      camera.updateWorldMatrix(true, false)
+      rig.updateWorldMatrix(false, false)
+      // Flat on the near side of the ball. Far down the arms only point the
+      // way, or they would have to be as long as the body.
+      const dx = view.x - x,
+        dz = view.z - z,
+        d = Math.hypot(dx, dz) || 1
+      const push = 0.012 * Math.sin(t * 5.2)
+      for (const [i, hand] of [grip.right, grip.left].entries()) {
+        const side = i ? -1 : 1
+        rig.worldToLocal(point.set(x + (dx / d) * r * 0.72 + side * (dz / d) * r * 0.5, floor(x, z) + r * 1.45, z + (dz / d) * r * 0.72 - side * (dx / d) * r * 0.5))
+        const far = point.length()
+        point.multiplyScalar(Math.min(1, 0.74 / far))
+        const wide = Math.max(0.095, Math.abs(point.x))
+        hand.elbowOffset.set(side * 0.05, 0, 0)
+        hand.hold([side * wide, point.y + side * push, point.z + 0.02], [0.35, side * 0.12, side * 0.3], 0.12)
       }
       return places
     }

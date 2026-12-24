@@ -665,6 +665,10 @@ export class Soundscape {
       case 'press':
         for (const start of [0, 0.22, 0.45]) play('snow1', 0.13, start, 1.5 + start * 0.5, 4200, 0.4, 0.05)
         break
+      // Snow that packs and creaks under the ball.
+      case 'roll':
+        play('snow1', 0.08 + 0.2 * Number(item), 0, 1.25 - Number(item), 2600, 0.5, 0.05)
+        break
       case 'throw':
         play('puff', 0.11, 0, 1.9, 3800, 0.35, 0.18)
         break

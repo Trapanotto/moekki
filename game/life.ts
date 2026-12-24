@@ -1,6 +1,6 @@
 import { type Anchor, type Evening, type Slot, bank, cosy, nightFire, rackSize, slots, tick } from './evening.ts'
 import { type Berth, type Player, type TravelMode } from './player.ts'
-import { floor, eye, himmeliTarget, homes, type Point, type FocusTarget } from './grounds.ts'
+import { floor, eye, himmeliTarget, homes, type Point, type FocusTarget, type Grounds } from './grounds.ts'
 import { callAt, visits } from './village.ts'
 import { chat, houseAt, houseOf, inward, personAt, plans, swing, thingAt, visiting } from './interiors.ts'
 import { isleSnow, offing, radius, signal, village, within } from './region.ts'
@@ -10,6 +10,7 @@ import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
 import { type Errand, type Ledger, carry, freight, job, later, restoreLedger } from './errands.ts'
 import { lumiFull, lumiLit } from './lumi.ts'
 import { lights, places, vigil, vigilTarget } from './graveyard.ts'
+import { Man, Snowman } from './snowman.ts'
 import { Visit, elf, patience, shy, step as doorstep, tonttuTarget } from './tonttu.ts'
 import { BootSnow } from './thaw.ts'
 import { Snowballs } from './snowball.ts'
@@ -64,6 +65,7 @@ export const memories = {
   sleigh: 'Im Rentierschlitten um das Moor',
   carol: 'Den Sternsingern vor dem Café zugehört',
   tonttu: 'Der Saunatonttu hat seinen Brei gegessen',
+  snowman: 'Einen Lumiukko im Hof gebaut',
 }
 type Note = keyof typeof memories
 const farmhands: Note[] = ['niemela', 'aho', 'rantala']
@@ -144,6 +146,7 @@ export function idea(s: Evening, stay: Stay) {
   if (!stay.notes.includes('pair')) return 'In Koskela wird an Heiligabend jede Hand gebraucht. Sprich in der Post, im Laden und mit Kaisa Salo zweimal.'
   if (!stay.notes.includes('stars'))
     return 'In klaren Nächten stehen acht Sternbilder über dem See. Orion zeigt sich um Mitternacht tief im Süden.'
+  if (!stay.notes.includes('snowman')) return 'Im Hof liegt eine kleine Schneekugel. Roll sie durch den Schnee, bis sie einen Schneemann trägt.'
   if (!stay.tonttu) return 'An Heiligabend bekommt der Saunatonttu eine Schale Haferbrei. Koch welchen auf dem Kamin.'
   return 'Du hast alle Zeit der Welt.'
 }
@@ -205,12 +208,19 @@ export class Stay {
     this.remember('tonttu')
     return 'Ein geschnitztes Rentier, noch warm vom Messer. Es bekommt einen Platz auf der Kommode.'
   }
+  snowman = new Snowman()
   // He comes in his own time, and never while somebody is about.
   haunt(s: Evening, x: number, z: number) {
     elf.now = this.tonttu
     if (this.tonttu !== Visit.out || this.time(s) - this.laid < patience || Math.hypot(x - doorstep.x, z - doorstep.z) < shy) return false
     this.tonttu = elf.now = Visit.been
     return true
+  }
+  // One press beside the snowman, or behind the ball that is rolled.
+  build(grounds: Grounds, s: Evening, view: { x: number; z: number; yaw: number }) {
+    const said = this.snowman.press(grounds, s, view)
+    if (this.snowman.level === Man.done) this.remember('snowman')
+    return said
   }
   // Seconds left of the current meal. Hands are busy with the spoon.
   meal = 0
@@ -246,8 +256,8 @@ export class Stay {
     if (!this.notes.includes(k)) this.notes.push(k)
   }
   serialize() {
-    const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, vigil, tonttu, laid } = this
-    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, vigil, tonttu, laid, swing: true, bath: true }
+    const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, vigil, tonttu, laid, snowman } = this
+    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, vigil, tonttu, laid, snowman: snowman.serialize(), swing: true, bath: true }
   }
   static restore(raw: unknown, s: Evening) {
     const a = new Stay()
@@ -258,6 +268,7 @@ export class Stay {
     a.errands = restoreLedger(x.errands)
     if (typeof x.vigil === 'number' && Number.isInteger(x.vigil) && x.vigil >= 0 && x.vigil <= places.length) a.vigil = x.vigil
     if (typeof x.tonttu === 'number' && Number.isInteger(x.tonttu) && x.tonttu >= 0 && x.tonttu <= Visit.thanked) a.tonttu = x.tonttu as Visit
+    a.snowman = Snowman.restore(x.snowman)
     if (valid(x.laid, s.seconds) && x.laid > 0) a.laid = x.laid
     if (valid(x.lag, s.seconds) && x.lag > 0) a.lag = x.lag
     if (Number.isInteger(x.lumi) && valid(x.lumi, lumiLit)) a.lumi = Math.max(1, x.lumi)
@@ -366,6 +377,8 @@ export class Stay {
         return this.vigil < places.length ? 'Eine Kerze anzünden' : 'Innehalten'
       case 'tonttu':
         return ['', 'Dem Saunatonttu die Schale hinstellen', 'Nach dem Brei sehen', 'Nachsehen, was der Tonttu dagelassen hat', ''][this.tonttu]
+      case 'snowman':
+        return this.snowman.label()
       case 'sleigh':
         return 'In den Rentierschlitten steigen'
       case 'tahti':

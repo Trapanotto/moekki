@@ -1045,6 +1045,15 @@ async function run() {
     const singing = stay.hymn > 0.1
     const moved = stay.doors(v.x, v.z, dt)
     if (stay.haunt(player.s, v.x, v.z)) save()
+    const { snowman } = stay
+    if (snowman.rolling && (v.mode !== 'walk' || stay.tool || player.equipped || player.travel !== 'foot')) snowman.drop()
+    const rolled = player.photo ? undefined : snowman.step(dt, player.world, player.s, v)
+    player.load = snowman.load
+    if (rolled?.fresh) {
+      // A handful leaves no lane yet.
+      if (snowman.ball!.r > 0.19) world.drawClear(rolled.x, rolled.z, rolled.yaw, clamp(snowman.ball!.r * 0.72, 0.25, 0.31))
+      audio?.detail('roll', snowman.ball!.r)
+    }
     if (singing && !stay.hymn) audio?.detail('organ', false)
     if (stay.choir) {
       const [sx, , sz] = singers.pos
@@ -1123,8 +1132,24 @@ async function run() {
       save()
     }
   }
+  // Roll, lift or dress the snowman.
+  function shape() {
+    const { snowman } = stay
+    if (snowman.lift) return
+    if (stay.tool || player.equipped) return toast('Zum Kugelnrollen brauchst du beide Hände.')
+    if (player.travel !== 'foot') return toast('Stell erst ' + (player.travel === 'kick' ? 'den Tretschlitten' : player.travel === 'ski' ? 'die Ski' : 'die Schneeschuhe') + ' weg.')
+    const { level } = snowman,
+      had = snowman.ball
+    const line = stay.build(player.world, player.s, player.view)
+    if (line) toast(line)
+    if (snowman.level > level) audio?.detail('lumi')
+    else if (snowman.ball !== had) audio?.detail('press')
+    save()
+  }
   function use(key?: 'sip' | 'lamp' | 'ladle') {
     if (player.photo || stay.black || stay.digging || stay.chopping || player.rising || grasp.active) return
+    const { snowman } = stay
+    if (!key && snowman.rolling) return shape()
     const id = !key && player.extraFocus()
     if (id) {
       const favour = stay.favour(id)
@@ -1217,7 +1242,8 @@ async function run() {
         toast(stay.remind())
         save()
         return
-      } else if (id === 'tonttu') {
+      } else if (id === 'snowman') return shape()
+      else if (id === 'tonttu') {
         const said = stay.elfin(player.s)
         if (!said) return
         if (stay.pass?.time === 0) audio?.detail('pickup')
@@ -1792,7 +1818,9 @@ async function run() {
     if (extra === 'logbook') stay.signedToday = stay.records.signed === winter(stay.time(s)).day
     const moving = grasp.active?.kind === 'move' && !!stay.holding
     if (moving && get('toast').textContent) get('toast').textContent = ''
-    const action = grasp.active
+    const action = stay.snowman.rolling
+      ? stay.snowman.label()
+      : grasp.active
       ? moving
         ? 'Sanft anstoßen'
         : ''

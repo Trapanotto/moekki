@@ -106,6 +106,8 @@ export class Player {
     boat: mooring(),
   }
   pace = 1
+  // What is left of the walking speed behind something heavy.
+  load = 1
   travelMode: TravelMode = 'foot'
   // One steps onto the runners and looks at the bar for a moment.
   stepOn() {
@@ -1139,7 +1141,7 @@ export class Player {
     const rough = kicking ? clamp(roadDistance(v.x, v.z) / 1.6, 0, 1) : 0
     const speedScale = strideSpeed[travel] + (travel === 'shoe' ? 0.08 : -0.26) * deep - rough * (0.75 + 0.75 * deep)
     const stroll = walkSpeed * this.pace * (push ? ease : 1)
-    const drive = (speedScale * (stroll + (runSpeed * stiff - stroll) * fast)) / (len || 1)
+    const drive = (this.load * speedScale * (stroll + (runSpeed * stiff - stroll) * fast)) / (len || 1)
     const grade = skiing && f > 0 ? this.incline : 0
     const forward = f * drive * (f < 0 ? (skiing ? 0.34 : 0.76) : 1 - 0.41 * grade),
       side = h * drive * (kicking ? 0.1 : skiing ? 0.37 : 0.87)

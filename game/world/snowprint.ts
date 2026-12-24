@@ -103,7 +103,7 @@ type Gear = (typeof tools)[number]
 export type TrackKind = (typeof species)[number]
 export type MarkAnimal = (x: number, z: number, yaw: number, kind: TrackKind) => void
 const bootLimit = 256
-const shovelLimit = 96
+const shovelLimit = 260
 const animalLimit = 184
 const skiLimit = 128
 const sledLimit = 272
