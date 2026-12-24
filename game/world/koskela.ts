@@ -300,7 +300,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     pole = new SurfaceMaterial({ color: '#837a72', map: p.ash.map, bumpMap: p.ash.map, bumpScale: 0.03, roughness: 0.9 }),
     tar = p.carbon,
     glass = rooms()
-  const furnish = interiors(p, needles)
+  const furnish = interiors(p)
   const make = parcels((color) => new SurfaceMaterial({ color, map: p.linen.map, bumpMap: p.linen.map, bumpScale: 0.004, roughness: 0.95 }))
   type Home = { plan: Plan; base: Group; leaves: { group: Group; turn: number }[]; angle: number; openings: Opening[]; room?: Group; fire?: (t: number) => void; stock?: () => void; people: { figure: Figure; index: number }[]; queued?: boolean }
   const residences: Home[] = []

@@ -3,7 +3,7 @@
 // and of the furniture that stands in front of it.
 import {
   BufferAttribute,
-  ConeGeometry,
+  DoubleSide,
   Geometry,
   Group,
   Mesh,
@@ -85,7 +85,84 @@ function cushion(w: number, h: number, thick: number, seed: number) {
   return g
 }
 
-export function interiors(p: Palette, needles: Mat) {
+// One bough of a spruce from above: a stem, side shoots and their needles.
+const spray = () =>
+  painted(512, 512, (c) => {
+    const r = sequence(3391)
+    c.lineCap = 'round'
+    const shoot = (x: number, y: number, a: number, l: number, deep: number) => {
+      const n = Math.round(l / 3.1)
+      const at = (k: number) => {
+        const bend = a + 0.16 * Math.sin(k * 2.2 + x)
+        return [x + Math.sin(bend) * l * k, y - Math.cos(bend) * l * k]
+      }
+      c.strokeStyle = '#5a4630'
+      c.lineWidth = deep ? 2.4 : 5
+      c.beginPath()
+      c.moveTo(x, y)
+      for (let i = 1; i <= 6; i++) c.lineTo(...(at(i / 6) as [number, number]))
+      c.stroke()
+      for (let i = 0; i < n * 2.4; i++) {
+        const k = 0.03 + 0.97 * r(),
+          [u, v] = at(k)
+        const q = a + (r() < 0.5 ? -1 : 1) * (0.45 + 0.55 * r()) * (1.1 - 0.5 * k),
+          s = (17 + 9 * r()) * (1 - 0.35 * k)
+        const tone = 0.55 + 0.75 * r()
+        c.strokeStyle = `rgb(${[72, 112, 62].map((h) => Math.round(h * tone)).join()})`
+        c.lineWidth = 2.6
+        c.beginPath()
+        c.moveTo(u, v)
+        c.lineTo(u + s * Math.sin(q), v - s * Math.cos(q))
+        c.stroke()
+      }
+    }
+    for (let i = 0; i < 9; i++)
+      for (const s of [-1, 1]) {
+        const k = i / 9
+        shoot(256, 500 - 440 * (k + 0.05 * r()), s * (0.92 - 0.2 * k + 0.12 * r()), (225 - 165 * k) * (0.85 + 0.2 * r()), 1)
+      }
+    shoot(256, 508, 0, 490, 0)
+  })
+// The bough sags under its weight and lifts its tip. A folded sheet carries
+// the shoots, a second one on edge gives it depth from the side.
+const sag = (l: number, t: number) => l * (0.1 * t - 0.62 * t * t + 0.3 * t ** 4)
+function bough(a: number, y: number, l: number, wide: number, light: number) {
+  const g = new Geometry(),
+    steps = 5
+  const position: number[] = [],
+    normal: number[] = [],
+    uv: number[] = [],
+    color: number[] = [],
+    index: number[] = []
+  const [ox, oz] = [Math.cos(a), Math.sin(a)]
+  for (const upright of [false, true])
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps
+      for (const s of [-1, 0, 1]) {
+        const side = upright ? 0 : (s * wide) / 2
+        const high = y + sag(l, t) + (upright ? s * wide * 0.27 : -Math.abs(s) * wide * 0.13)
+        position.push(ox * l * t - oz * side, high, oz * l * t + ox * side)
+        const n = [ox * 0.6 - oz * s * 0.3, 0.75, oz * 0.6 + ox * s * 0.3]
+        const k = Math.hypot(n[0], n[1], n[2])
+        normal.push(n[0] / k, n[1] / k, n[2] / k)
+        uv.push(0.5 + s / 2, t)
+        const shade = light * (0.3 + 0.75 * t)
+        color.push(shade, shade, shade)
+      }
+      if (!i) continue
+      const q = position.length / 3 - 3
+      for (const e of [0, 1]) index.push(q - 3 + e, q - 2 + e, q + e, q - 2 + e, q + 1 + e, q + e)
+    }
+  g.setAttribute('position', new BufferAttribute(new Float32Array(position), 3))
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(normal), 3))
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2))
+  g.setAttribute('color', new BufferAttribute(new Float32Array(color), 3))
+  g.setIndex(index)
+  return g
+}
+
+export function interiors(p: Palette) {
+  let fir: SurfaceMaterial | undefined
   // Paint indoors never saw rain: an even coat over the grain of the boards.
   const shade = (color: string) => {
     const m = new SurfaceMaterial({ color, bumpMap: p.ash.map, bumpScale: 0.004, roughness: 0.62 })
@@ -734,26 +811,31 @@ export function interiors(p: Palette, needles: Mat) {
           // A small spruce with straw stars, candles and red apples.
           f.pole(p.bark, 0, tall * 0.4, 0, 0.026, tall * 0.8, 0, 0, 0.012, 9)
           for (const a of [0.4, 2.5, 4.6]) f.stick(beam, [0, 0.05, 0], [0.26 * Math.cos(a), 0.012, 0.26 * Math.sin(a)], 0.02, 0.018, 7)
-          const layers = 13
+          fir ??= new SurfaceMaterial({ map: spray(), vertexColors: true, roughness: 0.78, side: DoubleSide, alphaTest: 0.3 })
+          const layers = 17
           for (let i = 0; i < layers; i++) {
             const t = i / (layers - 1),
-              y = 0.24 + t * (tall - 0.36),
-              r = (w * 0.72) * (1 - t) ** 0.85 + 0.05
-            const n = Math.round(9 + 9 * (1 - t))
+              y = 0.34 + t * (tall - 0.42),
+              r = w * 0.78 * (1 - t) ** 0.8 + 0.07
+            const n = Math.round(5 + 7 * (1 - t))
             for (let j = 0; j < n; j++) {
-              const a = (j / n) * tau + i * 0.71 + 0.2 * rnd(),
-                l = r * (0.82 + 0.3 * rnd())
-              const twig = new ConeGeometry(0.036 + 0.03 * (1 - t), l, 5)
-              f.add(twig.translate(0, l / 2, 0).rotateX(half + 0.32).rotateY(half - a), needles, 0.01 * Math.cos(a), y, 0.01 * Math.sin(a))
-              if (rnd() < 0.24) {
-                const x = 0.86 * l * Math.cos(a),
-                  z = 0.86 * l * Math.sin(a),
-                  yy = y - 0.27 * l
-                if (rnd() < 0.55) candle(f, x, yy + 0.03, z, 0.045)
-                else f.oval(rnd() < 0.6 ? tints[0] : p.brass, x, yy - 0.03, z, 0.022, 0.022, 0.022, 10)
+              const a = (j / n) * tau + i * 2.4 + 0.35 * rnd(),
+                l = r * (0.8 + 0.32 * rnd()),
+                high = y + 0.05 * (rnd() - 0.5)
+              f.add(bough(a, high, l, 0.13 + 0.62 * l, 0.8 + 0.4 * rnd()), fir, 0, 0, 0)
+              if (rnd() > 0.42) continue
+              const k = 0.84,
+                x = k * l * Math.cos(a),
+                z = k * l * Math.sin(a),
+                on = high + sag(l, k)
+              if (rnd() < 0.5) candle(f, x, on, z, 0.05)
+              else {
+                f.oval([tints[0], p.brass, porcelain][Math.floor(rnd() * 2.99)], x, on - 0.055, z, 0.026, 0.027, 0.026, 14)
+                f.stick(p.brass, [x, on - 0.03, z], [x, on, z], 0.0015, 0.0015, 4)
               }
             }
           }
+          f.add(bough(0, tall - 0.13, 0.1, 0.1, 1), fir, 0, 0, 0)
           star(f, 0, tall + 0.02, 0)
           for (let i = 0; i < 4; i++) {
             const a = i * 1.5 + 0.5,

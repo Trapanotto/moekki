@@ -49,7 +49,7 @@ export const eye = { x: 0.0315, y: 0.098, z: 0.0655, r: 0.0121 }
 const squeeze = (y: number, long: number) => (y < 0.098 ? 0.098 - (0.098 - y) / long : y)
 
 // Lips reach out to below the pupils' inner edge, those of children less far.
-export const mouth = (t: Traits) => 1.13 - 0.24 * t.child
+export const mouth = (t: Traits) => 1.13 - 0.33 * t.child
 // Half height of the open eye above and below its middle line.
 const slit = (u: number, t: Traits): [number, number] => {
   // u runs from the inner to the outer corner.
@@ -104,7 +104,7 @@ export function head(t: Traits): Field {
     d = carved(d, egg(s - 0.0275, y - 0.1005, z - 0.0885, 0.0185, 0.0115, 0.0145), 0.013)
     // Nose: bridge, side walls, tip and wings.
     const n = t.nose
-    d = mixed(d, limb(x, y, z, [0, 0.103, 0.0755 - 0.002 * c], [0, 0.066, 0.0915 * (1 - 0.05 * (1 - n))], 0.0056, 0.0068 * n), 0.012)
+    d = mixed(d, limb(x, y, z, [0, 0.103, 0.0755 - 0.002 * c], [0, 0.066, 0.0915 * (1 - 0.05 * (1 - n))], 0.0056 - 0.0012 * c, 0.0068 * n), 0.012)
     d = mixed(d, limb(s, y, z, [0.005, 0.086, 0.074], [0.0095 * n, 0.063, 0.0805], 0.0048, 0.0072 * n), 0.011)
     const tz = 0.0962 - 0.02 * (1 - n)
     d = mixed(d, egg(x, y - 0.0575 - 0.002 * f, z - tz, 0.0094 * t.tip, 0.0084 * t.tip, 0.0098), 0.0085)
@@ -112,7 +112,7 @@ export function head(t: Traits): Field {
     d = mixed(d, limb(x, y, z, [0, 0.0528, tz - 0.001], [0, 0.0488, tz - 0.0105], 0.0036, 0.0045), 0.005)
     d = carved(d, limb(s, y, z, [0.0056 * n, 0.0492, tz - 0.0015], [0.0072 * n, 0.054, tz - 0.0075], 0.0026 * n, 0.003 * n), 0.0028)
     // The groove behind the wing of the nose.
-    d = carved(d, limb(s, y, z, [0.0188 * n, 0.0595, 0.0815], [0.0178 * n, 0.0508, 0.0845], 0.0011), 0.006)
+    d = carved(d, limb(s, y, z, [0.0188 * n, 0.0595, 0.0815], [0.0178 * n, 0.0508, 0.0845], 0.0011 - 0.001 * c), 0.006 - 0.0024 * c)
     // Philtrum.
     d = carved(d, limb(x, y, z, [0, 0.0475, 0.092], [0, 0.0378, 0.0945], 0.0016), 0.006)
     // Lips. The upper one has a bow, the lower one two soft pads.
@@ -122,10 +122,10 @@ export function head(t: Traits): Field {
     d = mixed(d, limb(mq, y, z, [0.0062, 0.0335, 0.0834], [0.0242, 0.0303, 0.0738], 0.0036 * l, 0.0011), 0.006)
     d = mixed(d, egg(x, y - 0.032, z - 0.0846, 0.0052, 0.0034 * l, 0.0044), 0.004)
     d = mixed(d, limb(mq, y, z, [0.0075, 0.0226, 0.0816], [0.0222, 0.0287, 0.074], 0.005 * l, 0.0011), 0.006)
-    const rim = 0.0284 + 0.0008 * cos(q * 210) - 6 * (0.0002 - q * q * 0.12) * (1 - f) * 0.15
+    const rim = 0.0284 + 0.0008 * cos(q * 210) - 6 * (0.0002 - q * q * 0.12) * (1 - f) * 0.15 + 2.3 * c * s * s
     const depth = 0.09 - 17 * s * s
     d = carved(d, limb(q, y - rim, z - depth, [0, 0, 0.004], [0.0262, 0.0014, 0.001], 0.0005), 0.003)
-    d = carved(d, hypot(q - 0.0275, y - 0.0302, z - 0.077) - 0.0005, 0.0045)
+    d = carved(d, hypot(q - 0.0275, y - 0.0302 - 0.0013 * c, z - 0.077) - 0.0005 + 0.0012 * c, 0.0045 - 0.0017 * c)
     // The fold under the lower lip.
     d += 0.0011 * exp(-(((y - 0.0125) / 0.0046) ** 2) - (x / 0.0125) ** 2)
     // From the nose to the corner of the mouth.

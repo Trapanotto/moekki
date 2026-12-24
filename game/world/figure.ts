@@ -569,7 +569,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
         const seam = z > 0 ? max(exp(-(((x + 0.017) / 0.0035) ** 2)), exp(-(((y - 0.009) / 0.0045) ** 2)) * edge(min(s - 0.054, 0.134 - s))) : 0
         return blend(top, [0.004, 0.004, 0.006], 0.72 * seam)
       }, look.wear === 'coat' ? 2 : 1),
-      sleeve && !look.sack ? felt() : cloth,
+      sleeve ? felt() : cloth,
       chest,
     )
   if (sleeve && !look.sack) {
@@ -606,11 +606,12 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     const shoulder = joint(body, s * (f.shoulder - 0.012 + (look.sack ? 0.03 : 0)), 0.386, -0.01),
       elbow = joint(shoulder, 0, -0.27 * f.arm, 0)
     shoulder.scale.setScalar(1)
-    const a = part(yield* dress(upper, () => (jumper ? plain : top), sleeve ? 1 : 1 / 3), jumper ? sleeves : sleeve && !look.sack ? felt() : cloth, shoulder)
-    a.scale.set(1, f.arm, 1)
+    const a = part(yield* dress(upper, () => (jumper ? plain : top), sleeve ? 1 : 1 / 3), jumper ? sleeves : sleeve ? felt() : cloth, shoulder)
+    // A coat is thicker than a jumper on the arms as well.
+    a.scale.set(sleeve ? 1.13 : 1.03, f.arm, sleeve ? 1.13 : 1.03)
     const wrist = -0.237
     for (const b of [
-      part(yield* dress(sleeve ? cut(lower, (y) => y >= wrist) : lower, () => (jumper ? plain : top), sleeve ? 1 : 1 / 4), jumper ? sleeves : sleeve && !look.sack ? felt() : cloth, elbow),
+      part(yield* dress(sleeve ? cut(lower, (y) => y >= wrist) : lower, () => (jumper ? plain : top), sleeve ? 1 : 1 / 4), jumper ? sleeves : sleeve ? felt() : cloth, elbow),
       // Nobody goes out without mittens.
       sleeve
         ? part(yield* dress(cut(lower, (y) => y < wrist), (_x, y) => (look.sack ? [0.05, 0.035, 0.025] : y > -0.265 ? accent : blend(accent, legs, 0.35))), look.sack ? cloth : felt(), elbow)

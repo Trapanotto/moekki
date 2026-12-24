@@ -34,7 +34,8 @@ export function hairline(look: Look): Field {
 const bunAt = (seed: number): V => (seed % 2 ? [0, 0.212, -0.07] : [0, 0.142, -0.121])
 const covered = (look: Look) => look.hair === 'hat' || look.hair === 'cap'
 type Cut = 'short' | 'bob' | 'bun' | 'wreath'
-export const cutOf = (look: Look): Cut => (look.hair === 'bald' ? 'wreath' : look.hair === 'short' || (covered(look) && (look.build === 'man' || look.crop)) ? 'short' : look.hair === 'bun' ? 'bun' : 'bob')
+// Joulupukki wears his hair down to the fur of the collar.
+export const cutOf = (look: Look): Cut => (look.sack ? 'bob' : look.hair === 'bald' ? 'wreath' : look.hair === 'short' || (covered(look) && (look.build === 'man' || look.crop)) ? 'short' : look.hair === 'bun' ? 'bun' : 'bob')
 // The outer shape of the hair.
 export function volume(look: Look, seed: number): Field {
   const cut = cutOf(look),
@@ -261,16 +262,16 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
   yield
   if (look.beard) {
     const full = look.beard === 'long'
-    const total = full ? 2300 : 2550
+    const total = full ? 3300 : 2550
     for (let i = 0; i < total; i++) {
       if (i % 30 === 29) yield
       const lip = i < 170
       const s = i % 2 ? 1 : -1
       // Around the jaw by angle and height, and a moustache over the mouth.
-      const a = s * (full ? dice() ** 1.7 : dice()) * 1.75
-      const y = lip ? 0.0375 + 0.0095 * dice() : -0.024 + 0.105 * dice()
+      const a = s * (full ? dice() ** (i % 3 ? 1.7 : 0.7) : dice()) * 1.75
+      const y = lip ? 0.0375 + 0.0095 * dice() : -0.024 + (full ? 0.14 : 0.105) * dice()
       const x = lip ? s * 0.0265 * dice() ** 0.8 : 0
-      if (!lip && y > 0.03 + 1.35 * max(0, 0.074 * abs(sin(a)) - 0.03)) continue
+      if (!lip && y > 0.03 + (full ? 2 : 1.35) * max(0, 0.074 * abs(sin(a)) - 0.03)) continue
       let p: V = lip ? onFace(x, real(y)) : [0.09 * sin(a), real(y), -0.005 + 0.115 * cos(a)]
       if (!lip)
         for (let k = 0; k < 4; k++) {
@@ -281,8 +282,9 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
       const w = abs(p[0])
       if (!lip) {
         const back = step(-0.022, 0.012, p[2])
-        if (p[2] < -0.02 || dice() > 0.35 + 0.65 * back || (y < 0.02 && p[2] < -0.002)) continue
-        const edge = w < 0.03 ? 0.026 : 0.026 + 1.35 * (w - 0.03)
+        if (p[2] < (full ? -0.03 : -0.02) || (!full && dice() > 0.35 + 0.65 * back) || (y < 0.02 && p[2] < (full ? -0.02 : -0.002))) continue
+        // A full beard runs up into the hair in front of the ear.
+        const edge = w < 0.03 ? 0.026 : 0.026 + (full ? 2.1 : 1.35) * (w - 0.03)
         if (y > edge + 0.004 * dice()) continue
         if (w < 0.0255 && y > 0.018) continue
         if (w < 0.014 && y > 0.013 && dice() < 0.3) continue

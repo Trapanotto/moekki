@@ -183,9 +183,9 @@ function torso(f: Frame, wear: Look['wear'], round = false): Field {
     let d = egg(x, y - 0.02, z, ...hips)
     d = mixed(d, egg(x, y - 0.16, z - 0.004, ...waist), 0.09)
     d = mixed(d, egg(x, y - 0.33, z, ...chest), 0.09)
-    d = mixed(d, limb(abs(x), y, z, [0, 0.414, -0.012], [shoulder - 0.024, 0.392, -0.01], 0.05, 0.049), 0.07)
+    d = mixed(d, limb(abs(x), y, z, [0, 0.414, -0.012], [shoulder - 0.032, 0.38, -0.01], 0.05, 0.041), 0.07)
     // The neck slopes down into the shoulders.
-    d = mixed(d, limb(abs(x), y, z, [0.014, 0.47, -0.02], [shoulder - 0.03, 0.394, -0.012], 0.033, 0.045), 0.045)
+    d = mixed(d, limb(abs(x), y, z, [0.014, 0.47, -0.02], [shoulder - 0.042, 0.386, -0.012], 0.033, 0.038), 0.045)
     if (round) d = mixed(d, egg(x, y - 0.13, z - 0.05, 0.185, 0.19, 0.165), 0.1)
     if (bust) d = mixed(d, hypot(abs(x) - 0.058, y - 0.31, z - 0.062) - bust, 0.05)
     // A rolled collar around the neck.
@@ -217,7 +217,7 @@ function torso(f: Frame, wear: Look['wear'], round = false): Field {
     return d
   }
 }
-const upperArm: Field = (x, y, z) => limb(x, y, z, [0, -0.006, 0], [0, -0.268, 0], 0.052, 0.042) + crease(x, y, z, -0.262, 0.055, 0, 0.0042) + crease(x, y, z, -0.03, 0.05, 2.4, 0.0016) + drape(x, y, z, 0.0022)
+const upperArm: Field = (x, y, z) => limb(x, y, z, [0, -0.012, 0], [0, -0.268, 0], 0.0455, 0.0425) + crease(x, y, z, -0.262, 0.055, 0, 0.0042) + crease(x, y, z, -0.03, 0.05, 2.4, 0.0016) + drape(x, y, z, 0.0022)
 // The sleeve down to its cuff. Bare hands are nets of their own.
 const forearm = (kind?: 'mitten' | 'fist'): Field => (x, y, z) => {
   let d = limb(x, y, z, [0, 0, 0], [0, -0.205, 0], 0.0462, 0.0355) + crease(x, y, z, -0.01, 0.05, 0, 0.0042) + crease(x, y, z, -0.18, 0.035, 2.6, 0.002) + drape(x, y + 0.3, z, 0.0018)
@@ -330,7 +330,7 @@ export function traits(look: Look): Traits {
   }
   const key = look.build + n + '-' + age
   if (look.build === 'child')
-    return { key, female: 0.6, child: 1, age, jaw: pick([0.9, 0.94, 0.88, 0.92, 0.9]), chin: pick([0.82, 0.86, 0.8, 0.84, 0.8]), cheek: pick([1.18, 1.14, 1.22, 1.16, 1.2]), nose: pick([0.6, 0.64, 0.58, 0.65, 0.62]), tip: pick([0.84, 0.88, 0.86, 0.82, 0.9]), brow: 0.6, lips: pick([0.84, 0.8, 0.88, 0.82, 0.86]), long: pick([0.79, 0.81, 0.78, 0.82, 0.8]), open: pick([1.42, 1.36, 1.44, 1.38, 1.4]), full: 1 }
+    return { key, female: 0.6, child: 1, age, jaw: pick([0.99, 1.03, 0.97, 1.01, 0.99]), chin: pick([0.86, 0.9, 0.84, 0.88, 0.84]), cheek: pick([1.27, 1.23, 1.31, 1.25, 1.29]), nose: pick([0.52, 0.56, 0.5, 0.57, 0.54]), tip: pick([0.84, 0.88, 0.86, 0.82, 0.9]), brow: 0.6, lips: pick([0.7, 0.66, 0.74, 0.68, 0.72]), long: pick([0.79, 0.81, 0.78, 0.82, 0.8]), open: pick([1.42, 1.36, 1.44, 1.38, 1.4]), full: 1 }
   if (look.build === 'woman')
     return { key, female: 1, child: 0, age, jaw: pick([0.93, 0.97, 0.9, 0.95, 0.92]), chin: pick([0.88, 0.92, 0.85, 0.9, 0.94]), cheek: pick([1.03, 1.08, 0.98, 1.05, 1]), nose: pick([0.85, 0.92, 0.82, 0.88, 0.95]), tip: pick([0.88, 0.94, 0.86, 0.95, 0.9]), brow: pick([0.72, 0.78, 0.7, 0.75, 0.8]), lips: pick([0.88, 0.82, 0.93, 0.86, 0.8]) - 0.12 * age, long: pick([0.97, 0.94, 0.99, 0.96, 1.01]), open: pick([0.98, 0.93, 1.02, 0.96, 0.9]) - 0.1 * age, full: 1 }
   return { key: key + !!look.sack, female: 0, child: 0, age, jaw: pick([1, 1.07, 1.02, 0.97, 1.04]), chin: pick([1, 1.08, 1.02, 0.96, 1.05]), cheek: pick([1, 0.96, 1.12, 1.03, 0.98]), nose: pick([1, 1.12, 1.08, 0.96, 1.05]), tip: pick([1, 1.08, 1.22, 0.96, 1.1]), brow: pick([1, 1.12, 1.04, 0.95, 1.08]), lips: pick([0.92, 0.84, 0.86, 0.96, 0.88]) - 0.12 * age, long: pick([1, 1.04, 0.98, 1.02, 0.97]), open: pick([0.9, 0.84, 0.84, 0.93, 0.86]) - 0.06 * age, full: 1 }
