@@ -1,4 +1,4 @@
-import { Float32BufferAttribute, Geometry, Mesh, UnlitMaterial, type Scene } from '../engine/index.ts'
+import { Float32BufferAttribute, Geometry, Mesh, UnlitMaterial, type Scene, type Texture } from '../engine/index.ts'
 import { shore, snow } from '../grounds.ts'
 import { mireEdge, pathDistance, rampHeight, routeDistance } from '../region.ts'
 import { painted, sequence, tau } from './kit.ts'
@@ -91,9 +91,14 @@ export function spoor(scene: Scene) {
   geo.setAttribute('position', new Float32BufferAttribute(position, 3))
   geo.setAttribute('uv', new Float32BufferAttribute(uv, 2))
   geo.setIndex(index)
-  const map = sheet()
+  const mesh = new Mesh(geo, dented(sheet(), 0.3))
+  mesh.layers.set(1)
+  scene.add(mesh)
+}
+// Shadows of small feet in the snow, cut out by the given mask.
+export function dented(map: Texture, opacity: number) {
   map.anisotropy = 8
-  const mat = new UnlitMaterial({ map, color: '#1c3158', transparent: true, opacity: 0.3, depthWrite: false })
+  const mat = new UnlitMaterial({ map, color: '#1c3158', transparent: true, opacity, depthWrite: false })
   // The ground is drawn in coarse steps far out and rises under fresh snow.
   // Test the prints a little nearer to the eye, so it never swallows them.
   mat.customize = (s) => {
@@ -104,7 +109,5 @@ export function spoor(scene: Scene) {
  gl_Position.z=lifted.z/lifted.w*gl_Position.w;`,
     )
   }
-  const mesh = new Mesh(geo, mat)
-  mesh.layers.set(1)
-  scene.add(mesh)
+  return mat
 }

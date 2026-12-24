@@ -10,6 +10,7 @@ import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
 import { type Errand, type Ledger, carry, freight, job, later, restoreLedger } from './errands.ts'
 import { lumiFull, lumiLit } from './lumi.ts'
 import { lights, places, vigil, vigilTarget } from './graveyard.ts'
+import { Visit, elf, patience, shy, step as doorstep, tonttuTarget } from './tonttu.ts'
 import { BootSnow } from './thaw.ts'
 import { Snowballs } from './snowball.ts'
 export const memories = {
@@ -62,6 +63,7 @@ export const memories = {
   storm: 'Revontulet, das Feuer der Füchse, über den ganzen Himmel',
   sleigh: 'Im Rentierschlitten um das Moor',
   carol: 'Den Sternsingern vor dem Café zugehört',
+  tonttu: 'Der Saunatonttu hat seinen Brei gegessen',
 }
 type Note = keyof typeof memories
 const farmhands: Note[] = ['niemela', 'aho', 'rantala']
@@ -73,7 +75,7 @@ const titles: Record<Slot, string> = {
 }
 export const mealTime = 4.7
 export const verses = 39
-export type Pass = { thing: Errand['thing'] | 'candle' | 'lichen'; give: boolean; time: number }
+export type Pass = { thing: Errand['thing'] | 'candle' | 'lichen' | 'bowl' | 'carving'; give: boolean; time: number }
 export const passing = 1.5
 // Which of the three spoonfuls is on its way, and how far it has come.
 export function helping(time: number) {
@@ -92,6 +94,7 @@ export const points: FocusTarget[] = [
   { id: 'logbook', pos: [signal.x + 0.62, isleSnow(signal.x, signal.z) + 1.3, signal.z + 1.19], half: [0.24, 0.24, 0.13] },
   vigilTarget,
   himmeliTarget,
+  tonttuTarget,
   ...visits,
 ]
 // What the thermometer and the stove promise for the night.
@@ -122,6 +125,8 @@ export function idea(s: Evening, stay: Stay) {
   if (!s.rounds && s.wood + s.rack < 4)
     return 'Das Holz geht aus. Fahr mit dem Schneemobil in den Wald, fälle einen Baum und lade die Stücke auf.'
   if (s.warmth < 8 && !s.fuel.hearth) return 'Die Hütte ist ausgekühlt. Heize den Kamin ein.'
+  if (stay.tonttu === Visit.saved) return 'Eine Schale Brei ist übrig. Stell sie dem Saunatonttu auf die Schwelle der Sauna, unter das Fenster.'
+  if (stay.tonttu === Visit.been) return 'Vor der Sauna führen winzige Spuren in den Schnee. Schau auf der Schwelle nach.'
   if (s.fish && stay.dish < 0) return 'Aus dem Fisch wird auf dem Kamin eine Suppe.'
   if (!s.memories.includes('steam')) return (s.wood ? '' : 'Spalte Holz am Hackklotz. ') + 'Heize die Sauna an. Bei 60 °C zischt der erste Aufguss.'
   if (!stay.notes.includes('stocked')) return 'Fülle den Holzkorb am Kamin. Zehn Scheite halten das Feuer eine ganze Nacht.'
@@ -139,6 +144,7 @@ export function idea(s: Evening, stay: Stay) {
   if (!stay.notes.includes('pair')) return 'In Koskela wird an Heiligabend jede Hand gebraucht. Sprich in der Post, im Laden und mit Kaisa Salo zweimal.'
   if (!stay.notes.includes('stars'))
     return 'In klaren Nächten stehen acht Sternbilder über dem See. Orion zeigt sich um Mitternacht tief im Süden.'
+  if (!stay.tonttu) return 'An Heiligabend bekommt der Saunatonttu eine Schale Haferbrei. Koch welchen auf dem Kamin.'
   return 'Du hast alle Zeit der Welt.'
 }
 export class Stay {
@@ -181,6 +187,31 @@ export class Stay {
       ? 'Eine Kerze für alle, die anderswo liegen. Die Flamme steht ganz still im Frost.'
       : ['Noch eine, für jemanden von zu Hause.', 'Eine für die, an die heute keiner denkt.'][this.vigil % 2] + ' Jetzt brennen hier ' + (lights + this.vigil) + ' Lichter.'
   }
+  // The elf of the sauna: what stands on his doorstep, and since when.
+  tonttu: Visit = Visit.none
+  private laid = 0
+  // Put the bowl down, or take what he left. Returns what is heard.
+  elfin(s: Evening) {
+    if (this.tonttu === Visit.saved) {
+      this.tonttu = elf.now = Visit.out
+      this.laid = this.time(s)
+      this.pass = { thing: 'bowl', give: true, time: 0 }
+      return 'Mit einem Stück Butter obenauf, sonst wird er böse. Jetzt lass ihn allein. Er mag keine Zuschauer.'
+    }
+    if (this.tonttu === Visit.out) return 'Noch unberührt. Er kommt erst, wenn niemand hinsieht.'
+    if (this.tonttu !== Visit.been) return
+    this.tonttu = elf.now = Visit.thanked
+    this.pass = { thing: 'carving', give: false, time: 0 }
+    this.remember('tonttu')
+    return 'Ein geschnitztes Rentier, noch warm vom Messer. Es bekommt einen Platz auf der Kommode.'
+  }
+  // He comes in his own time, and never while somebody is about.
+  haunt(s: Evening, x: number, z: number) {
+    elf.now = this.tonttu
+    if (this.tonttu !== Visit.out || this.time(s) - this.laid < patience || Math.hypot(x - doorstep.x, z - doorstep.z) < shy) return false
+    this.tonttu = elf.now = Visit.been
+    return true
+  }
   // Seconds left of the current meal. Hands are busy with the spoon.
   meal = 0
   served = 0
@@ -215,8 +246,8 @@ export class Stay {
     if (!this.notes.includes(k)) this.notes.push(k)
   }
   serialize() {
-    const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, vigil } = this
-    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, vigil, swing: true, bath: true }
+    const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, vigil, tonttu, laid } = this
+    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, vigil, tonttu, laid, swing: true, bath: true }
   }
   static restore(raw: unknown, s: Evening) {
     const a = new Stay()
@@ -226,6 +257,8 @@ export class Stay {
     a.records = restoreRecords(x.records)
     a.errands = restoreLedger(x.errands)
     if (typeof x.vigil === 'number' && Number.isInteger(x.vigil) && x.vigil >= 0 && x.vigil <= places.length) a.vigil = x.vigil
+    if (typeof x.tonttu === 'number' && Number.isInteger(x.tonttu) && x.tonttu >= 0 && x.tonttu <= Visit.thanked) a.tonttu = x.tonttu as Visit
+    if (valid(x.laid, s.seconds) && x.laid > 0) a.laid = x.laid
     if (valid(x.lag, s.seconds) && x.lag > 0) a.lag = x.lag
     if (Number.isInteger(x.lumi) && valid(x.lumi, lumiLit)) a.lumi = Math.max(1, x.lumi)
     if (x.gear === 'ski' || x.gear === 'shoe' || x.gear === 'kick') a.gear = x.gear
@@ -331,6 +364,8 @@ export class Stay {
         return 'Leuchtturm öffnen'
       case 'vigil':
         return this.vigil < places.length ? 'Eine Kerze anzünden' : 'Innehalten'
+      case 'tonttu':
+        return ['', 'Dem Saunatonttu die Schale hinstellen', 'Nach dem Brei sehen', 'Nachsehen, was der Tonttu dagelassen hat', ''][this.tonttu]
       case 'sleigh':
         return 'In den Rentierschlitten steigen'
       case 'tahti':
@@ -643,6 +678,10 @@ export class Stay {
     this.simmer = 0
     this.meal = mealTime
     this.served = served
+    if (!served && !this.tonttu) {
+      this.tonttu = Visit.saved
+      return 'Hyvää ruokahalua · Eine zweite Schale bleibt für den Saunatonttu. Stell sie auf die Schwelle der Sauna.'
+    }
     return 'Hyvää ruokahalua · Guten Appetit'
   }
   // The tin in Kaarna is never empty and the pot stands on the stove.

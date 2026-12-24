@@ -36,6 +36,7 @@ import { pressing, throwing } from '../snowball.ts'
 import { parcels } from './freight.ts'
 import { Step, errands, freight } from '../errands.ts'
 import { himmeli } from './himmeli.ts'
+import { carving, porridge, tonttu } from './tonttu.ts'
 import { kick, kickSled, lacquer } from './kicksled.ts'
 import { wilderness, cabinBedTarget, cabinBookTarget, cabinDoorTarget, cabinPotTarget } from './wilderness.ts'
 import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
@@ -268,6 +269,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   const mobile = himmeli()
   mobile.root.position.set(himmeliTarget.pos[0], himmeliTarget.pos[1] + 0.36, himmeliTarget.pos[2])
   scene.add(mobile.root)
+  const brownie = tonttu(scene, p, [gloveTarget[0] + 0.2, gloveTarget[1] - 0.037, gloveTarget[2] - 0.05])
   // Middle of the keyboard in the church, then the way the keys run.
   const bench = (() => {
     const { house, pieces } = plans.get('church')!
@@ -314,7 +316,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   const grip = hands(rig, p)
   // Whatever is handed over is seen between both palms.
   const parcel = new Map<string, Group>()
-  const wide: Record<Pass['thing'], number> = { parcel: 0.3, crate: 0.52, gift: 0.2, bone: 0.2, socks: 0.17, pair: 0.17, letter: 0.17, candle: 0.066, lichen: 0.13 }
+  const wide: Record<Pass['thing'], number> = { parcel: 0.3, crate: 0.52, gift: 0.2, bone: 0.2, socks: 0.17, pair: 0.17, letter: 0.17, candle: 0.066, lichen: 0.13, bowl: 0.15, carving: 0.08 }
   for (const thing of Object.keys(wide) as Pass['thing'][]) {
     let g: Group
     if (thing === 'candle') {
@@ -338,7 +340,13 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         fork(out * Math.cos(a), 0.05, 0.8 * out * Math.sin(a), a, 1.4 - 16 * out * rand(), 0.03, 2)
       }
       g = moss.finish(new Group())
-    } else g = wrap(thing)
+    } else if (thing === 'bowl') g = porridge(p, true)
+    else if (thing === 'carving') {
+      // Held in profile.
+      g = carving(p)
+      g.children[0].rotation.y = 1.15
+    }
+    else g = wrap(thing)
     g.visible = false
     rig.add(g)
     parcel.set(thing, g)
@@ -745,6 +753,8 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     const { formed, forming, arm } = stay.snowballs
     const lobbing = !!view && !stay.tool && !acting && !s.held && (forming || formed > 0 || arm > 0)
     snowball.visible = lobbing && formed > 0
+    // While it is still in the hands it cannot stand on the boards.
+    brownie(t, !!stay.pass && (stay.pass.thing === 'bowl' ? stay.pass.time < 0.8 * passing : stay.pass.thing === 'carving'))
     if (stay.errands.gift === 3) mobile.update(t)
     mobile.root.visible = stay.errands.gift === 3
     const { pass } = stay

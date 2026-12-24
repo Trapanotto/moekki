@@ -1044,6 +1044,7 @@ async function run() {
     player.woollen = stay.woollen
     const singing = stay.hymn > 0.1
     const moved = stay.doors(v.x, v.z, dt)
+    if (stay.haunt(player.s, v.x, v.z)) save()
     if (singing && !stay.hymn) audio?.detail('organ', false)
     if (stay.choir) {
       const [sx, , sz] = singers.pos
@@ -1214,6 +1215,13 @@ async function run() {
       } else if (id === 'vigil') {
         if (stay.vigil < places.length) audio?.detail('candle')
         toast(stay.remind())
+        save()
+        return
+      } else if (id === 'tonttu') {
+        const said = stay.elfin(player.s)
+        if (!said) return
+        if (stay.pass?.time === 0) audio?.detail('pickup')
+        toast(said)
         save()
         return
       } else if (id === 'himmeli') {
