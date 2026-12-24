@@ -664,7 +664,7 @@ export async function grove(
       // Drifting powder advances from the windward rim in world space,
       // independent of the direction in which the player was facing.
       // Keep ski segments joined and the shovelled berm in place.
-      if (!pt.radius && pt.gear !== 'ski' && pt.gear !== 'runner' && pt.gear !== 'tread') {
+      if (!pt.radius && pt.gear !== 'ski' && pt.gear !== 'steel' && pt.gear !== 'runner' && pt.gear !== 'tread') {
         const refill = 1 - opacity
         ctx.translate(density * refill * (pt.animal ? 0.014 : 0.032), 0)
         ctx.scale(1 - 0.39 * refill, 1 - 0.18 * refill)
@@ -700,6 +700,15 @@ export async function grove(
           ctx.strokeStyle = '#162238e9'
           ctx.lineWidth = 0.034
           ctx.stroke()
+        } else if (pt.gear === 'steel') {
+          // A kick sled only draws two thin lines on packed snow.
+          for (const side of [-1, 1]) {
+            const x = side * 0.2
+            ctx.fillStyle = '#eeeef980'
+            ctx.fillRect(x + side * 0.034 - 0.012, -0.285, 0.024, 0.57)
+            ctx.fillStyle = '#40566fd0'
+            ctx.fillRect(x - 0.02, -0.285, 0.04, 0.57)
+          }
         } else if (pt.gear === 'ski') {
           // Two shallow runners with packed bottoms and displaced powder
           // outboard. Pad both ends so consecutive segments overlap.

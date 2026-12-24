@@ -3,7 +3,7 @@ import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
 import { gait } from './thumbs.ts'
 import { Snowmobile } from './snowmobile.ts'
-import { pathDistance, coast, cove, forestCabin, inReach, isBoardwalk, isleRadius, landing, navigable, docked, eastBerth, atEast, openWater, waterLimit, northLimit } from './region.ts'
+import { pathDistance, roadDistance, coast, cove, forestCabin, inReach, isBoardwalk, isleRadius, landing, navigable, docked, eastBerth, atEast, openWater, waterLimit, northLimit } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
 import {
   commit,
@@ -40,8 +40,8 @@ import type { View } from './world/scene.ts'
 
 const walkSpeed = 2.42,
   runSpeed = 4.52
-export type TravelMode = 'foot' | 'ski' | 'shoe'
-const strideSpeed: Record<TravelMode, number> = { foot: 1, ski: 2, shoe: 0.88 }
+export type TravelMode = 'foot' | 'ski' | 'shoe' | 'kick'
+const strideSpeed: Record<TravelMode, number> = { foot: 1, ski: 2, shoe: 0.88, kick: 2.2 }
 // Off the paths boots sink in, snowshoes carry. The yard is trodden.
 export function deepSnow(x: number, z: number) {
   if (z < -40 || deckHeight(x, z) !== undefined) return 0
@@ -62,7 +62,7 @@ export type Step = (x: number, z: number, yaw: number, left: boolean, wood: bool
 // Movement events for sound and particles. Power is an impact speed in m/s.
 export type Cue = 'jump' | 'land' | 'splash' | 'stroke' | 'numb' | 'bump' | 'touchdown'
 const gravity = 9.81
-const leap: Record<TravelMode, number> = { foot: 3.15, ski: 2.6, shoe: 2.5 }
+const leap: Record<TravelMode, number> = { foot: 3.15, ski: 2.6, shoe: 2.5, kick: 2.4 }
 const floating = 0.37
 export const ladderFoot = { x: -6.21, z: -12.68 }
 export const climbTime = 1.8
@@ -1054,14 +1054,18 @@ export class Player {
     // Stiff legs. Warm up at a fire to run freely again.
     const stiff = 1 - 0.28 * this.chill
     const travel = this.travel
-    const skiing = travel === 'ski'
-    const deep = skiing ? 0 : deepSnow(v.x, v.z)
-    const speedScale = strideSpeed[travel] + (travel === 'shoe' ? 0.08 : -0.26) * deep
+    // The kick sled needs a ploughed road. On trodden snow it still runs, in
+    // the deep the runners sink in.
+    const kicking = travel === 'kick'
+    const skiing = travel === 'ski' || kicking
+    const deep = travel === 'ski' ? 0 : deepSnow(v.x, v.z)
+    const rough = kicking ? clamp(roadDistance(v.x, v.z) / 1.6, 0, 1) : 0
+    const speedScale = strideSpeed[travel] + (travel === 'shoe' ? 0.08 : -0.26) * deep - rough * (0.75 + 0.75 * deep)
     const stroll = walkSpeed * this.pace * (push ? ease : 1)
     const drive = (speedScale * (stroll + (runSpeed * stiff - stroll) * fast)) / (len || 1)
     const grade = skiing && f > 0 ? this.incline : 0
     const forward = f * drive * (f < 0 ? (skiing ? 0.34 : 0.76) : 1 - 0.41 * grade),
-      side = h * drive * (skiing ? 0.37 : 0.87)
+      side = h * drive * (kicking ? 0.1 : skiing ? 0.37 : 0.87)
     const c = Math.cos(v.yaw),
       s = Math.sin(v.yaw)
     let targetX = side * c - forward * s,
@@ -1085,7 +1089,7 @@ export class Player {
     const reverse = this.vx * targetX + this.vz * targetZ < 0
     // Poles build momentum over several frames. After the last push a
     // damped glide continues, with active counter-steering for braking.
-    const glide = planting ? 37 : running ? 1.5 : 2.5 + 2.3 * Math.max(0, this.incline)
+    const glide = planting ? 37 : running ? 1.5 : (kicking ? 0.8 + 2.4 * rough + 4 * deep : 2.5) + 2.3 * Math.max(0, this.incline)
     // Nothing to push against in the air. A jump keeps most of its course.
     const frequency = this.aloft ? 2.4 : skiing ? (!len || running ? glide : reverse ? 15 : 4.8) : !len ? 55.5 : reverse ? 30 : fast ? 22 : 24
     const easing = Math.exp(-frequency * dt)
@@ -1097,7 +1101,16 @@ export class Player {
     this.vz = targetZ + (dz + jz * dt) * easing
     this.ax = (this.ax - jx * frequency * dt) * easing
     this.az = (this.az - jz * frequency * dt) * easing
-    if (!len && Math.hypot(this.vx, this.vz) < 0.009) this.vx = this.vz = this.ax = this.az = 0
+    if (kicking && !this.aloft) {
+      // Steel edges hold the line: turning the bar turns the whole course.
+      const ahead = -(s * this.vx + c * this.vz),
+        slip = c * this.vx - s * this.vz
+      const hold = Math.exp(-7 * dt)
+      const kept = Math.sign(ahead || 1) * Math.hypot(ahead, slip * Math.sqrt(1 - hold * hold) * 0.85)
+      this.vx = -kept * s + slip * hold * c
+      this.vz = -kept * c - slip * hold * s
+    }
+    if (!len && Math.hypot(this.vx, this.vz) < (kicking ? 0.06 : 0.009)) this.vx = this.vz = this.ax = this.az = 0
 
     const { x, z } = v
     // Brake the component pointing into the obstacle over the last few
@@ -1137,13 +1150,14 @@ export class Player {
       across = c * this.vx - s * this.vz
     const transverse = Math.abs(across) / Math.max(0.01, v.speed)
     const reverseShare = clamp(-along / Math.max(0.01, v.speed), 0, 1)
-    const stride = skiing ? 1.7 + 1.31 * walk + 1.55 * run : 0.77 + 0.34 * walk + 0.45 * run
+    const stride = kicking ? 2 + 1.3 * walk + 1.9 * run : skiing ? 1.7 + 1.31 * walk + 1.55 * run : 0.77 + 0.34 * walk + 0.45 * run
     const stepLength =
       stride *
       (1 -
         (skiing ? 0.115 : 0.153) * transverse * transverse -
         (skiing ? 0 : 0.109 * reverseShare * reverseShare))
-    const advance = dist / stepLength
+    // Nobody kicks while coasting.
+    const advance = kicking && !len ? 0 : dist / stepLength
     this.phase += advance
     if (this.aloft) this.phase = Math.min(this.phase, 0.99)
     if (this.phase >= 1) {

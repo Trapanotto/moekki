@@ -3,6 +3,7 @@ import {
   Group,
   ConeGeometry,
   Geometry,
+  Euler,
   Matrix4,
   Mesh,
   PlaneGeometry,
@@ -33,6 +34,7 @@ import { figure, type Figure } from './figure.ts'
 import { parcels, shelves } from './freight.ts'
 import { vapor } from './hearth.ts'
 import { interiors, type Opening } from './interior.ts'
+import { kickSled, lacquer } from './kicksled.ts'
 import { lodging } from './lodging.ts'
 import { Batch, glow, half, light, painted, sequence, tau, type Mat, type Palette } from './kit.ts'
 import { drift } from './porch.ts'
@@ -42,8 +44,8 @@ import { track } from './snowfield.ts'
 
 
 // Build in a convenient frame, then set the parts down where they belong.
-function set(into: Batch, part: Batch, x: number, y: number, z: number, turn = 0) {
-  const m = new Matrix4().makeRotationY(turn).setPosition(x, y, z)
+function set(into: Batch, part: Batch, x: number, y: number, z: number, turn = 0, tilt = 0) {
+  const m = new Matrix4().makeRotationFromEuler(new Euler(tilt, turn, 0, 'YXZ')).setPosition(x, y, z)
   for (const [mat, list] of part.pieces)
     for (const g of list) {
       g.applyMatrix4(m)
@@ -628,6 +630,26 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       grounds.scatter(a, c, 0.3)
     }
   }
+  // Everybody comes by kick sled. Shoppers leave theirs along the wall.
+  const red = lacquer('#a3261c'),
+    blue = lacquer('#2c5588'),
+    green = lacquer('#3c5f45'),
+    black = lacquer('#1d2024')
+  for (const [x, z, turn, paint] of [
+    [199.6, 32.4, 1.72, red],
+    [200.7, 32.6, 1.5, black],
+    [188.6, 46.9, 1.45, blue],
+    [231.3, 43.1, 0.12, red],
+    [206.6, 32.6, 1.62, green],
+  ] as const) {
+    const sled = new Batch()
+    kickSled(sled, p, paint)
+    // Rest the runners on the snow from tail to tip.
+    const [tail, tip] = [0.5, -1.25].map((k) => snow(x + Math.sin(turn) * k, z + Math.cos(turn) * k))
+    set(quarter(x, z), sled, x, tail + ((tip - tail) * 0.5) / 1.75 + 0.004, z, turn, Math.atan((tip - tail) / 1.75))
+    const across = Math.abs(Math.sin(turn)) > 0.7
+    grounds.scatter(x - Math.sin(turn) * 0.45, z - Math.cos(turn) * 0.45, across ? 2 : 0.5, across ? 0.5 : 2)
+  }
   // Picket fences along two gardens.
   for (const [x0, x1, z] of [
     [174.6, 178.6, 47],
@@ -766,7 +788,8 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
         const tall = f.root.scale.x * (who.seat ? 0.72 : 1.55) + (who.seat ?? 0)
         const turn = Math.atan2(du, dv) - who.yaw
         const toward = far < 5.5 && (far < 2.6 || who.look.wear !== 'robe') ? { yaw: Math.atan2(Math.sin(turn), Math.cos(turn)), pitch: Math.atan2(y - h.y - sill - tall, far) } : undefined
-        f.update(t, dt, toward, chat.left > 0 && chat.id === `guest-${h.id}-${index}`)
+        // The whole church sings along with the organ.
+        f.update(t, dt, toward, (chat.left > 0 && chat.id === `guest-${h.id}-${index}`) || (chat.hymn && h.id === 'church' ? 'song' : false))
       }
     }
     // The people outside: some look at the tree, one walks the street.

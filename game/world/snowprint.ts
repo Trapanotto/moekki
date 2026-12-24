@@ -98,7 +98,7 @@ export type SnowPrint = {
 }
 const species = ['fox', 'hare', 'deer', 'calf'] as const
 // Tags are persisted by index. Always append new brushes.
-const tools = ['shoe', 'ski', 'pole', 'runner', 'tread'] as const
+const tools = ['shoe', 'ski', 'pole', 'runner', 'tread', 'steel'] as const
 type Gear = (typeof tools)[number]
 export type TrackKind = (typeof species)[number]
 export type MarkAnimal = (x: number, z: number, yaw: number, kind: TrackKind) => void
@@ -107,6 +107,7 @@ const shovelLimit = 96
 const animalLimit = 184
 const skiLimit = 128
 const sledLimit = 272
+const slides = (g?: Gear) => g === 'ski' || g === 'steel'
 const motor = (g?: Gear) => g === 'runner' || g === 'tread'
 const mm = (n: number) => Math.round(n * 1000) / 1000
 export function visibleFraction(mark: SnowPrint, depth: number) {
@@ -136,13 +137,13 @@ export class SnowMarks {
   endSki() {
     this.tip = undefined
   }
-  ski(x: number, z: number, yaw: number) {
+  ski(x: number, z: number, yaw: number, gear: 'ski' | 'steel' = 'ski') {
     if (!Number.isFinite(x + z + yaw) || !tracked(x, z, 0.25)) return
     const start = this.tip
     const length = start ? Math.hypot(x - start.x, z - start.z) : 0
     if (!start || length > 2.2) {
       this.tip = { x, z }
-      this.add(x, z, yaw, 0, undefined, 'ski')
+      this.add(x, z, yaw, 0, undefined, gear)
       return
     }
     if (length < 0.362) return
@@ -152,7 +153,7 @@ export class SnowMarks {
     const n = Math.ceil(length / 0.51)
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) / n
-      this.add(start.x + dx * t, start.z + dz * t, bearing, 0, undefined, 'ski')
+      this.add(start.x + dx * t, start.z + dz * t, bearing, 0, undefined, gear)
     }
     this.tip = { x, z }
   }
@@ -176,7 +177,7 @@ export class SnowMarks {
     const same = (m: SnowPrint) =>
       !!m.radius === !!width &&
       !!m.animal === !!animal &&
-      (m.gear === 'ski') === (gear === 'ski') &&
+      slides(m.gear) === slides(gear) &&
       motor(m.gear) === motor(gear)
     // Re-shovelling the same spot should neither stack the banks
     // indefinitely nor erase an older path at the other end of the lake.
@@ -192,7 +193,7 @@ export class SnowMarks {
         ? shovelLimit
         : animal
           ? animalLimit
-          : gear === 'ski'
+          : slides(gear)
             ? skiLimit
             : motor(gear)
               ? sledLimit
@@ -278,7 +279,7 @@ export class SnowMarks {
           ? ++cleared > shovelLimit
           : animal
             ? ++animals > animalLimit
-            : gear === 'ski'
+            : slides(gear)
               ? ++skis > skiLimit
               : motor(gear)
                 ? ++motorTracks > sledLimit
@@ -335,7 +336,7 @@ export function snowTrail(marks: SnowMarks, free: (x: number, z: number) => bool
       )
       pending.splice(i, 1)
     }
-    if (mode !== 'ski' || !free(x, z)) {
+    if ((mode !== 'ski' && mode !== 'kick') || !free(x, z)) {
       glide.length = 0
       marks.endSki()
       return
@@ -350,7 +351,7 @@ export function snowTrail(marks: SnowMarks, free: (x: number, z: number) => bool
     glide.push({ x, z, yaw })
     while (glide.length && Math.hypot(x - glide[0].x, z - glide[0].z) > 0.63) {
       const p = glide.shift()!
-      marks.ski(p.x, p.z, p.yaw)
+      marks.ski(p.x, p.z, p.yaw, mode === 'kick' ? 'steel' : 'ski')
     }
     if (glide.length > 28) glide.shift()
   }

@@ -372,7 +372,7 @@ const flesh = new SurfaceMaterial({ vertexColors: true, roughness: 0.56 })
 export type Figure = {
   root: Group
   // Radians the head may still turn towards somebody.
-  update: (t: number, dt: number, toward?: { yaw: number; pitch: number }, talking?: boolean, stride?: number) => void
+  update: (t: number, dt: number, toward?: { yaw: number; pitch: number }, talking?: boolean | 'song', stride?: number) => void
 }
 export function* figure(look: Look, pose: Pose, seat = 0): Generator<void, Figure> {
   const f = frames[look.build]
@@ -569,7 +569,8 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<void, Figur
   let blink = 1.5 + 3 * Math.random(),
     yaw = 0,
     pitch = 0,
-    lively = 0
+    lively = 0,
+    song = 0
   const phase = Math.random() * 9
   const update: Figure['update'] = (t, dt, toward, talking = false, stride) => {
     const k = 1 - exp(-dt * 3.2)
@@ -577,9 +578,12 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<void, Figur
     const seen = toward && abs(toward.yaw) < 1.9
     yaw += ((seen ? max(-1.05, min(1.05, toward.yaw)) : idle * 1.6) - yaw) * k
     pitch += ((seen ? max(-0.5, min(0.42, toward.pitch)) : 0.05) - pitch) * k
-    lively += (Number(talking) - lively) * k
+    lively += (Number(talking === true) - lively) * k
+    song += (Number(talking === 'song') - song) * k
     const nod = lively * 0.045 * sin(t * 5.3)
-    neck.rotation.set(-pitch + nod, yaw, idle * 0.25 + lively * 0.04 * sin(t * 2.1), 'YXZ')
+    // Singers lift the chin and sway with the bars, all of them together.
+    const bar = sin((t * Math.PI) / 2.16)
+    neck.rotation.set(-pitch * (1 - 0.7 * song) + nod - song * (0.1 + 0.04 * sin((t * Math.PI) / 1.08)), yaw * (1 - 0.6 * song), idle * 0.25 + lively * 0.04 * sin(t * 2.1) + song * 0.07 * bar, 'YXZ')
     // Breath lifts the chest and the shoulders a little.
     const breath = sin(t * 1.45 + phase)
     const stout = look.sack ? 1.13 : 1
@@ -598,7 +602,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<void, Figur
           top.rotation.set(0, s * 0.1, s * 0.025, 'YXZ')
           knee.rotation.x = 0.02
         }
-    } else body.rotation.y = yaw * 0.1
+    } else body.rotation.set(0, yaw * 0.1, song * 0.028 * bar)
     for (const { shoulder, elbow, s } of arms) {
       const [[a, b, c], e] = rest[pose][s < 0 ? 0 : 1]
       // The right hand helps with the story.

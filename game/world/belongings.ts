@@ -27,6 +27,7 @@ import { alignGrip } from './grasp.ts'
 import { forestCabin } from '../region.ts'
 import { restPose, restScale, restRotation } from './carry.ts'
 import { hands, knit, reachingHand } from './hands.ts'
+import { kick, kickSled, lacquer } from './kicksled.ts'
 import { wilderness, cabinBedTarget, cabinBookTarget, cabinDoorTarget, cabinPotTarget } from './wilderness.ts'
 import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
 import { lumilyhty } from './lumilyhty.ts'
@@ -133,10 +134,10 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     return soup.finish(pot, false)
   })
   const steam = vapor(pot, [0, 0.13, 0], 0.195, 0.26, 0xffeddb)
-  const shoeKit = [false, true].map((ski) =>
+  const shoeKit = (['shoe', 'ski', 'kick'] as const).map((gear) =>
     [-1, 1].map((sign) => {
       const b = new Batch()
-      if (ski) {
+      if (gear === 'ski') {
         b.board(p.red, 0, 0.022, 0, 0.08, 0.035, 1.68, 0.014)
         for (const j of [-1, 1]) b.board(p.ash, j * 0.024, 0.04, 0, 0.005, 0.004, 1.664)
         // One bent strip, laid down in slices too fine to see.
@@ -158,7 +159,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         }
         b.board(p.nickel, 0, 0.053, -0.168, 0.064, 0.037, 0.089, 0.009)
         b.board(p.graphite, 0, 0.052, 0.116, 0.068, 0.019, 0.133)
-      } else {
+      } else if (gear === 'shoe') {
         const point = (j: number): [number, number, number] => [
           0.113 * Math.cos((j * Math.PI) / 12),
           0.025 + 0.048 * Math.max(0, -Math.sin((j * Math.PI) / 12)) ** 5,
@@ -240,6 +241,12 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       return { body, sign, shin, thigh }
     }),
   )
+  const sledge = new Batch()
+  kickSled(sledge, p, lacquer('#a3261c'))
+  const kicker = sledge.finish(scene, false)
+  // How far the kicking leg swings: nothing while the sled just runs.
+  let kicks = 0,
+    lastStride = 0
   // Continue the trousers under the hem. Taper the torso away from the
   // eye so a steep downward view never sees the inside of the body mesh.
   const pullover = new Batch()
@@ -590,6 +597,21 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       sweater.position.set(x + 0.193 * Math.sin(yaw), floor(x, z), z + 0.193 * Math.cos(yaw))
       sweater.rotation.y = yaw
     }
+    const onKick = !!view && !photo && view.mode === 'walk' && stay.gear === 'kick' && deckHeight(view.x, view.z) === undefined
+    kicker.visible = onKick
+    if (onKick && view) {
+      const phase = view.stride ?? 0
+      const pace = Math.abs(Math.atan2(Math.sin(phase - lastStride), Math.cos(phase - lastStride))) / Math.max(dt, 0.001)
+      lastStride = phase
+      kicks += (Math.min(1, pace / 1.6) - kicks) * (1 - Math.exp(-dt * 6))
+      const sin = Math.sin(view.yaw),
+        cos = Math.cos(view.yaw)
+      const heights = [0.5, -0.4, -1.25].map((k) => settledSnow(view.x + sin * k, view.z + cos * k, track(view.x + sin * k, view.z + cos * k), 0.5).y)
+      const rake = (heights[0] - heights[2]) / 1.75
+      const middle = Math.max(heights[0] - 0.5 * rake, heights[1] + 0.4 * rake, heights[2] + 1.25 * rake)
+      kicker.position.set(view.x, middle, view.z)
+      kicker.rotation.set(-Math.atan(rake), view.yaw, 0, 'YXZ')
+    }
     for (const [i, set] of shoeKit.entries())
       for (const { body, sign, shin, thigh } of set) {
         body.visible =
@@ -598,12 +620,14 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
           view.mode === 'walk' &&
           view.pitch < -0.41 &&
           deckHeight(view.x, view.z) === undefined &&
-          stay.gear === (i ? 'ski' : 'shoe')
+          stay.gear === (['shoe', 'ski', 'kick'] as const)[i]
         if (!body.visible || !view) continue
         const a = view.yaw,
-          step = Math.sin(view.stride ?? 0) * Math.min(1, view.speed / 2.2) * sign
-        const side = sign * 0.129,
-          z = step * 0.193 - 0.071
+          // On the kick sled the right boot rests on its runner while the
+          // left one reaches far ahead and pushes back.
+          step = i === 2 ? (sign < 0 ? Math.sin(2 * (view.stride ?? 0)) * kicks : 0) : Math.sin(view.stride ?? 0) * Math.min(1, view.speed / 2.2) * sign
+        const side = i === 2 ? sign * (sign < 0 ? kick.track - 0.05 * kicks : kick.track) : sign * 0.129,
+          z = i === 2 ? (sign < 0 ? 0.36 * step + 0.02 : 0.03) : step * 0.193 - 0.071
         const x = view.x + side * Math.cos(a) + z * Math.sin(a),
           pz = view.z - side * Math.sin(a) + z * Math.cos(a)
         body.position.set(x, floor(x, pz) + 0.026 + (i ? 0.014 : 0.12) * Math.max(0, step), pz)
@@ -612,7 +636,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         const drawn = (px: number, qz: number) => settledSnow(px, qz, track(px, qz), 0.5).y
         const sin = Math.sin(a),
           cos = Math.cos(a)
-        const span = i ? 0.9 : 0.36
+        const span = i === 1 ? 0.9 : 0.36
         const heights = ripples.map((k) => drawn(x + sin * span * k, pz + cos * span * k))
         let rake = 0,
           middle = 0
@@ -622,6 +646,11 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         })
         const clear = Math.max(...heights.map((h, j) => h - middle - rake * span * ripples[j]))
         body.position.y += middle + clear - floor(x, pz) - 0.008
+        if (i === 2) {
+          // The free boot swings low over the snow and strikes it going back.
+          const air = sign < 0 ? Math.max(0, Math.cos(2 * (view.stride ?? 0))) * kicks : 0
+          body.position.y += (sign > 0 ? kick.deck : kick.deck * (1 - kicks)) + 0.07 * air - 0.12 * Math.max(0, step)
+        }
         const slope = Math.atan(rake)
         const cross = Math.atan((drawn(x + cos * 0.2, pz - sin * 0.2) - drawn(x - cos * 0.2, pz + sin * 0.2)) / 0.4)
         body.rotation.set(-slope, a - sign * 0.031, cross * 0.8, 'YXZ')
@@ -639,7 +668,8 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       }
     const poling =
       !!view && stay.gear === 'ski' && !stay.tool && !acting && !s.held && !s.lamp && deckHeight(view.x, view.z) === undefined
-    rig.visible = !!view && !grasp && (!!stay.tool || poling) && !stay.meal && !photo && view.mode === 'walk'
+    const steering = onKick && !stay.tool && !acting && !s.held && !s.lamp
+    rig.visible = !!view && !grasp && (!!stay.tool || poling || steering) && !stay.meal && !photo && view.mode === 'walk'
     for (const { pole } of poles) pole.visible = poling
     if (!rig.visible || !view) return places
     // Past a glance down the arms follow the eyes, elbows out of the frame.
@@ -647,6 +677,22 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     if (poling) {
       tool.visible = axe.visible = false
       skiing(view, dt)
+      return places
+    }
+    if (steering) {
+      tool.visible = axe.visible = false
+      // Both fists stay on the bar, wherever the eyes are.
+      camera.updateWorldMatrix(true, false)
+      for (const [i, hand] of [grip.right, grip.left].entries()) {
+        const d = i ? -1 : 1
+        point.set(d * kick.half, kick.bar[1], kick.bar[2])
+        kicker.updateWorldMatrix(true, false)
+        camera.worldToLocal(kicker.localToWorld(point))
+        shaft.set(d * kick.half + 1, kick.bar[1], kick.bar[2])
+        camera.worldToLocal(kicker.localToWorld(shaft)).sub(point)
+        hand.elbowOffset.set(0, 0, 0)
+        hand.hold(point.toArray(), alignGrip(shaft, d * 1.45), 0.03)
+      }
       return places
     }
     for (const hand of [grip.right, grip.left]) hand.elbowOffset.set(0, 0, 0)

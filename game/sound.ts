@@ -662,6 +662,7 @@ export class Soundscape {
         break
       }
       case 'ski':
+      case 'kick':
       case 'foot':
       case 'shoe':
         play('puff', 0.123, 0, 0.74, 6200)
@@ -999,7 +1000,7 @@ export class Soundscape {
     const wind = clamp(windSpeed, 0, 4)
     const room = roomAt(v.x, v.z)
     const inWater = v.mode === 'dip' || v.mode === 'float'
-    const glide = travel === 'ski' && v.mode === 'walk' ? clamp(v.speed / 6, 0, 1.3) : 0
+    const glide = (travel === 'ski' || travel === 'kick') && v.mode === 'walk' ? clamp(v.speed / 6, 0, 1.3) : 0
     adjust(this.runners.level.gain, 0.171 * glide, now, 0.116)
     adjust(this.runners.eq.frequency, 1100 + 1900 * glide, now, 0.095)
     adjust(this.runners.pan.pan, 0.095 * Math.sin(v.stride ?? 0), now)

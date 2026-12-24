@@ -1249,7 +1249,7 @@ async function run() {
         player.s.held = null
         player.s.lamp = false
       }
-      stay.gear = tool === 'ski' || tool === 'shoe' ? tool : 'foot'
+      stay.gear = tool === 'ski' || tool === 'shoe' || tool === 'kick' ? tool : 'foot'
       stay.walk = 0
       player.travelMode = stay.gear
       begin()

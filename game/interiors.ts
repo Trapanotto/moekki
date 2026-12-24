@@ -352,7 +352,7 @@ export function boards(x: number, z: number): number | undefined {
 export const visiting: { open?: string } = {}
 const leaves = new Map<string, { box: Box; w: number; d: number }[]>()
 // Who is speaking, and for how much longer.
-export const chat = { id: '', left: 0 }
+export const chat = { id: '', left: 0, hymn: false }
 // The post office has a letterbox in the street and a door.
 export const houseOf = (visit: string) => {
   const id = visit.replace(/^visit-/, '')

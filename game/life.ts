@@ -19,6 +19,7 @@ export const memories = {
   shovel: 'Ein Weg durch den Schnee',
   ski: 'Auf Langlaufskiern durch den Wald',
   shoe: 'Mit Schneeschuhen unterwegs',
+  kick: 'Auf dem Tretschlitten über die Dorfstraße',
   refuge: 'Eine Nacht in Kaarna',
   fell: 'Einen Baum gefällt',
   haul: 'Brennholz mit dem Schneemobil geholt',
@@ -199,7 +200,7 @@ export class Stay {
     a.errands = restoreLedger(x.errands)
     if (valid(x.lag, s.seconds) && x.lag > 0) a.lag = x.lag
     if (Number.isInteger(x.lumi) && valid(x.lumi, lumiLit)) a.lumi = Math.max(1, x.lumi)
-    if (x.gear === 'ski' || x.gear === 'shoe') a.gear = x.gear
+    if (x.gear === 'ski' || x.gear === 'shoe' || x.gear === 'kick') a.gear = x.gear
     if ((x.tool === 'axe' || x.tool === 'shovel') && !s.held && !s.lamp) a.tool = x.tool
     if (x.boat === 'isle' || x.boat === 'east') a.boat = x.boat
     if (Array.isArray(x.notes))
@@ -341,6 +342,7 @@ export class Stay {
     this.inside = houseAt(x, z)?.house.id
     freight.now = this.errands
     this.hymn = this.inside === 'church' ? Math.max(0, this.hymn - dt) : 0
+    chat.hymn = this.hymn > 0
     if (this.awaited && (this.awaited.left -= dt) <= 0) {
       swing(this.awaited.id)
       this.awaited = undefined
