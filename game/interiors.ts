@@ -60,7 +60,7 @@ export type Plan = {
 const grey = '#a9a39a',
   blond = '#b98d52',
   brown = '#4a3021',
-  dark = '#241a16',
+  dark = '#592a1c',
   ginger = '#8c4a22'
 const wool = (top: string, accent: string, legs = '#2b303a') => ({ top, accent, legs })
 type Guest = Omit<Person, 'u' | 'v' | 'yaw' | 'pose'> & { at: 'stand' | 'bench' | 'chair' | 'sofa' | 'sofa2' }

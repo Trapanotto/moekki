@@ -63,7 +63,8 @@ export function mass(look: Look, seed: number): Field {
     long = look.beard === 'long',
     bob = cutOf(look) === 'bob'
   return (x, y, z) => {
-    let d = shape(x, y, z) + 0.001
+    // Below a hat it stays well behind the locks, or it shows as a plank.
+    let d = shape(x, y, z) + (bob && covered(look) ? 0.0055 : 0.001)
     let keep = line(x, y, z)
     // Hair that falls past the ears covers them.
     if (bob && z < 0.045) keep = max(keep, min(0.034 - z - 0.12 * max(0, 0.09 - y), 0.125 - y, y + 0.03, abs(x) - 0.05))
@@ -148,7 +149,9 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
     return [x / r - (0.35 * z) / r + 0.7 * step(0, 0.05, p[2]), -0.9 * step(0.19, 0.13, p[1]), z / r + (0.35 * x) / r]
   }
   const plan = { short: [2500, 0.04, 0.0068, 5], bob: [1500, 0.2, 0.0098, 10], bun: [2000, 0.15, 0.0058, 8], wreath: [1900, 0.024, 0.0062, 4] }[cut]
-  const [count, reach, wide, n] = plan
+  // What a hat leaves free hangs in many fine locks.
+  const loose = cut === 'bob' && covered(look)
+  const [count, reach, wide, n] = loose ? [3400, 0.2, 0.0062, 11] : plan
   const step1 = PI * (3 - sqrt(5))
   // The last ones are fine hairs along the edge of the forehead.
   const fringe = cut === 'wreath' || covered(look) ? 0 : 330,
@@ -223,6 +226,27 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
     if (points.some(([x, y, z]) => z > 0.046 && abs(x) < 0.047 && y < 0.121 && y > 0.05)) continue
     if (points.length > 2) ribbon(points, outs, fuzz ? 0.0024 : wide * (0.75 + 0.5 * dice()), fuzz ? 6 : Math.floor(dice() * 6), 0.72 + 0.5 * dice(), cut === 'bun' ? 0.9 : 0.6)
   }
+  // A few strands always escape from a knot, in front of the ears.
+  if (cut === 'bun' && !covered(look))
+    for (const s of [-1, 1])
+      for (let i = 0; i < 11; i++) {
+        const long = (i < 7 ? 0.05 : 0.082) * (0.75 + 0.5 * dice()),
+          curl = 0.006 * (dice() + 0.3),
+          turn = 6.3 * dice()
+        let q: V = [s * 0.068, 0.142 - 0.02 * dice(), 0.03 + 0.016 * dice()]
+        const line: V[] = [],
+          outs: V[] = []
+        for (let k = 0; k < 9; k++) {
+          const u = k / 8,
+            e = face(...q) - 0.0016 - 0.005 * u,
+            g = slope(face, q)
+          q = [q[0] - g[0] * e, q[1] - g[1] * e, q[2] - g[2] * e]
+          line.push(q)
+          outs.push(g)
+          q = [q[0] - s * 0.0008, q[1] - long / 8, q[2] + curl * Math.cos(turn + 4 * u) - 0.0012]
+        }
+        ribbon(line, outs, 0.0042 * (0.7 + 0.6 * dice()), Math.floor(dice() * 6), 0.85 + 0.35 * dice(), 0.4)
+      }
   // Brows and lashes.
   const onFace = (x: number, y: number): V => {
     let z = 0.088

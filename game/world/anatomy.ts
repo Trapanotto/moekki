@@ -196,7 +196,10 @@ function torso(f: Frame, wear: Look['wear'], round = false): Field {
       const t = max(0, min(1, -y / long))
       const a = atan2(x, z)
       const flare = wear === 'coat' ? 0.03 : 0.075
-      const r = 0.148 + (round ? 0.052 : 0) + flare * t + 0.011 * t * sin(a * 11 + sin(a * 3)) + 0.006 * t * sin(a * 23)
+      // Heavy cloth falls in a few broad folds of unequal depth.
+      const fold = wear === 'coat' && !round ? 0.0105 * t * sin(a * 5 + 1.9 * sin(a * 2 + 0.7) + 1.2 * t) + 0.004 * t * sin(a * 13 + 2.4 * sin(a * 3)) : 0.011 * t * sin(a * 11 + sin(a * 3)) + 0.006 * t * sin(a * 23)
+      const hem = wear === 'coat' && !round ? 0.0035 * ease((0.03 - long - y) / 0.008) : 0
+      const r = 0.148 + (round ? 0.052 : 0) + flare * t + fold + hem
       const skirt = max(hypot(x, z / 0.84) - r, y - 0.09, -y - long) * 0.82
       d = mixed(d, skirt, 0.03)
       if (wear === 'coat') d -= 0.012
