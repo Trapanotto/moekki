@@ -76,7 +76,7 @@ test('a full rack lasts the night, an empty one leaves a cold morning', () => {
   // Billets in the rack do not light themselves.
   const unlit = night(14, 0)
   assert.equal(unlit.s.rack, 14)
-  assert.equal(unlit.stay.woke, 'cold')
+  assert.equal(unlit.stay.woke, 'unlit')
   const s = arrive()
   s.fuel.hearth = 100
   assert.equal(bank(s, 50), 0)
@@ -104,6 +104,7 @@ test('the rack is reachable from inside and the diary names the next need', () =
     pitch = Math.atan2(pos[1] - y, Math.hypot(x - pos[0], z - pos[2]))
   assert.equal(world.aim(s, x, y, z, yaw, pitch), 'rack')
   const stay = new Stay()
+  s.memories.push('steam')
   assert.match(idea(s, stay), /Holzkorb/)
   s.load = 3
   assert.match(idea(s, stay), /Hackklotz/)

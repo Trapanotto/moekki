@@ -195,8 +195,8 @@ float windowVisibility(highp sampler3D cabin,highp sampler3D bath,bool sauna,vec
 float projectionMask(vec3 p,vec2 size,vec3 lamp,bool bars){
  float t=p.z/(p.z+lamp.z);
  vec2 hit=mix(p.xy,lamp.xy,t);
- return bars?framedPane(hit,size,(lamp.xy-p.xy)/(p.z+lamp.z),.011+.039*t)
-            :opening(hit,size,.014+.049*t,false);
+ return bars?framedPane(hit,size,(lamp.xy-p.xy)/(p.z+lamp.z),.045+.2*t*t)
+            :opening(hit,size,.02+.2*t*t,false);
 }
 // The forest refuge is outside the yard's shadow atlas. Intersect a ray
 // with the front or side plane and resolve the crossbars and log reveal.
@@ -229,8 +229,8 @@ float projectPane(vec3 p,vec3 n,vec2 size,vec3 lamp,bool bars){
  vec2 edge=max(abs(p.xy)-size,0.);
  float dist=dot(edge,edge)+p.z*p.z;
  float spill=1./(1.+dist*.85);
- float falloff=(1.-smoothstep(3.,5.6,p.z))*smoothstep(.015,.52,p.z);
- return falloff*shade*(.68*spill*spill+aperture*4.37/(1.+.213*dist));
+ float falloff=(1.-smoothstep(1.7,5.5,p.z))*smoothstep(.015,.52,p.z);
+ return falloff*shade*(.68*spill*spill+aperture*3.9/(1.+.36*dist));
 }
 // Light from an open door widens and moves with the hinged leaf.
 float thresholdLight(vec3 p,vec3 n,float amount){
@@ -333,6 +333,7 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
   c+=sky*throughPane*(.14+.34*abs(n.y));
   c+=entryLight(vec3(p.x,p.y,(sauna?1.8:2.8)-p.z),vec3(n.xy,-n.z),sauna?doorLight.y:doorLight.x,.58,sky);
   if(sauna){
+    c+=vec3(.092,.046,.017);
     float high=segmentDistance(p-vec3(1.97,1.396,-.12),1.32);
     float low=segmentDistance(p-vec3(1.94,.936,-.12),1.31);
     float foot=segmentDistance(p-vec3(.955,.614,-.12),1.34);

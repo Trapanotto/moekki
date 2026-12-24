@@ -39,7 +39,7 @@ export function drifts(x: number, z: number) {
   const dune = phase < 0.74 ? smoothstep(phase, 0, 0.74) : 1 - smoothstep(phase, 0.74, 1)
   const reach = smoothstep(swell(x * 0.062 + 3, z * 0.07 + 11), 0.3, 0.68)
   const tongue = Math.max(0, swell(along * 0.36 + 21, across * 1.13) - 0.42)
-  return 0.15 * dune * reach + 0.08 * tongue * (0.35 + 0.65 * reach)
+  return 0.19 * dune * reach + 0.12 * tongue * (0.35 + 0.65 * reach)
 }
 
 // Sculpt the existing heightfield, preserving one continuous surface for

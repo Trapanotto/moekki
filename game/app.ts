@@ -3,7 +3,7 @@ import { touchControls } from './touch.ts'
 import { fingerWords, verb } from './thumbs.ts'
 import './ui.css'
 import { Grasp } from './grasp.ts'
-import { Course, allKinds, guestbook, landed, lapped, leapt, sign, summary } from './records.ts'
+import { Course, allKinds, guestbook, landed, lapped, leapt, lines, reply, sign, summary } from './records.ts'
 import { chapters } from './library.ts'
 import { recall } from './timber.ts'
 import { Stay, bedside, dishes, idea, memories } from './life.ts'
@@ -23,6 +23,7 @@ import {
   tick,
   restore,
   encode,
+  act,
   hot,
   maxWood,
   moments,
@@ -223,6 +224,11 @@ async function run() {
     panel = '',
     fromGame = false
   let toastEnd = 0,
+    noted = false,
+    murmur = false,
+    away = false,
+    soaked = false,
+    tingled = false,
     tipEnd = 0,
     frameTime = 0,
     accumulator = 0,
@@ -497,7 +503,8 @@ async function run() {
   }
   function updateVolume() {
     audio?.mix(nature.valueAsNumber / 100, effects.valueAsNumber / 100, music.valueAsNumber / 100)
-    audio?.volume(muted || document.hidden || (!playing && entered) ? 0 : volume.valueAsNumber / 100)
+    const share = playing || !entered ? 1 : murmur ? 0.6 : 0
+    audio?.volume(muted || document.hidden || (away && !playing) ? 0 : (share * volume.valueAsNumber) / 100)
     get('audio')
       .querySelector('use')!
       .setAttribute('href', muted ? '#mute' : '#sound')
@@ -571,6 +578,7 @@ async function run() {
     if (!message) return
     get('toast').textContent = note ? message : worded(message)
     get('toast').classList.toggle('note', note)
+    noted = note
     toastEnd = player.s.seconds + (note ? 4 : 3.7)
   }
   const written = () => [...player.s.memories, ...stay.notes]
@@ -592,7 +600,10 @@ async function run() {
       save()
     }
     if (!hints.checked) entries.length = 0
-    if (!entries.length || player.s.seconds < toastEnd || player.photo || minimal || grasp.active || stay.black) return
+    // A note may follow a short message early, but never cut off another one.
+    const free = toastEnd - (noted ? 0 : 1.6)
+    const busy = player.timer > 0 && !player.fishing.active
+    if (!entries.length || busy || player.s.seconds < free || player.photo || minimal || grasp.active || stay.black) return
     toast(entries.shift(), true)
     audio?.detail('note')
   }
@@ -671,25 +682,50 @@ async function run() {
   }
   function turnPage(step: number) {
     const r = stay.records
-    r.chapter = (r.chapter + step) % chapters.length
+    r.chapter = (r.chapter + step + chapters.length) % chapters.length
     const { title, text } = chapters[r.chapter]
     get('chapterTitle').textContent = title
     get('chapterText').textContent = text
     stay.remember('chapter')
     if (step) audio?.detail('page')
+    cup()
+  }
+  function cup() {
+    const { coffee } = player.s
+    get('sipReading').hidden = !coffee
+    get('sipReading').textContent =
+      (touch.active ? '' : bindings.text('F · ')) + 'Einen Schluck trinken' + (coffee > 1 ? ' · noch ' + coffee : '')
+  }
+  function sipReading() {
+    if (!player.s.coffee) return
+    player.savour(act(player.s, 'sip').message)
+    audio?.effect('sip', player.s, player.view)
+    save()
+    cup()
+    if (!player.s.coffee) get('return').focus()
   }
   function guests() {
+    const today = winter(stay.time(player.s)).day
     get('entries').replaceChildren(
-      ...[...guestbook, ...stay.records.log].map((line) => {
+      ...[...guestbook, ...stay.records.log, ...reply(stay.records, today)].map((line) => {
         const row = document.createElement('p')
         row.textContent = line
         return row
       }),
     )
-    get<HTMLButtonElement>('sign').disabled = stay.records.signed === winter(stay.time(player.s)).day
+    get('lines').hidden = stay.records.signed === today
+    get('signed').hidden = !get('lines').hidden
   }
   get('nextChapter').onclick = () => turnPage(1)
-  get('sign').onclick = () => {
+  get('sipReading').onclick = sipReading
+  for (const line of lines) {
+    const button = document.createElement('button')
+    button.className = 'option'
+    button.textContent = '„' + line + '“'
+    button.onclick = () => enlist(line)
+    get('lines').append(button)
+  }
+  function enlist(line: string) {
     const now = winter(stay.time(player.s))
     const sky =
       weather.density > 0.35
@@ -699,7 +735,7 @@ async function run() {
           : now.blue < 0.4
             ? 'Nordlicht'
             : 'Klarer Himmel'
-    if (sign(stay.records, now.day, now.clock, now.frost, sky)) {
+    if (sign(stay.records, now.day, now.clock, now.frost, sky, line)) {
       stay.remember('logbook')
       audio?.detail('note')
       save()
@@ -750,8 +786,10 @@ async function run() {
     hud.hidden = true
     save()
     home()
+    // A book does not silence the fire.
+    murmur = target === 'reading' || target === 'logbook'
     updateVolume()
-    if (audio) void audio.ctx.suspend().catch(() => {})
+    if (audio && !murmur) void audio.ctx.suspend().catch(() => {})
     // An intentional release belongs to this pause, even if the user
     // closes the pack or map before the asynchronous change event.
     locked = false
@@ -833,27 +871,46 @@ async function run() {
       stay.wake = true
       const embers = player.s.fuel.pit
       const elapsed = stay.sleep(player.s, rest, destination)
-      player.returnBoat()
+      const ferried = player.returnBoat()
       world.snowCover.overnight(weather, embers, elapsed)
-      player.s.candle = true
+      soaked = false
       player.stop()
       visualTime += elapsed
       weather.depth += weather.density * elapsed * 0.00041
       weather.advance(visualTime, 6, forecast.value as Sky, snow.valueAsNumber / 100, stay.time(player.s))
       get('toast').textContent = ''
-      if (stay.woke === 'cold') {
+      if (stay.woke === 'unlit') {
+        player.chill = Math.max(player.chill, 0.55)
+        toast('Ohne Feuer ist die Hütte ausgekühlt · ' + Math.round(player.s.warmth) + ' °C')
+      } else if (stay.woke === 'cold') {
         player.chill = Math.max(player.chill, 0.55)
         toast('Das Feuer ist ausgegangen · ' + Math.round(player.s.warmth) + ' °C in der Hütte')
       } else if (stay.woke === 'warm') {
         player.chill = 0
         toast('Der Kamin hat dich warm gehalten · ' + Math.round(player.s.warmth) + ' °C')
       }
+      // The screen is still dark. Leave time to read it in the light.
+      if (stay.woke) {
+        noted = true
+        toastEnd += 1
+      }
+      const { frost } = winter(stay.time(player.s))
+      const morning = ferried
+        ? 'Das Boot liegt wieder am Steg. Danke, Nachbar.'
+        : weather.density > 0.35
+          ? 'Über Nacht ist Schnee gefallen. Deine Spuren sind fort.'
+          : rest === 'sleep' && player.s.fuel.hearth
+            ? 'Im Ofen glimmt noch ein Scheit.'
+            : weather.cover < 0.45
+              ? 'Klarer Morgen, ' + String(frost).replace('-', '−') + ' °C. Der See raucht.'
+              : ''
+      if (destination === 9 && morning) entries.push(morning)
       fade.firstElementChild!.textContent = destination === 9 ? 'Hyvää huomenta' : 'Hyvää iltaa'
       audio?.detail('wake')
       save()
     }
   }
-  function use(key?: 'sip' | 'lamp') {
+  function use(key?: 'sip' | 'lamp' | 'ladle') {
     if (player.photo || stay.black || stay.digging || stay.chopping || grasp.active) return
     const id = !key && player.extraFocus()
     if (id) {
@@ -1046,7 +1103,15 @@ async function run() {
       preferences()
     }
   window.addEventListener('resize', resize)
-  window.addEventListener('blur', () => pause())
+  window.addEventListener('blur', () => {
+    away = true
+    pause()
+    updateVolume()
+  })
+  window.addEventListener('focus', () => {
+    away = false
+    updateVolume()
+  })
   canvas.addEventListener('webglcontextlost', () => {
     pause()
     save()
@@ -1097,6 +1162,13 @@ async function run() {
           e.preventDefault()
           return
         }
+      }
+      if (panel === 'reading' && ['KeyR', 'ArrowLeft', 'ArrowRight', 'KeyF'].includes(code)) {
+        e.preventDefault()
+        if (e.repeat) return
+        if (code === 'KeyF') sipReading()
+        else turnPage(code === 'ArrowLeft' ? -1 : 1)
+        return
       }
       if (panel === 'album' && (code === 'ArrowLeft' || code === 'ArrowRight')) {
         e.preventDefault()
@@ -1202,7 +1274,8 @@ async function run() {
     else if (code === 'KeyR' && !player.photo && (player.view.mode === 'sofa' || player.view.mode === 'chair')) {
       audio?.detail('page')
       pause('reading')
-    } else if (code === 'KeyR') {
+    } else if (code === 'KeyR' && player.view.mode === 'bench') use('ladle')
+    else if (code === 'KeyR') {
       player.keys.add(code)
       player.fish()
     }
@@ -1387,7 +1460,7 @@ async function run() {
           )
         : !hints.checked || angling || s.seconds < toastEnd
           ? ''
-          : touch.active && v.mode !== 'walk'
+          : touch.active && v.mode !== 'walk' && (v.mode !== 'bench' || (s.water > 0 && s.heat >= hot))
             ? ''
           : v.mode === 'dip'
             ? bindings.text('W A S D schwimmen   ·   Umschalt kräftiger   ·   E an der Leiter oder am Ufer aussteigen')
@@ -1397,11 +1470,18 @@ async function run() {
               )
             : v.mode === 'sofa' || v.mode === 'chair'
               ? bindings.text('R Ein Buch aufschlagen   ·   E Aufstehen')
+            : v.mode === 'bench'
+              ? !s.water
+                ? stay.placed.water?.quantity
+                  ? 'Nimm zuerst den Eimer auf.'
+                  : 'Der Eimer ist leer. Wasser gibt es am Steg.'
+                : 'Sauna ' + Math.round(s.heat) + ' °C   ·   ' +
+                  (s.heat < hot ? 'bereit ab ' + hot + ' °C' : bindings.text('R Aufguss   ·   E Aufstehen'))
             : advice()
               ? worded(advice())
               : v.mode === 'walk' && !action && inside
                 ? 'Sauna ' + Math.round(s.heat) + ' °C   ·   ' +
-                  (!s.water ? 'Wasser am Steg holen' : s.heat < hot ? 'bereit ab ' + hot + ' °C' : 'Aufguss am Eimer')
+                  (!s.water ? (stay.placed.water?.quantity ? 'Nimm den Eimer auf' : 'Wasser am Steg holen') : s.heat < hot ? 'bereit ab ' + hot + ' °C' : 'Aufguss am Eimer')
                 : v.mode === 'walk' && !action && inHome(v.x, v.z, 'cabin')
                   ? 'Hütte ' + Math.round(s.warmth) + ' °C   ·   Holzkorb ' + s.rack + ' / ' + rackSize
                   : ''
@@ -1451,11 +1531,20 @@ async function run() {
             const mark = course.update(x, z, Math.abs(speed), step)
             if (mark === 'start') toast('Die Uhr läuft · Durch Moor und Wald')
             else if (mark) {
-              toast(lapped(stay.records, mark))
+              toast(lapped(stay.records, mark, x < 0))
               stay.remember('trail')
               save()
             }
           } else course.reset()
+          if (player.view.mode === 'dip') soaked = true
+          const hearth = player.s.heat >= hot && inHome(player.view.x, player.view.z, 'sauna')
+          if (!hearth) tingled = false
+          else if (soaked && !tingled && player.chill > 0.3) {
+            tingled = true
+            soaked = false
+            stay.remember('contrast')
+            toast('Die Haut prickelt. Draußen dampft der See.')
+          }
           world.trailStep(
             player.view.x,
             player.view.z,
@@ -1467,6 +1556,8 @@ async function run() {
         if (player.s.seconds - lastSave >= 6) save()
         chronicle()
         display()
+      }
+      if (playing || (murmur && entered && !away)) {
         audio?.update(player.view, player.s, visualTime, weather.wind)
         audio?.ambience(
           weather.light.local,
@@ -1509,10 +1600,17 @@ async function run() {
       if (playing && player.observe(nearby, dt)) {
         save()
       }
+      const { fox, hare } = world.guests
+      const met = playing && {
+        fox: player.spot('fox', fox.x, fox.y, dt),
+        hare: player.spot('hare', hare.x, hare.y, dt),
+      }
+      for (const kind of ['fox', 'hare'] as const)
+        if (met && met[kind] && !stay.notes.includes(kind)) stay.remember(kind)
       if (takePhoto) {
         takePhoto = false
-        if (touch.active) meter('Im Fotoalbum gespeichert')
-        const caption = player.fishing.phase === 'catch' ? player.fishing.caption : locationName(player.view),
+        meter('Im Fotoalbum gespeichert')
+        const caption = player.fishing.phase === 'catch' ? player.fishing.caption : met && met.fox ? memories.fox : met && met.hare ? memories.hare : locationName(player.view),
           stamp = Date.now()
         canvas.toBlob((blob) => {
           if (!blob) return
@@ -1537,6 +1635,7 @@ async function run() {
           return audio
         },
         weather,
+        guests: world.guests,
         stats: world.stats,
         get stay() {
           return stay

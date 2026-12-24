@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Course, freshRecords, gates, landed, lapped, leapt, restoreRecords, sign, summary } from '../game/records.ts'
+import { Course, freshRecords, gates, landed, lapped, leapt, lines, reply, restoreRecords, sign, summary } from '../game/records.ts'
 import { chapters } from '../game/library.ts'
 import { route } from '../game/region.ts'
 import { Grounds, dockX, eye, floor } from '../game/grounds.ts'
 import { Player } from '../game/player.ts'
-import { arrive } from '../game/evening.ts'
+import { arrive, encode, restore } from '../game/evening.ts'
 import { Stay, idea } from '../game/life.ts'
 
 const visitor = () => new Player(arrive(), new Grounds(), () => {}, () => {})
@@ -22,12 +22,13 @@ test('the catch book speaks up for a new species and for a longer fish only', ()
 test('jumps and laps keep their best mark, and the guest book takes one line a day', () => {
   const r = freshRecords()
   assert.equal(leapt(r, 2.8), undefined)
-  assert.equal(leapt(r, 11.2), 'Sprung · 11 m')
-  assert.equal(leapt(r, 9), 'Sprung · 9 m')
+  assert.equal(leapt(r, 11.2), 'Erster Sprung · 11 m')
+  assert.equal(leapt(r, 9), undefined)
   assert.equal(leapt(r, 14.1), 'Weitester Sprung · 14 m')
   assert.match(lapped(r, 72.4), /1:12$/)
   assert.doesNotMatch(lapped(r, 80), /Bestzeit/)
-  assert.match(lapped(r, 65), /^Bestzeit.*1:05$/)
+  assert.match(lapped(r, 65), /^Am Westhang.*Bestzeit 1:05$/)
+  assert.match(lapped(r, 90, false), /^Am Ostufer angekommen · 1:30$/)
   assert.ok(sign(r, 2, '21:40', -14, 'Nordlicht'))
   assert.equal(r.log[0], 'Tag 2 · 21:40 · −14 °C · Nordlicht')
   assert.ok(!sign(r, 2, '22:10', -15, 'Bedeckt'))
@@ -131,6 +132,8 @@ test('coffee and a warm meal help against the cold water', () => {
 test('the diary leads on to the new pages once the wood is in', () => {
   const s = arrive(),
     stay = new Stay()
+  assert.match(idea(s, stay), /Sauna/)
+  s.memories.push('steam')
   for (const k of ['stocked', 'warmnight', 'haul']) stay.remember(k)
   assert.match(idea(s, stay), /Drei Arten/)
   stay.records.fish = { perch: [1, 30], trout: [1, 30], whitefish: [1, 30] }
@@ -141,4 +144,87 @@ test('the diary leads on to the new pages once the wood is in', () => {
   assert.match(idea(s, stay), /Uhr/)
   const again = Stay.restore(JSON.parse(JSON.stringify(stay.serialize())), s)
   assert.deepEqual(again.records, stay.records)
+})
+
+test('a stop at the far end opens the gate for the way back', () => {
+  const course = new Course()
+  const pass = (points, speed) => {
+    const marks = []
+    for (let i = 1; i < points.length; i++)
+      for (let j = 0; j < 150; j++) {
+        const at = (k) => points[i - 1][k] + ((points[i][k] - points[i - 1][k]) * j) / 150
+        const m = course.update(at(0), at(1), speed, 1 / 60)
+        if (m) marks.push(typeof m)
+      }
+    return marks
+  }
+  const there = gates.map((g) => [g.x, g.z])
+  assert.deepEqual(pass([...there, there[3]], 9), ['string', 'number'])
+  assert.deepEqual(pass([there[3], there[3]], 0), [])
+  assert.deepEqual(pass([...there].reverse(), 9), ['string', 'number'])
+})
+
+test('an answer appears below the first line in the guest book', () => {
+  const r = freshRecords()
+  sign(r, 1, '19:00', -12, 'Schneefall', lines[1])
+  assert.equal(r.log[0], 'Tag 1 · 19:00 · −12 °C · Schneefall · Der Kaffee war noch warm.')
+  assert.deepEqual(reply(r, 1), [])
+  assert.equal(reply(r, 2).length, 1)
+  sign(r, 3, '19:00', -12, 'Klarer Himmel')
+  assert.equal(r.log.length, 3)
+  assert.match(r.log[1], /A\.$/)
+  assert.deepEqual(reply(r, 4), [])
+  for (const line of lines) assert.ok(('Tag 1000 · 19:00 · −30 °C · Klarer Himmel · ' + line).length < 90)
+})
+
+test('standing up never loses the fish on the hook', () => {
+  const p = visitor()
+  p.view.mode = 'pier'
+  for (const phase of ['fight', 'reel']) {
+    p.fishing.phase = phase
+    assert.match(p.interact(), /Erst den Fisch/)
+    assert.equal(p.label(), '')
+    assert.equal(p.view.mode, 'pier')
+  }
+  p.fishing.phase = 'catch'
+  p.interact()
+  assert.equal(p.fishing.phase, 'release')
+  assert.equal(p.view.mode, 'pier')
+})
+
+test('coffee from the evening before is cold and warms nobody', () => {
+  const p = visitor()
+  p.s.coffee = 2
+  p.s.held = 'coffee'
+  new Stay().sleep(p.s, 'sleep', 9)
+  p.chill = 0.6
+  p.interact('sip')
+  for (let i = 0; i < 90; i++) p.update(1 / 60, false)
+  assert.ok(p.chill > 0.5)
+  assert.ok(!p.s.memories.includes('coffee'))
+  assert.ok(restore(encode(p.s)))
+})
+
+test('a night in Kaarna leaves the firewood by the lake alone', () => {
+  const s = arrive(),
+    stay = new Stay()
+  Object.assign(s, { rack: 9 })
+  s.fuel.hearth = 100
+  stay.sleep(s, 'refuge', 9)
+  assert.equal(s.rack, 9)
+  const evening = new Stay()
+  evening.sleep(arrive(), 'sleep', 18)
+  assert.ok(!evening.notes.includes('sleep'))
+})
+
+test('the visitor can pour water from the sauna bench', () => {
+  const p = visitor()
+  Object.assign(p.s, { heat: 70, water: 2 })
+  p.view.mode = 'bench'
+  for (let i = 0; i < 120; i++) p.update(1 / 60, false)
+  p.interact('ladle')
+  for (let i = 0; i < 150; i++) p.update(1 / 60, false)
+  assert.equal(p.s.water, 1)
+  assert.equal(p.view.mode, 'bench')
+  assert.ok(p.s.memories.includes('steam'))
 })

@@ -329,21 +329,41 @@ export class InstancedMesh extends Mesh<Material> {
     this.instanceColor.setXYZ(i, c.r, c.g, c.b)
   }
   computeBoundingSphere() {
-    const { center, radius } = this.geometry.bounds ?? this.geometry.computeBoundingSphere()
+    const { center, radius, box } = this.geometry.bounds ?? this.geometry.computeBoundingSphere()
     const mean = new Vector3(),
       m = new Matrix4()
     let r = 0
     const points = []
+    const low = [Infinity, Infinity, Infinity],
+      high = [-Infinity, -Infinity, -Infinity]
     for (let i = 0; i < this.count; i++) {
       this.getMatrixAt(i, m)
+      const q = m.elements
+      // Things taken out of the world are scaled to nothing.
+      if (!q[0] && !q[1] && !q[2]) continue
+      if (box) {
+        const c = box.center.clone().applyMatrix4(m).toArray(),
+          { x, y, z } = box.half
+        for (let k = 0; k < 3; k++) {
+          const reach = Math.abs(q[k]) * x + Math.abs(q[k + 4]) * y + Math.abs(q[k + 8]) * z
+          low[k] = Math.min(low[k], c[k] - reach)
+          high[k] = Math.max(high[k], c[k] + reach)
+        }
+      }
       const p = center.clone().applyMatrix4(m)
       mean.add(p)
       points.push(p)
       const e = m.elements
       for (let j = 0; j < 12; j += 4) r = Math.max(r, radius * Math.hypot(e[j], e[j + 1], e[j + 2]))
     }
-    mean.multiplyScalar(1 / Math.max(1, this.count))
-    return (this.bounds = { center: mean, radius: r + Math.max(...points.map((p) => p.distanceTo(mean))) })
+    mean.multiplyScalar(1 / Math.max(1, points.length))
+    this.bounds = { center: mean, radius: r + Math.max(0, ...points.map((p) => p.distanceTo(mean))) }
+    if (box && points.length)
+      this.bounds.box = {
+        center: new Vector3((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2),
+        half: new Vector3((high[0] - low[0]) / 2, (high[1] - low[1]) / 2, (high[2] - low[2]) / 2),
+      }
+    return this.bounds
   }
 }
 export class Points extends Mesh<Material> {}

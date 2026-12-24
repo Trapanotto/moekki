@@ -94,6 +94,7 @@ const cast = (label: string, extra: Partial<Button> = {}): Button => ({
 })
 const stand: Button = { id: 'stand', at: 'main', code: 'KeyE', icon: 'standIcon', label: 'Aufstehen' }
 const book: Button = { id: 'read', at: 'a', code: 'KeyR', icon: 'book', label: 'Lesen' }
+const pour: Button = { id: 'pour', at: 'a', code: 'KeyR', icon: 'dropIcon', label: 'Aufguss' }
 const drink: Button = { id: 'drink', at: 'c', code: 'KeyF', icon: 'cupIcon', label: 'Trinken' }
 const snap: Button = { id: 'snap', at: 'b', code: 'KeyP', icon: 'photoIcon', label: 'Foto' }
 
@@ -155,6 +156,7 @@ export function layout(s: Situation): Button[] {
     return [
       stand,
       ...(s.mode === 'sofa' || s.mode === 'chair' ? [book] : []),
+      ...(s.mode === 'bench' ? [pour] : []),
       snap,
       ...(s.coffee ? [drink] : []),
     ]

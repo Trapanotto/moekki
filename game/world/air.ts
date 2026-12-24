@@ -99,6 +99,7 @@ void main(){
  vec3 ds=mat3(shadowMatrix[0])*stepRay*.5;
  float cold=0.,warm=0.,ice=0.,amber=0.;
  float localMist=0.,emberDust=0.;
+ bool within=false;
  vec3 co=abs(origin-cabinOrigin-vec3(cabinMid,0.,0.)),so=abs(origin-saunaOrigin);
  float outdoors=smoothstep(-.19,.24,min(max(co.x-cabinHalf,co.z-2.8),max(so.x-2.2,so.z-1.8)));
  for(int i=0;i<steps;i++){
@@ -109,6 +110,9 @@ void main(){
    vec3 c=p-cabinOrigin,s=p-saunaOrigin;
    bool cabin=abs(c.x-cabinMid)<cabinHalf && abs(c.z)<2.8 && c.y<2.88;
    bool bath=abs(s.x)<2.2 && abs(s.z)<1.8 && s.y<2.43;
+   // The dark panes hide the lit air behind the far side of a room.
+   if(cabin||bath)within=true;
+   else if(within)break;
    if(refuge&&abs(p.x+26.)<2.47&&abs(p.z-91.)<1.97&&p.y<8.41){
      vec3 hut=p-vec3(-26.,4.5,91.);
      float window=forestMoon(hut,sunAxis);
@@ -187,7 +191,7 @@ void main(){
          +ice*(.000083+.0017*pow(phase,10.))*density*mix(.42,1.,outdoors));
  scatter+=vec3(1.,.53,.19)*warm*.079*density*mix(.15,1.,outdoors);
  scatter+=(vec3(1.,.583,.26)*amber+vec3(1.41,.49,.103)*emberDust)*.016*mix(1.,.42,outdoors);
- scatter+=vec3(.0044,.0046,.0051)*localMist;
+ scatter+=vec3(.0046,.0029,.0016)*localMist;
  pixel=vec4(scatter*stepSize,stop);
 }
 `

@@ -191,7 +191,9 @@ export function cabinRadio(scene: Scene, p: Palette) {
   const needle = slider.finish(root, false)
   needle.position.set(0, -0.075, 0.132)
   root.traverse((node) => {
-    if (node instanceof Mesh) node.layers.set(1)
+    if (!(node instanceof Mesh)) return
+    node.layers.set(1)
+    node.layers.enable(3)
   })
 
   let selected = -1,

@@ -86,15 +86,16 @@ export function firewoodStores(scene: Node3D, p: Palette, grounds: Grounds, sled
   const yard = pile(scene, p, pyramid(4, 0.15, 0.41, yardX, ground + 0.075, yardZ).slice(0, yardSize))
   // Three rounds and two and one, lashed behind the saddle.
   const load = pile(sled, p, pyramid(3, 0.105, 0.5, 0, 0.6, 1.06, true).slice(0, sledSize), true)
-  let last = ''
-  // Report a change, because the resting piles are part of the cached shadows.
+  let last = [-1, -1, -1]
+  // Report whose cached shadows change: the moon's for the yard, those of the
+  // lamps too for the rack. The load on the sled casts a live shadow.
   return (s: { rack: number; rounds: number; load: number }) => {
-    const now = s.rack + ',' + s.rounds + ',' + s.load
-    if (now === last) return false
-    last = now
+    if (s.rack === last[0] && s.rounds === last[1] && s.load === last[2]) return 0
+    const lights = s.rack !== last[0] ? -1 : s.rounds !== last[1] ? 1 : 0
+    last = [s.rack, s.rounds, s.load]
     rack(s.rack)
     yard(s.rounds)
     load(s.load)
-    return true
+    return lights
   }
 }

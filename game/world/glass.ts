@@ -212,6 +212,21 @@ export function glassSurface(pane: UnlitMaterial, room: Door) {
        float streak=deposit.b*(.10+.39*cold+.67*humidity);
        vec3 ice=vec3(.32,.49,.64);
        if(gl_FrontFacing) {
+         // Look past the frame at a wall two metres behind the glass.
+         bool bath=worldSurface.z< -3.4;
+         vec3 across=normalize(cross(vec3(0.,1.,0.),plane));
+         vec2 slide=-vec2(dot(direction,across),direction.y)/max(.24,dot(direction,plane))*(bath?1.7:2.3);
+         vec2 room=vec2(.49,.56)+((st-.5)*vec2(1.5,1.3)+slide)/vec2(5.,2.6)+.07*vec2(plane.x-plane.z,0.);
+         room=1.-abs(1.-mod(room,2.));
+         diffuseColor=tint*vec4(texture(map,room,.4).rgb,1.);
+         // Dark cloth hangs in folds on both sides and glows at its edge.
+         if(!bath){
+           float hem=.15+.018*sin(st.y*5.+plane.x*2.)-min(st.x,1.-st.x);
+           float cloth=smoothstep(-.012,.012,hem);
+           float fold=.5+.5*sin(st.x*118.+1.3*sin(st.x*31.));
+           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.075,.046,.036)*(.5+fold)+vec3(.3,.13,.04)*exp(-hem*42.)*cloth,cloth);
+         }
+         diffuseColor.rgb*=mix(.62,1.,nightfall);
          diffuseColor.rgb*=vec3(.934,1.,1.16)*(1.-.31*cold);
          diffuseColor.rgb+=vec3(.004,.018,.056);
          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.875,.714,.51)+ice*.47, frost*.77);
@@ -220,7 +235,7 @@ export function glassSurface(pane: UnlitMaterial, room: Door) {
          float skyReturn=mix(.16,1.,smoothstep(1.2,5.7,length(vViewPosition)));
          diffuseColor.a=clamp(diffuseColor.a*skyReturn+.21*cold+.44*frost+moisture*.17+.25*grazing,.0,.99);
        }else{
-         bool sauna=worldSurface.z< -3.9;
+         bool sauna=worldSurface.z< -3.4;
          vec3 ceiling=sauna?vec3(-1.002,2.754,-5.745):vec3(3.78,2.817,.24);
          float sheen=glimmer(ceiling-worldSurface,reflected)*(sauna?.32:1.);
          // Oblique rays return a weaker second image from the outer pane.

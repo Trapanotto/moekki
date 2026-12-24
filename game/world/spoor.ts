@@ -93,7 +93,7 @@ export function spoor(scene: Scene) {
   geo.setIndex(index)
   const map = sheet()
   map.anisotropy = 8
-  const mat = new UnlitMaterial({ map, color: '#0b1730', transparent: true, opacity: 0.46, depthWrite: false })
+  const mat = new UnlitMaterial({ map, color: '#1c3158', transparent: true, opacity: 0.3, depthWrite: false })
   // The ground is drawn in coarse steps far out and rises under fresh snow.
   // Test the prints a little nearer to the eye, so it never swallows them.
   mat.customize = (s) => {

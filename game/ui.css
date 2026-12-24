@@ -813,10 +813,12 @@ kbd {
 #region:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(0, min(56vw, 76vh)) minmax(280px, 380px);
-  align-items: center;
+  align-items: start;
   gap: clamp(22px, 4vw, 76px);
 }
 #survey {
+  position: sticky;
+  top: 0;
   width: 100%;
   border-radius: 5px;
   border: 1px solid #d9efef42;
@@ -850,6 +852,7 @@ kbd {
     display: block;
   }
   #survey {
+    position: static;
     max-height: 63vh;
     width: auto;
     max-width: 100%;

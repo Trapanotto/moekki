@@ -172,13 +172,16 @@ export function environment(renderer: Renderer) {
           : ++turn % 4
             ? here
             : (here + 1 + (((turn / 4) | 0) % 3)) % 4
+      // The light of a room far away can wait until somebody comes near.
+      if (place && place !== here && shots[place] && Math.hypot(stands[place].x - player.x, stands[place].z - player.z) > 40)
+        place = here
       if (!place && !here) stands[0].set(player.x, player.y + 0.5, player.z)
       spot.copy(stands[place])
     }
     if (step < 6) {
       const x = (step % 3) * face,
         y = Math.floor(step / 3) * face
-      renderer.photograph(faces, [x, y, face, face], faceView(step, spot), projection, place ? 0b011 : 0b101)
+      renderer.photograph(faces, [x, y, face, face], faceView(step, spot), projection, place ? 0b1001 : 0b101)
       if (step === 5) renderer.device.targets.mipmaps(faces)
     } else {
       const row = step - 6

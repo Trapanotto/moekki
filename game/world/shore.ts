@@ -352,8 +352,8 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
   scene.add(splinters)
   splinters.frustumCulled = false
   const wall = homes.cabin.x + homes.cabin.w / 2
-  b.box(p.dark, wall + 0.72, 0.435, 2.32, 0.93, 0.091, 3.61)
-  for (const v of [-1, 1]) b.box(p.dark, wall + 0.75, 1.13, 2.32 + v * 1.77, 0.92, 1.44, 0.106)
+  b.box(p.dark, wall + 0.72, 0.435, 2.56, 0.93, 0.091, 3.13)
+  for (const v of [-1, 1]) b.box(p.dark, wall + 0.75, 1.13, 2.56 + v * 1.53, 0.92, 1.44, 0.106)
   for (let j = 0; j < 7; j++)
     for (let i = 0; i < 16; i++) {
       const h = 0.56 + j * 0.19,
@@ -364,11 +364,13 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
       const r = 0.086 + 0.027 * k,
         lift = 0.021 * Math.sin(odd * 3),
         out = wall + 1.17 + random() * 0.06 + 0.04 * k
+      // The roof ends short of the parlour window.
+      if (!i) continue
       b.pole(p.bark, out - 0.42, h + lift, zz, r, 0.83, 0, half)
       b.pole(p.end, out, h + lift, zz, 0.84 * r, 0.058, 0, half, 0.84 * r, k > 0.5 ? 12 : 5)
     }
-  b.box(p.dark, wall + 0.77, 1.977, 2.32, 1.32, 0.086, 3.8, 0, 0, -0.16)
-  b.add(roofSnow(1.52, 0.25, 4, 1, 4, 0.3), p.snow, wall + 0.77, 2.135, 2.32, 0, 0, -0.16)
+  b.box(p.dark, wall + 0.77, 1.977, 2.56, 1.32, 0.086, 3.3, 0, 0, -0.16)
+  b.add(roofSnow(1.34, 0.25, 3.46, 1, 4, 0.3), p.snow, wall + 0.86, 2.12, 2.56, 0, 0, -0.16)
   for (const [lx, lz, ht] of [
     [-1.12, 7.93, 0.64],
     [-4.97, -1.67, 0.64],
@@ -376,7 +378,7 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
   ]) {
     const level = snow(lx, lz)
     b.pole(p.dark, lx, level + ht * 0.5, lz, 0.119, ht)
-    b.pole(p.snow, lx, level + ht, lz, 0.144, 0.063)
+    mineral(b, p.snow, lx, level + ht + 0.012, lz, 0.15, 0.062, 0.144, true, 3)
     lantern(b, p, scene, lx, level + ht + 0.018, lz, true)
     grounds.add(lx, lz, 0.265, 0.265)
   }

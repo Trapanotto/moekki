@@ -57,6 +57,15 @@ export type View = {
   turnRate?: number
   fade?: number
 }
+// Whether the browser can draw into a deep colour buffer.
+function deep() {
+  const probe = document.createElement('canvas')
+  probe.width = probe.height = 1
+  const gl = probe.getContext('webgl2')
+  const hdr = !!gl?.getExtension('EXT_color_buffer_float')
+  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  return hdr
+}
 export async function landscape(canvas: HTMLCanvasElement, phase?: (share: number, message?: string) => void, high = true) {
   const stage = async (share: number, message: string) => {
     phase?.(share, message)
@@ -68,7 +77,8 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
   const masks = staticFields()
   const renderer = new Renderer({
     canvas,
-    antialias: true,
+    // The scene is smoothed in its own target. The canvas gets the result.
+    antialias: !deep(),
     powerPreference: 'high-performance',
     alpha: false,
   })
@@ -259,6 +269,10 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
       inHome(pos.x, pos.z, 'cabin') ||
       inHome(pos.x, pos.z, 'sauna') ||
       (Math.abs(pos.x + 26) < 2.56 && pos.z > 88.92 && pos.z < 93.1)
+    const relight = (lights: number) => {
+      const map = renderer.shadowMap
+      map.needsUpdate = lights === -1 || map.needsUpdate === true ? true : Number(map.needsUpdate) | lights
+    }
     const doors = String(s.door.cabin) + s.door.sauna
     if (doors !== oldDoors) {
       oldDoors = doors
@@ -290,9 +304,9 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     receiver(s.radio, t, dt)
     const riding = view?.mode === 'ride'
     machine(view?.sled ?? parked, t, dt, riding, photo)
-    if (stores(s)) renderer.shadowMap.needsUpdate = true
-    if (tracks.animate(t, weather, pos.x, pos.z, s.fuel.pit, dt, riding ? view?.sled : undefined))
-      renderer.shadowMap.needsUpdate = true
+    const lights = stores(s)
+    if (lights) relight(lights)
+    if (tracks.animate(t, weather, pos.x, pos.z, s.fuel.pit, dt, riding ? view?.sled : undefined)) relight(1)
     grass(t, weather.wind)
     const veil = weather.cover ** 2
     const aurora = (0.5 + 0.32 * Math.sin(0.065 * t) + 0.18 * Math.sin(0.17 * t)) * (1 - veil)
@@ -380,6 +394,8 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     resize,
     lens,
     materials,
+    // Where the fox and the hare are, as x and y of a vector.
+    guests: { fox: tracks.animal, hare: tracks.bunny },
     fields: import.meta.env.DEV ? scene.lighting.uniforms : undefined,
     prepare: async () => {
       // Linking and uploading overlap. Each counts what it has finished.

@@ -26,6 +26,9 @@ export const memories = {
   species: 'Barsch, Forelle und Maräne aus dem See',
   logbook: 'Ein Eintrag im Leuchtturmbuch',
   chapter: 'Ein Kapitel am Fenster',
+  contrast: 'Vom See zurück in die Hitze',
+  fox: 'Ein Fuchs auf dem Hof',
+  hare: 'Ein Schneehase am Ufer',
 }
 type Note = keyof typeof memories
 const titles: Record<Slot, string> = {
@@ -62,6 +65,7 @@ export function idea(s: Evening, stay: Stay) {
     return 'Das Holz geht aus. Fahr mit dem Schneemobil in den Wald, fälle einen Baum und lade die Stücke auf.'
   if (s.warmth < 8 && !s.fuel.hearth) return 'Die Hütte ist ausgekühlt. Heize den Kamin ein.'
   if (s.fish && stay.dish < 0) return 'Aus dem Fisch wird auf dem Kamin eine Suppe.'
+  if (!s.memories.includes('steam')) return 'Heize die Sauna an. Bei 60 °C zischt der erste Aufguss.'
   if (!stay.notes.includes('stocked')) return 'Fülle den Holzkorb am Kamin. Zehn Scheite halten das Feuer eine ganze Nacht.'
   if (!stay.notes.includes('warmnight')) return 'Zünde den Kamin an und schlaf in der warmen Hütte bis zum Morgen.'
   if (!stay.notes.includes('haul')) return 'Park das Schneemobil neben einem gefällten Baum und bring Holz nach Hause.'
@@ -103,7 +107,7 @@ export class Stay {
   // Both hands carry one tool at most.
   tool?: 'shovel' | 'axe'
   // How the last night went. The app greets the sleeper with it.
-  woke: '' | 'warm' | 'cold' = ''
+  woke: '' | 'warm' | 'cold' | 'unlit' = ''
   get shovel() {
     return this.tool === 'shovel'
   }
@@ -201,7 +205,7 @@ export class Stay {
     switch (id) {
       case 'sleep':
       case 'refuge':
-        return 'Bis zum Morgen schlafen'
+        return 'Ins Bett legen'
       case 'drawer':
         return this.drawer ? 'Schublade schließen' : 'Schublade öffnen'
       case 'cupboard':
@@ -367,17 +371,20 @@ export class Stay {
   }
   sleep(s: Evening, place: 'sleep' | 'refuge', to: number) {
     const elapsed = until(this.time(s), to)
-    bank(s, elapsed)
+    const lit = s.fuel.hearth > 0
+    // Nobody feeds the stove by the lake during a night in Kaarna.
+    if (place === 'sleep') bank(s, elapsed)
     this.advance(s, elapsed)
     tick(s, elapsed)
     // Kaarna keeps its own small stove going.
-    this.woke = place === 'refuge' ? '' : s.warmth >= cosy ? 'warm' : s.warmth < 9 ? 'cold' : ''
+    this.woke = place === 'refuge' ? '' : s.warmth >= cosy ? 'warm' : s.warmth < 9 ? (lit ? 'cold' : 'unlit') : ''
     if (this.woke === 'warm' && elapsed > 1200) this.remember('warmnight')
     s.radio = 0
     this.spills.length = 0
     this.boots.reset()
     s.lamp = false
-    this.remember(place)
+    s.stale = true
+    if (place === 'refuge' || to === 9) this.remember(place)
     return elapsed
   }
 }

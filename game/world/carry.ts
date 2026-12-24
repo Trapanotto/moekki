@@ -713,7 +713,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       surface.position.y = -0.039 + 0.078 * fullness
       surface.rotation.set(-0.053 - 0.024 * bounce, 0, -cup.rotation.z + 0.027 * swing)
       surface.scale.z = 1.013 / Math.cos(surface.rotation.x)
-      steam(t, 0.51 * fullness)
+      steam(t, s.stale ? 0 : 0.51 * fullness)
       mug.hold(right, t, walk * 0.5 + run * 0.5)
     } else rest(1)
   }

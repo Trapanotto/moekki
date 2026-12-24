@@ -48,7 +48,8 @@ export class Float32BufferAttribute extends BufferAttribute {
     super(new Float32Array(arr), n)
   }
 }
-export type Bound = { center: Vector3; radius: number }
+// The box is a tighter second test for long walls and tall cells of trees.
+export type Bound = { center: Vector3; radius: number; box?: { center: Vector3; half: Vector3 } }
 export class Geometry {
   attributes: Record<string, BufferAttribute> = {}
   index?: BufferAttribute
@@ -93,10 +94,9 @@ export class Geometry {
       if (c < z) z = c
       if (c > Z) Z = c
     }
-    return (this.bounds = {
-      center: new Vector3((x + X) / 2, (y + Y) / 2, (z + Z) / 2),
-      radius: 0.5 * Math.hypot(X - x, Y - y, Z - z),
-    })
+    const center = new Vector3((x + X) / 2, (y + Y) / 2, (z + Z) / 2),
+      half = new Vector3((X - x) / 2, (Y - y) / 2, (Z - z) / 2)
+    return (this.bounds = { center, radius: Math.hypot(half.x, half.y, half.z), box: { center, half } })
   }
   computeVertexNormals() {
     const p = this.attributes.position

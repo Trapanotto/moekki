@@ -12,6 +12,8 @@ import {
   PointLight,
   Points,
   Scene,
+  ShaderMaterial,
+  Sprite,
   SurfaceMaterial,
   Texture,
   type Shader,
@@ -77,7 +79,8 @@ function frustum(vp: Matrix4, top = 1) {
     }
   return planes
 }
-const center = new Vector3()
+const center = new Vector3(),
+  corner = new Vector3()
 // Things smaller than about a pixel cost a draw call and show nothing. The
 // limit is the smallest visible radius at a distance of one metre.
 function inFrame(o: Mesh, planes: Vector4[], eye?: Vector3, limit = 0) {
@@ -97,6 +100,20 @@ function inFrame(o: Mesh, planes: Vector4[], eye?: Vector3, limit = 0) {
     )
   for (const p of planes) if (center.x * p.x + center.y * p.y + center.z * p.z + p.w < -radius) return false
   if (eye && radius < limit * Math.hypot(center.x - eye.x, center.y - eye.y, center.z - eye.z)) return false
+  // Shaders and streamed geometry may place their points elsewhere.
+  if (!b.box || radius < 1 || o instanceof Points || o instanceof Sprite || o.material instanceof ShaderMaterial) return true
+  if (o.geometry.attributes.position.version > 1) return true
+  const { half } = b.box
+  corner.copy(b.box.center).applyMatrix4(o.matrixWorld)
+  for (const p of planes) {
+    // Leave room for wind, fresh snow and footprints.
+    const reach =
+      0.5 +
+      half.x * Math.abs(p.x * m[0] + p.y * m[1] + p.z * m[2]) +
+      half.y * Math.abs(p.x * m[4] + p.y * m[5] + p.z * m[6]) +
+      half.z * Math.abs(p.x * m[8] + p.y * m[9] + p.z * m[10])
+    if (corner.x * p.x + corner.y * p.y + corner.z * p.z + p.w < -reach) return false
+  }
   return true
 }
 // Opaque surfaces with a transform of their own. Instanced stands of trees
@@ -135,7 +152,8 @@ export class Renderer {
     memory: Device['memory']
     reset: () => void
   }
-  shadowMap = { needsUpdate: true, animate: false }
+  // One bit per cached light: the moon, then the room lamps. True means all.
+  shadowMap: { needsUpdate: boolean | number; animate: boolean } = { needsUpdate: true, animate: false }
   toneMappingExposure = 1
   constructor({
     canvas,
@@ -480,7 +498,12 @@ export class Renderer {
       if (!shadow) {
         const v = view.elements,
           m = o.matrixWorld.elements
-        i.z = v[2] * m[12] + v[6] * m[13] + v[10] * m[14] + v[14]
+        // Walls and ground tiles share one origin. Their middle tells which
+        // of them is nearer. Blended things keep the order they were made for.
+        i.z =
+          i.style.transparent || !o.frustumCulled
+            ? v[2] * m[12] + v[6] * m[13] + v[10] * m[14] + v[14]
+            : v[2] * center.x + v[6] * center.y + v[10] * center.z + v[14]
       }
       queue.push(i)
     }
@@ -571,6 +594,7 @@ export class Renderer {
     this.collect(scene)
     this.lights.update(
       this.shadowMap.needsUpdate ? (v, p) => this.paint(v, p, camera.layers.mask, true, false) : undefined,
+      this.shadowMap.needsUpdate === true ? -1 : Number(this.shadowMap.needsUpdate),
     )
     this.lights.actors(
       this.shadowMap.animate && this.actors.length

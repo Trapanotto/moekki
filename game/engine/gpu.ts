@@ -26,7 +26,11 @@ void main(){
   vec2 slope=vec2(3.*(c-a)+10.*(f-d)+3.*(i-g),3.*(g-a)+10.*(h-b)+3.*(i-c))/32.;
   pixel=vec4(slope,dot(slope,slope),e);
 }`
-type Binding = { loc: WebGLUniformLocation; type: number; unit: number; last?: number | boolean }
+type Binding = { loc: WebGLUniformLocation; type: number; unit: number; last?: number | boolean; sent?: Float32Array }
+// Every room shader reads these. A fixed unit saves binding them again for
+// each program. WebGL 2 guarantees sixteen units.
+const shared = ['sunDepth', 'indoorDepth', 'environment', 'cabinField', 'saunaField', 'shoreField']
+const packed = new Float32Array(16)
 export class Program {
   gl: GL
   id: WebGLProgram
@@ -51,16 +55,19 @@ export class Program {
         .join('\n')
       throw Error('WebGL2 shader: ' + log + ' ' + gl.getProgramInfoLog(id))
     }
-    let unit = 0
     const total = gl.getProgramParameter(id, gl.ACTIVE_UNIFORMS) as number
-    for (let i = 0; i < total; i++) {
-      const { name, type } = gl.getActiveUniform(id, i)!
+    const samplers = [gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_2D_ARRAY_SHADOW] as number[]
+    const active = Array.from({ length: total }, (_, i) => gl.getActiveUniform(id, i)!)
+    const own = active.filter((u) => samplers.includes(u.type) && !shared.includes(u.name)).length
+    let unit = 0
+    for (const { name, type } of active) {
       if (type === gl.SAMPLER_3D || name === 'environment') this.volumes.push(name)
-      const sampler = type === gl.SAMPLER_2D || type === gl.SAMPLER_3D || type === gl.SAMPLER_2D_ARRAY_SHADOW
+      const sampler = samplers.includes(type)
+      const fixed = own <= 10 ? shared.indexOf(name) : -1
       this.bindings.set(name.replace(/\[0\]$/, ''), {
         loc: gl.getUniformLocation(id, name)!,
         type,
-        unit: sampler ? unit++ : -1,
+        unit: !sampler ? -1 : fixed >= 0 ? 10 + fixed : unit++,
       })
     }
   }
@@ -330,7 +337,8 @@ export class Device {
       b.last = value
       if (typeof value === 'boolean' || type === gl.INT) gl.uniform1i(loc, +value)
       else gl.uniform1f(loc, value)
-    } else if (value instanceof Matrix4) gl.uniformMatrix4fv(loc, false, value.elements)
+    } else if (this.known(b, value)) return
+    else if (value instanceof Matrix4) gl.uniformMatrix4fv(loc, false, value.elements)
     else if (value instanceof Vector3) gl.uniform3f(loc, value.x, value.y, value.z)
     else if (value instanceof Vector4) gl.uniform4f(loc, value.x, value.y, value.z, value.w)
     else if (value instanceof Color) gl.uniform3f(loc, value.r, value.g, value.b)
@@ -339,6 +347,38 @@ export class Device {
       if (type === gl.FLOAT_MAT4) gl.uniformMatrix4fv(loc, false, value)
       else gl.uniform4fv(loc, value)
     } else throw Error('Unsupported uniform ' + key)
+  }
+  // Whether the program already holds this vector or matrix.
+  private known(b: Binding, value: unknown) {
+    let from: ArrayLike<number> = packed,
+      n = 0
+    if (value instanceof Matrix4) {
+      from = value.elements
+      n = 16
+    } else if (value instanceof Float32Array) {
+      if (value.length > 16) return false
+      from = value
+      n = value.length
+    } else if (value instanceof Color) {
+      packed[0] = value.r
+      packed[1] = value.g
+      packed[2] = value.b
+      n = 3
+    } else if (value instanceof Vector2 || value instanceof Vector3 || value instanceof Vector4) {
+      packed[0] = value.x
+      packed[1] = value.y
+      n = 2
+      if (!(value instanceof Vector2)) packed[n++] = value.z
+      if (value instanceof Vector4) packed[n++] = value.w
+    } else return false
+    const sent = b.sent
+    if (sent?.length === n) {
+      let i = 0
+      while (i < n && sent[i] === from[i]) i++
+      if (i === n) return true
+      for (; i < n; i++) sent[i] = from[i]
+    } else b.sent = Float32Array.from(from).slice(0, n)
+    return false
   }
   private upload(a: BufferAttribute, target: number) {
     const gl = this.gl

@@ -86,12 +86,14 @@ ${s.fragmentShader}`
       vec3 at=worldSurface*.9;
       texel.rgb=texture(map,at.zy).rgb*side.x+texture(map,at.xz).rgb*side.y+texture(map,at.xy).rgb*side.z;
       float rubble=texture(map,worldSurface.xz*.31+worldSurface.y*.2).g-.5;
-      float cover=smoothstep(.34,.72,vColor.r+.5*rubble+.42*(texel.g-.5)+.3*(crumbs.r-.62));
+      // Powder clings to what faces the sky. A steep flank stays bare.
+      float ledge=vColor.r-.55*(1.-smoothstep(.05,.42,normalize(worldNormal).y));
+      float cover=smoothstep(.34,.6,ledge+.5*rubble+.42*(texel.g-.5)+.3*(crumbs.r-.62));
       // Lichen, rime in the pits, and a paler, frosted upper edge.
       vec3 stone=texel.rgb*vec3(1.42,1.45,1.5)*(.72+.75*(rubble+.5))+vec3(.05,.058,.07)*vColor.r;
-      diffuseColor.rgb=mix(stone,vec3(.79,.87,.965)*(.61+.34*crumbs.g+.22*soft),cover);`,
+      diffuseColor.rgb=mix(stone,vec3(.72,.81,.93)*(.5+.34*crumbs.g+.24*soft),cover);`,
       )
-      .replace('/*finish*/', '/*finish*/\n vec3 facet=cross(dFdx(worldSurface),dFdy(worldSurface));\n facet*=sign(dot(facet,worldNormal))*inversesqrt(max(1.e-20,dot(facet,facet)));\n surfaceNormal=normalize(surfaceNormal+.4*max(0.,1.-vColor.r)*(facet-normalize(worldNormal)));\n grain=mix(grain,.97,cover);\n float lumps=cover*(.007*crumbs.g+.03*soft);\n surfaceNormal=raisedNormal(normalize(mix(surfaceNormal,normalize(worldNormal),.8*cover)),vec2(dFdx(lumps),dFdy(lumps)),.43);')
+      .replace('/*finish*/', '/*finish*/\n vec3 facet=cross(dFdx(worldSurface),dFdy(worldSurface));\n facet*=sign(dot(facet,worldNormal))*inversesqrt(max(1.e-20,dot(facet,facet)));\n surfaceNormal=normalize(surfaceNormal+.4*max(0.,1.-vColor.r)*(facet-normalize(worldNormal)));\n grain=mix(grain,.97,cover);\n float lumps=cover*(.012*crumbs.g+.06*soft);\n surfaceNormal=raisedNormal(normalize(mix(surfaceNormal,normalize(worldNormal),.9*cover)),vec2(dFdx(lumps),dFdy(lumps)),.43);')
   }
   settled.set(rock, mat)
   return mat
@@ -161,7 +163,7 @@ export function boulder(
     broad = 0.74 + 0.24 * rand(),
     // Little stones hardly show. Their snow and the ground are one cover.
     small = Math.max(0, 1 - r / 0.42),
-    bare = 0.1 + 0.42 * rand() - 0.34 * small
+    bare = 0.2 + 0.34 * rand() - 0.95 * small
   const leeX = Math.cos(lee),
     leeZ = Math.sin(lee)
   for (let k = 0; k < count; k++) {
@@ -175,10 +177,10 @@ export function boulder(
       0.13 * Math.sin(px * 2.3 + pz * 1.4 + seed * 1.3) +
       0.12 * Math.sin(px * 4.1 + py * 1.7 + seed) * Math.cos(pz * 3.8 - 2.9 * py) +
       0.05 * Math.sin(9 * px + 5 * pz + 7 * py + seed)
-    const load = Math.max(0, Math.min(1, (py + 0.36 * down - bare + 0.34) / 0.6))
+    const load = Math.max(0, Math.min(1, (py + 0.3 * down - bare + 0.2) / 0.4))
     const depth = load * load * (3 - 2 * load)
     // The apron widens towards the ground, mostly out of the wind.
-    const foot = Math.max(0, 1 - Math.abs(py + 0.08) / 0.42) * Math.max(0, 0.35 + 0.65 * down)
+    const foot = Math.max(0, 1 - Math.abs(py + 0.08) / 0.42) * Math.max(small, 0.35 + 0.65 * down)
     const swell =
       1 +
       (0.09 +
@@ -190,7 +192,7 @@ export function boulder(
       0.05 * depth * Math.sin(7.3 * px + 5.1 * pz + seed) * Math.sin(6.1 * pz - 4.2 * px + seed * 2)
     const f = chip + (1 - chip) * 0.4 * depth
     position[i] = px * f * swell * r
-    position[i + 1] = (py * f * tall + 0.17 * depth * Math.max(0.15, py)) * r
+    position[i + 1] = (py * f * tall + (0.3 - 0.1 * small) * depth * Math.max(0.3, py)) * r
     position[i + 2] = pz * f * swell * r * broad
     uv[k * 2] = (px + pz * 0.4) * r * 0.8 + seed
     uv[k * 2 + 1] = (py - pz * 0.75) * r * 0.7 + seed
@@ -203,5 +205,5 @@ export function boulder(
   // One smooth hull. The shader restores the facets where the rock is bare.
   g.setIndex(index)
   g.computeVertexNormals()
-  b.add(g, snowed(palette), x, y, z, 0, rand() * 1.2 - 0.6)
+  b.add(g, snowed(palette), x, y - 0.3 * small * r, z, 0, rand() * 1.2 - 0.6)
 }

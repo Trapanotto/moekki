@@ -131,7 +131,7 @@ export function inspection(canvas: HTMLCanvasElement, materials: Palette) {
     lamp.burn(t, s.lamp)
     oil.intensity = s.lamp ? 0.142 + 0.018 * Math.sin(8.7 * t) : 0
     rim.intensity = selected === 'lamp' ? 2.19 : 1.21
-    if (selected === 'coffee') mug.steam(t, s.coffee * 0.132)
+    if (selected === 'coffee') mug.steam(t, s.stale ? 0 : s.coffee * 0.132)
     renderer.shadowMap.needsUpdate = true
     renderer.render(scene, camera)
   }

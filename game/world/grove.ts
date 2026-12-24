@@ -149,17 +149,17 @@ export function snowAtlas(p: Palette) {
       // Snow compressed by boots darkens between the broken, upturned
       // edges of the tread. A centimetre of relief is enough at this scale.
       float edge=foot.a*(foot.r-.35-.49*lane+.19*lip);
-      vec3 stampColor=vec3(.259,.353,.5)+foot.r*1.215;
+      vec3 stampColor=vec3(.5,.6,.74)+foot.r*.78;
       // Dark flecks in compressed ice and the loose powder deposited
       // alongside the blade occupy separate mask channels.
       vec3 iceTint=mix(vec3(.46,.56,.67),vec3(.233,.207,.19),1.-smoothstep(.42,.637,crust));
       stampColor=mix(stampColor,iceTint,lane);
       stampColor=mix(stampColor,vec3(1.21,1.27,1.34),lip);
       diffuseColor.rgb*=mix(vec3(1.),stampColor,foot.a);
-      diffuseColor.rgb*=1.+nearSnow*(crust-.66)*.78;
+      diffuseColor.rgb*=1.+nearSnow*(crust-.66)*.3;
       diffuseColor.rgb*=mix(vec3(1.),vec3(.899,.93,.969),compacted);
       diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.62,.72),glaze)*(1.-.41*wet);
-      float reliefHeight=nearSnow*(edge*(.018+.011*mantle.x)+(.0045*crust+.0012*dust.r)*(1.-.68*compacted))*(1.-.72*wet);
+      float reliefHeight=nearSnow*(edge*(.027+.013*mantle.x)+(.0082*crust+.0022*dust.r)*(1.-.68*compacted))*(1.-.72*wet);
       // Beyond the reach of single grains, wind crust and soft pockets
       // still break up an open slope. Mipmaps fade them with distance.
       vec2 windward=vec2(soil.x*.83+soil.y*.56,soil.y*.83-soil.x*.56);
@@ -173,7 +173,8 @@ export function snowAtlas(p: Palette) {
       vec2 rise=vec2(
         .052*(texture(map,crestA+vec2(span*.055,0.)).r-sastrugi)+.03*(texture(map,crestB+vec2(span*.017,0.)).g-scour),
         .078*(texture(map,crestA+vec2(0.,span*.19)).r-sastrugi)+.042*(texture(map,crestB+vec2(0.,span*.043)).g-scour))/span;
-      float open=smoothstep(3.,11.,length(vViewPosition))*(1.-.8*compacted);
+      rise*=1.7;
+      float open=smoothstep(2.,8.,length(vViewPosition))*(1.-.8*compacted);
       // Overlapping, half-filled footprints break up the trodden floor.
       vec2 tread=soil*vec2(.61,.53)+.09*flow;
       float hollow=texture(map,tread).g;
@@ -185,7 +186,7 @@ export function snowAtlas(p: Palette) {
       diffuseColor.rgb*=1.+trodden*(.34*(steps-.62));
       vec2 broadSlope=open*vec2(dot(rise,dFdx(windward)),dot(rise,dFdy(windward)))
         +vec2(dot(pressed,dFdx(soil)),dot(pressed,dFdy(soil)));
-      diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.9,.93,.97),vec3(1.03,1.03,1.02),smoothstep(.42,.8,.5*sastrugi+.5*scour)),open);
+      diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.95,.966,.988),vec3(1.02,1.02,1.015),smoothstep(.42,.8,.5*sastrugi+.5*scour)),open);
       // Tiny facets fixed in world space glint only near their reflection angle.
       vec2 facet=soil*89.;
       vec2 iceCell=floor(facet);
@@ -201,7 +202,7 @@ export function snowAtlas(p: Palette) {
       vec3 facetNormal=normalize(vec3(fract(rnd.xz)-.5,1.).xzy);
       float matchAngle=max(.0,dot(facetNormal,normalize(eyeDir+sunAxis)));
       float glitter=pow(matchAngle,186.);
-      float crystal=nearSnow*(1.-compacted)*spark*glitter*smoothstep(.32,.83,seed)/(1.+px*px);
+      float crystal=(1.-smoothstep(12.,34.,length(vViewPosition)))*(1.-compacted)*spark*glitter*smoothstep(.32,.83,seed)/(1.+px*px);
       `,
         )
         .replace(
@@ -277,8 +278,14 @@ export async function grove(
       tile.bounds = {
         center: new Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
         radius: Math.hypot(x1 - x0, y1 - y0, z1 - z0) * 0.5 + 0.12,
+        box: {
+          center: new Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
+          half: new Vector3((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2),
+        },
       }
       const terrain = new Mesh(tile, mat)
+      // Its shader is the dearest of all. Let everything else cover it first.
+      terrain.renderOrder = 1
       terrain.receiveShadow = true
       scene.add(terrain)
     }
@@ -548,6 +555,7 @@ export async function grove(
   isle.computeVertexNormals()
   const islandSurface = new Mesh(isle, mat)
   islandSurface.receiveShadow = true
+  islandSurface.renderOrder = 1
   scene.add(islandSurface)
   await pause(0.95)
   // Bin the static occluders to keep construction linear in the mesh size.

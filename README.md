@@ -27,7 +27,7 @@ Der Build erzeugt die Website in `dist` und die eigenständige HTML-Datei mit ei
 - **Westen** · Am Kap steht ein offener Unterstand mit Blick auf den See. Hinter der Landzunge biegt ein Waldweg Richtung Kaarna ab.
 - **Süden** · Folge dem mittleren Pfad bergauf. Vom Steinmann siehst du über die Dächer bis zur Leuchtfeuerinsel. Auf der Ostseite der Anhöhe beginnt der zweite Weg nach Kaarna.
 - **Osten** · Hinter dem Wald liegt der Oststeg. Auf der Bank kannst du sitzen, Kaffee trinken und angeln.
-- **Norden** · Steige am Hüttensteg ins Boot und rudere mit **W** geradeaus. Am Anleger drückst du **E**, um an Land zu gehen. Schau für die Rückfahrt auf das Boot, steig mit **E** ein und rudere nach Süden oder kehre mit **E** direkt zur Hütte zurück. Schwimmst du statt zu rudern, bleibt das Boot liegen. In der nächsten Nacht rudert es ein Nachbar zurück. Neben der Tür des Leuchtturms hängt ein Kasten mit einem Gästebuch. Mit **E** trägst du dich einmal am Tag ein.
+- **Norden** · Steige am Hüttensteg ins Boot und rudere mit **W** geradeaus. Am Anleger drückst du **E**, um an Land zu gehen. Schau für die Rückfahrt auf das Boot, steig mit **E** ein und rudere nach Süden oder kehre mit **E** direkt zur Hütte zurück. Schwimmst du statt zu rudern, bleibt das Boot liegen. In der nächsten Nacht rudert es ein Nachbar zurück. Neben der Tür des Leuchtturms hängt ein Kasten mit einem Gästebuch. Mit **E** schlägst du es auf und trägst einmal am Tag einen Satz ein. Manchmal antwortet jemand.
 
 ## Dein erster Abend
 
@@ -47,11 +47,11 @@ Die Seehütte kühlt aus, wenn der Kamin nicht brennt, bei offener Tür besonder
 1. **Spalten** · Neben dem Hackklotz liegen anfangs fünf Stammstücke. Jedes ergibt zwei Scheite.
 2. **Holz holen** · Ist der Vorrat aufgebraucht, fährst du mit dem Schneemobil in den Wald und fällst mit der Axt (**X**) einen Baum. Steht das Schneemobil höchstens elf Meter entfernt, lädst du die Stammstücke mit **E** auf. Es trägt sechs Stück. Steig in der Nähe des Hackklotzes ab, dann werden sie abgeladen.
 3. **Holzkorb füllen** · Schau auf den Ständer neben dem Kamin und drücke **E**. Du legst alle Scheite hinein oder nimmst mit leeren Armen bis zu vier heraus. Er fasst 14.
-4. **Warm schlafen** · Beim Schlafen legt der brennende Kamin aus dem Korb nach. Ein Scheit hält nachts anderthalb Stunden. Für die Nacht von 18:00 bis 09:00 Uhr reichen zehn. Am Bett steht, wie lange das Holz reicht. Geht das Feuer aus, wachst du durchgefroren auf und rennst langsamer, bis du dich aufgewärmt hast.
+4. **Warm schlafen** · Beim Schlafen legt der brennende Kamin aus dem Korb nach. Ein Scheit hält nachts anderthalb Stunden. Für die Nacht von 18:00 bis 09:00 Uhr reichen zehn. Am Bett steht, wie lange das Holz reicht. Eine Nacht in Kaarna verbraucht kein Holz aus der Seehütte. Kaffee in der Tasse wird über Nacht kalt. Geht das Feuer aus, wachst du durchgefroren auf und rennst langsamer, bis du dich aufgewärmt hast.
 
-Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes ansteht. Es sammelt 30 Augenblicke. Was du noch nicht erlebt hast, steht blasser in der Liste. Jeder neue Eintrag meldet sich kurz am oberen Bildrand.
+Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes ansteht. Es sammelt 33 Augenblicke. Was du noch nicht erlebt hast, steht blasser in der Liste. Jeder neue Eintrag meldet sich kurz am oberen Bildrand.
 
-Setz dich aufs Sofa oder ans Fenster und schlag mit **R** ein Buch auf. Sechs kurze Kapitel liegen bereit.
+Setz dich aufs Sofa oder ans Fenster und schlag mit **R** ein Buch auf. Sechs kurze Kapitel liegen bereit. Mit **R** oder den Pfeiltasten blätterst du um. Hast du Kaffee dabei, trinkst du mit **F** beim Lesen einen Schluck.
 
 ## Gegenstände und Ausrüstung
 
@@ -67,7 +67,7 @@ Setz dich aufs Sofa oder ans Fenster und schlag mit **R** ein Buch auf. Sechs ku
 
 ## Mit dem Schneemobil auf die Anhöhe
 
-Dreh dich am Start nach rechts. Beim Wegweiser steht ein rotes Schneemobil. Geh nah an den Sitz und drücke **E**. Die Instrumente leuchten auf. Der Hang vor dir führt in Richtung Anhöhe. Mit **K** öffnest du die Wanderkarte. Ein roter Punkt zeigt den aktuellen Parkplatz. Mit gedrückter **Umschalttaste** erreichst du auf dem Moor rund 55 km/h. Über Schanzen und steile Kuppen hebt das Schneemobil ab. Streifst du mit einer Kufe einen Baum, lenkt er dich ab. Bei einem frontalen Aufprall federt es zurück. Das Tagebuch merkt sich deinen weitesten Sprung. An den Wegweisern „SUO“ am Ostufer und „METSÄ“ am Westhang startet eine Uhr. Fahr ohne abzusteigen durch Moor und Wald bis zum anderen Ende, dann steht deine Zeit im Tagebuch. Der Browser speichert den Standort auch dann, wenn du den Abend während der Fahrt beendest.
+Dreh dich am Start nach rechts. Beim Wegweiser steht ein rotes Schneemobil. Geh nah an den Sitz und drücke **E**. Die Instrumente leuchten auf. Der Hang vor dir führt in Richtung Anhöhe. Mit **K** öffnest du die Wanderkarte. Ein roter Punkt zeigt den aktuellen Parkplatz. Mit gedrückter **Umschalttaste** erreichst du auf dem Moor rund 55 km/h. Über Schanzen und steile Kuppen hebt das Schneemobil ab. Streifst du mit einer Kufe einen Baum, lenkt er dich ab. Bei einem frontalen Aufprall federt es zurück. Das Tagebuch merkt sich deinen weitesten Sprung. An den Wegweisern „SUO“ am Ostufer und „METSÄ“ am Westhang startet eine Uhr. Fahr ohne abzusteigen durch Moor und Wald bis zum anderen Ende, dann steht deine Zeit im Tagebuch. Halte dort kurz an, um auch den Rückweg zu messen. Der Browser speichert den Standort auch dann, wenn du den Abend während der Fahrt beendest.
 
 ![Blick über den beleuchteten Lenker zum Höhenweg](docs/lenker.jpg)
 
@@ -92,6 +92,7 @@ Die Buchstabentasten lassen sich unter **Steuerung → Tasten belegen** tauschen
 | G oder rechte Maustaste halten | Gegenstand frei bewegen |
 | Mausrad, Umschalt + Mausrad | Beim Greifen den Abstand ändern oder drehen |
 | R auf dem Sofa oder am Fenster | Ein Buch aufschlagen |
+| R auf der Saunabank | Aufguss |
 | R, F beim Angeln | Auswerfen, zum Einholen halten, Fisch freilassen oder mitnehmen |
 | H | Anzeigen ausblenden oder einblenden |
 | W und S, A und D im Boot | Rudern und steuern |

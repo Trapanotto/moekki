@@ -41,7 +41,7 @@ export class LightRig {
     // Layer four is animated independently of the four static room lights.
     this.indoorDepth = new ShadowArray(gl, indoorSize, 5)
   }
-  update(shadow?: (view: Matrix4, projection: Matrix4) => void) {
+  update(shadow?: (view: Matrix4, projection: Matrix4) => void, layers = -1) {
     const store = (i: number, l: DirectionalLight | SpotLight, p: Matrix4, v: Matrix4) => {
       const s = l.shadow
       const target = i ? this.indoorDepth : this.sunDepth
@@ -55,7 +55,7 @@ export class LightRig {
     this.groundLight.set(this.sky.groundColor).multiplyScalar(this.sky.intensity)
     this.sunTint.set(this.sun.color).multiplyScalar(this.sun.intensity)
     this.sunAxis.copy(this.sun.position).normalize()
-    if (shadow) {
+    if (shadow && layers & 1) {
       const { near, far, right, top } = this.sun.shadow.camera
       const p = new Matrix4()
         .makeScale(1 / right, 1 / top, -2 / (far - near))
@@ -80,7 +80,7 @@ export class LightRig {
           axis = target.clone().sub(p).normalize()
         this.axes.set([axis.x, axis.y, axis.z, Math.cos(l.angle)], i * 4)
         this.cones.set([Math.cos(l.angle * (1 - l.penumbra)), layer, 0, 0], i * 4)
-        if (shadow) {
+        if (shadow && layers & (1 << layer)) {
           const { near, far } = l.shadow.camera
           store(layer, l, new Matrix4().perspective((360 * l.angle) / Math.PI, 1, near, far), look(p, target))
         }

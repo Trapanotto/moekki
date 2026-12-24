@@ -132,6 +132,15 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       float extent=smoothstep(-.083,.147,height)*(1.-smoothstep(.72,2.33,height));
       return beam*extent*smoothstep(0.,.52,t)/(1.+1.67*height*height);
     }
+    // One where the ray crosses a room before it stops. The mist on the lake
+    // lies behind its panes, which are darkened for the lamp light inside.
+    float crosses(vec3 pos,vec3 ray,float stop,vec3 middle,vec3 extent){
+      vec3 k=1./(abs(ray)+1.e-5)*(step(0.,ray)*2.-1.);
+      vec3 a=(middle-pos)*k,b=extent*abs(k);
+      vec3 near=a-b,far=a+b;
+      float enter=max(near.x,max(near.y,near.z)),leave=min(far.x,min(far.y,far.z));
+      return step(enter,leave)*step(0.,leave)*step(enter,stop);
+    }
     vec3 atmosphere(vec3 p,vec3 c){
       vec3 pos=cameraPose[3].xyz;
       float stop=length(p);
@@ -176,6 +185,8 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
         float layer=exp(-abs(at.y-fogHeight)*.88);
         float cloudPatch=.69+.2*sin(at.x*.91-drift*.193)+.11*cos(at.x*1.65+at.z*.86+drift*.31);
         float mist=layer*cloudPatch*(.43+.27*depth)*smoothstep(6.,39.,stop)*smoothstep(7.,16.,-at.z);
+        mist*=1.-.94*max(crosses(pos,ray,stop,vec3(-2.2,1.6,-6.1),vec3(2.1,1.2,1.7)),
+          crosses(pos,ray,stop,vec3(5.4,1.7,0.),vec3(4.5,1.4,2.7)));
         c=mix(c,vec3(.126,.231,.316),mist);
       }
       return c;
@@ -200,6 +211,8 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       const float g=.78;
       float phase=.0796*(1.-g*g)/pow(1.+g*g-2.*g*cosine,1.5);
       vec3 glow=haze.rgb*1.06+sunTint*phase*.09*(1.-.8*weather.x);
+      optical*=1.-.94*max(crosses(pos,ray,stop,vec3(-2.2,1.6,-6.1),vec3(2.1,1.2,1.7)),
+        crosses(pos,ray,stop,vec3(5.4,1.7,0.),vec3(4.5,1.4,2.7)));
       return mix(c,glow,(1.-exp(-optical))*outside);
     }
     // Horizon-based ambient visibility. Two slices through the hemisphere

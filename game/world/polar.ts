@@ -246,7 +246,7 @@ export function heavens(scene: Scene, sky: Texture) {
         base=mix(vec3(dot(base,vec3(.21,.71,.08))),base,.56)*vec3(.49,.52,.6)+vec3(.001,.004,.009);
         base*=1.-.46*smoothstep(.075,.51,el);
         base+=vec3(.07,.03,.016)*exp(-abs(el-.02)*15.)*max(0.,cos(a+.48));
-        base+=nightSky(d,el);
+        base+=nightSky(d,el)*(1.-daylight.x);
         base=lunar(d,base);
         base*=1.-.54*daylight.z;
         // Wind-sheared high cloud, low on the horizon, picks up the last rose light.

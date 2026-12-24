@@ -233,7 +233,7 @@ export function rituals(
       // meniscus just below the lip even during the first, fullest sip.
       surface.scale.z = 1.013 / Math.cos(surface.rotation.x)
       surface.position.y = Math.min(height, 0.053 - 0.056 * Math.abs(Math.tan(surface.rotation.x)))
-      steam(t, 0.51 * fullness)
+      steam(t, s.stale ? 0 : 0.51 * fullness)
       hold(right, t, lift)
     }
     if (pouring) {

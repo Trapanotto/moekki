@@ -527,21 +527,29 @@ export class Player {
   }
   // Watch a moving animal for a moment. Crossing its path or standing on
   // the far side of a cabin does not create a journal entry.
-  observe(animals: readonly { x: number; z: number }[], dt: number) {
+  private sees(x: number, z: number, height: number, range: number) {
     const v = this.renderView(1)
-    if (this.s.memories.includes('reindeer') || v.mode !== 'walk') return false
-    const found = animals.some((a) => {
-      const dx = a.x - v.x,
-        dz = a.z - v.z,
-        dy = floor(a.x, a.z) + 0.91 - v.y
-      const d = Math.hypot(dx, dy, dz)
-      const aim = -(Math.sin(v.yaw) * dx + Math.cos(v.yaw) * dz) * Math.cos(v.pitch) + dy * Math.sin(v.pitch)
-      return (
-        d < 7.8 &&
-        aim > d * Math.cos((v.fov * Math.PI) / 550) &&
-        this.world.visible(v.x, v.z, a.x, a.z, this.s, 'reindeer')
-      )
-    })
+    const dx = x - v.x,
+      dz = z - v.z,
+      dy = floor(x, z) + height - v.y
+    const d = Math.hypot(dx, dy, dz)
+    const aim = -(Math.sin(v.yaw) * dx + Math.cos(v.yaw) * dz) * Math.cos(v.pitch) + dy * Math.sin(v.pitch)
+    return (
+      d < range &&
+      aim > d * Math.cos((v.fov * Math.PI) / 550) &&
+      this.world.visible(v.x, v.z, x, z, this.s, 'animal')
+    )
+  }
+  private sighting = { fox: 0, hare: 0 }
+  // A small animal in the middle of the view. True once it has been watched.
+  spot(kind: 'fox' | 'hare', x: number, z: number, dt: number) {
+    const seen = this.view.mode === 'walk' && this.sees(x, z, 0.24, kind === 'fox' ? 17 : 12)
+    this.sighting[kind] = seen ? this.sighting[kind] + dt : 0
+    return this.sighting[kind] > 0.8
+  }
+  observe(animals: readonly { x: number; z: number }[], dt: number) {
+    if (this.s.memories.includes('reindeer') || this.view.mode !== 'walk') return false
+    const found = animals.some((a) => this.sees(a.x, a.z, 0.91, 7.8))
     this.watching = found ? this.watching + dt : 0
     if (this.watching < 1.25) return false
     remember(this.s, 'reindeer')
@@ -592,7 +600,7 @@ export class Player {
     if (mode === 'dip') return this.landfall() ? 'Aus dem See steigen' : ''
     if (mode === 'ride')
       return Math.abs(this.sled.pose.speed) > 0.25 ? '' : 'Absteigen'
-    if (mode !== 'walk') return 'Aufstehen'
+    if (mode !== 'walk') return this.fishing.active ? '' : 'Aufstehen'
     const id = this.focus()
     if (id === 'boat' && !this.boatHere)
       return this.view.z < -40 ? 'Das Boot liegt am Hüttensteg' : 'Das Boot liegt noch an der Insel'
@@ -606,7 +614,10 @@ export class Player {
   }
   // A neighbour rows the boat back while everybody sleeps.
   returnBoat() {
-    if (this.view.z > -40) this.view.boat = mooring()
+    if (this.view.z <= -40) return false
+    const away = !this.boatHere
+    this.view.boat = mooring()
+    return away
   }
   private canLand() {
     return !this.departing && inReach(this.view.boat[0], this.view.boat[1])
@@ -680,11 +691,16 @@ export class Player {
     this.rowing = 0
     this.stop()
   }
-  interact(shortcut?: 'sip' | 'lamp') {
+  interact(shortcut?: 'sip' | 'lamp' | 'ladle') {
     const v = this.view
     if (this.photo || this.timer > 0 || this.aloft) return
     if (v.mode === 'ride' && shortcut) return 'Steige zuerst vom Schneemobil ab.'
     if (!shortcut && v.mode === 'walk' && this.extraFocus() === 'snowmobile') return this.mount()
+    if (!shortcut && (v.mode === 'pier' || v.mode === 'jetty')) {
+      const { phase } = this.fishing
+      if (phase === 'catch') return void this.fishing.press(v.mode, this.s.fish < 3)
+      if (phase === 'fight' || phase === 'reel') return 'Erst den Fisch einholen.'
+    }
     if (!shortcut && v.mode !== 'walk') {
       this.action = undefined
       const vehicle = v.mode === 'ride',
@@ -721,7 +737,9 @@ export class Player {
     this.timer = duration(intent)
     if (contact(intent) > 0) {
       const cancel = this.effect(intent.id, intent.variant)
-      this.pending = { origin: this.anchor(), cancel: typeof cancel === 'function' ? cancel : undefined }
+      // Seated players move their hands from the seat, not from where they stood.
+      const { x, z, yaw, pitch } = v
+      this.pending = { origin: { x, z, yaw, pitch }, cancel: typeof cancel === 'function' ? cancel : undefined }
       return
     }
     const out = commit(this.s, intent)
@@ -758,6 +776,13 @@ export class Player {
     this.timer = 0
     return true
   }
+  // Hot coffee works from the inside.
+  savour(message?: string) {
+    if (this.s.stale) return message
+    if (this.chill > 0.12) message = 'Die Wärme kommt zurück'
+    this.chill = Math.max(0, this.chill - 0.25)
+    return message
+  }
   private advanceGesture(dt: number) {
     const a = this.action
     this.timer = Math.max(0, this.timer - dt)
@@ -778,9 +803,7 @@ export class Player {
       if (duration(a) - this.timer + 1e-9 >= contact(a)) {
         this.pending = undefined
         this.notice = commit(this.s, a).message
-        // Hot coffee works from the inside.
-        if (a.id === 'sip' && this.chill > 0.12) this.notice = 'Die Wärme kommt zurück'
-        if (a.id === 'sip') this.chill = Math.max(0, this.chill - 0.25)
+        if (a.id === 'sip') this.notice = this.savour(this.notice)
         this.onCommit()
       }
     }
@@ -875,9 +898,12 @@ export class Player {
     }
     if (v.mode !== 'walk') {
       const [x, y, z] = seats[v.mode]
-      v.x = approach(v.x, x, 9, dt)
-      v.z = approach(v.z, z, 9, dt)
-      v.y = approach(v.y, y, 9, dt)
+      // Lean over to the stove to pour from the bench.
+      const lean = this.action?.id === 'ladle' && this.timer > 0.4 ? 0.5 : 0
+      const ease = this.action?.id === 'ladle' ? 5 : 9
+      v.x = approach(v.x, x - lean, ease, dt)
+      v.z = approach(v.z, z - lean * 0.24, ease, dt)
+      v.y = approach(v.y, y - lean * 0.2, ease, dt)
       return
     }
     const len = Math.hypot(f, h)

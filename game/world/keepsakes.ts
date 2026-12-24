@@ -333,7 +333,10 @@ export function keepsakes(scene: Scene, p: Palette, grounds: Grounds) {
   b.stick(p.brass, [0.13, 0.556, 0.131], [0.243, 0.556, 0.131], 0.006)
   b.board(p.brass, 0.229, 0.555, 0.145, 0.018, 0.009, 0.024, 0.002)
   const drawer = b.finish(cabinet, false)
-  cabinet.traverse((node) => node.layers.set(1))
+  cabinet.traverse((node) => {
+    node.layers.set(1)
+    node.layers.enable(3)
+  })
   let open = -1,
     extended = -1,
     swing = 0,

@@ -472,7 +472,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         pail.clock.value = t
       }
       if (key === 'coffee') {
-        cup.steam(t, 0.114 * liquids.coffee.level)
+        cup.steam(t, s.stale ? 0 : 0.114 * liquids.coffee.level)
       }
     }
     oil.intensity = stay.placed.lamp ? 1.81 : 0

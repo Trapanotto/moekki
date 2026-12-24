@@ -59,29 +59,34 @@ export const allKinds = (r: Records) => kinds.every((k) => r.fish[k][0] > 0)
 export function leapt(r: Records, metres: number) {
   const far = Math.round(metres)
   if (far < 4) return
-  if (far <= Math.round(r.jump)) return 'Sprung · ' + far + ' m'
+  if (far <= Math.round(r.jump)) return
   const first = !r.jump
   r.jump = metres
-  return (first ? 'Sprung · ' : 'Weitester Sprung · ') + far + ' m'
+  return (first ? 'Erster Sprung · ' : 'Weitester Sprung · ') + far + ' m'
 }
 export const stopwatch = (seconds: number) =>
   Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
-export function lapped(r: Records, seconds: number) {
+export function lapped(r: Records, seconds: number, west = true) {
   const best = !r.lap || seconds < r.lap
   const first = !r.lap
   if (best) r.lap = seconds
-  return (best && !first ? 'Bestzeit durch Moor und Wald · ' : 'Durch Moor und Wald · ') + stopwatch(seconds)
+  return 'Am ' + (west ? 'Westhang' : 'Ostufer') + ' angekommen · ' + (best && !first ? 'Bestzeit ' : '') + stopwatch(seconds)
 }
 export const guestbook = [
   '1974 · Eis bis zum Steg. Kaffee war gut.',
   '1988 · Drei Tage Sturm, dann Stille.',
   '2011 · Wieder hier. Das Licht brennt noch.',
 ]
-export function sign(r: Records, day: number, clock: string, frost: number, sky: string) {
+export const lines = ['Still hier. Genau richtig.', 'Der Kaffee war noch warm.', 'Ich komme wieder.']
+// Somebody reads the first entry and leaves a line below it.
+export const reply = (r: Records, day: number) =>
+  r.log.length === 1 && r.signed < day ? ['Das Licht lasse ich an. A.'] : []
+export function sign(r: Records, day: number, clock: string, frost: number, sky: string, line = '') {
   if (r.signed === day) return false
+  r.log.push(...reply(r, day))
   r.signed = day
-  r.log.push('Tag ' + day + ' · ' + clock + ' · ' + String(frost).replace('-', '−') + ' °C · ' + sky)
-  if (r.log.length > 8) r.log.shift()
+  r.log.push('Tag ' + day + ' · ' + clock + ' · ' + String(frost).replace('-', '−') + ' °C · ' + sky + (line && ' · ' + line))
+  r.log = r.log.slice(-8)
   return true
 }
 export function summary(r: Records) {
@@ -123,7 +128,8 @@ export class Course {
   update(x: number, z: number, speed: number, dt: number): 'start' | number | undefined {
     const inside = (i: number) => Math.hypot(x - gates[i].x, z - gates[i].z) < gates[i].r
     const last = gates.length - 1
-    if (this.home >= 0 && !inside(this.home)) this.home = -1
+    // Stopping at the far end opens the gate for a timed way back.
+    if (this.home >= 0 && (!inside(this.home) || speed < 1)) this.home = -1
     for (const end of [0, last])
       if (inside(end) && this.next !== end && this.home !== end) {
         this.way = end ? -1 : 1

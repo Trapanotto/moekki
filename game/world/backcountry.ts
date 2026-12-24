@@ -265,13 +265,31 @@ export function backcountry(
       transformed.y=(transformed.y+.5)*(1.-.84*far)-.5;`,
     )
   }
-  const trunks = new InstancedMesh(new CylinderGeometry(0.013, 0.131, 1, 7), pole, trees.length)
+  // Trees are grouped by place, so stands behind the viewer need no drawing.
+  const post = new CylinderGeometry(0.013, 0.131, 1, 7)
+  type Stand = { trunks: InstancedMesh; far: InstancedMesh }
+  const cell = (x: number, z: number) => Math.floor(x / 32) + ',' + Math.floor(z / 32)
+  const groups = new Map<string, Tree[]>()
+  const seat = new Map<Tree, number>()
+  for (const t of trees) {
+    const id = cell(t.x, t.z)
+    if (!groups.has(id)) groups.set(id, [])
+    seat.set(t, groups.get(id)!.push(t) - 1)
+  }
   const card = new PlaneGeometry(1, 1, 2, 2)
   const v = card.attributes.position
   for (let i = 0; i < v.count; i++)
     v.setXYZ(i, v.getX(i), v.getY(i) + 0.5, 0.12 * Math.cos(v.getX(i) * Math.PI) * (0.5 - v.getY(i)))
-  const far = new InstancedMesh(card, distant, 2 * trees.length)
-  const close = new InstancedMesh(crown(), near, 400)
+  const stands = new Map<string, Stand>()
+  for (const [id, list] of groups)
+    stands.set(id, {
+      trunks: new InstancedMesh(post, pole, list.length),
+      far: new InstancedMesh(card, distant, 2 * list.length),
+    })
+  const standOf = (t: Tree) => stands.get(cell(t.x, t.z))!
+  // Detailed crowns around the walker, sorted by compass direction.
+  const whorls = crown()
+  const close = Array.from({ length: 8 }, () => new InstancedMesh(whorls, near, 120))
   const mat = new Matrix4(),
     scale = new Vector3()
   const local = new Matrix4()
@@ -284,7 +302,9 @@ export function backcountry(
   const transform = (t: Tree, turn = 0) =>
     put(t, local.makeRotationY(t.a + turn).scale(scale.set(t.w, t.h, t.w)))
   let moved = false
-  function erect(t: Tree, index: number) {
+  function erect(t: Tree) {
+    const { trunks, far } = standOf(t),
+      index = seat.get(t)!
     const thickness = 0.133 * t.h
     trunks.setMatrixAt(
       index,
@@ -303,22 +323,27 @@ export function backcountry(
     const low = Math.min(snow(x + r, z), snow(x - r, z), snow(x, z + r), snow(x, z - r))
     return y - 0.06 * r - Math.min(0.9 * r, 0.95 * Math.max(0, y - low))
   }
-  trees.forEach((tree, index) => {
+  trees.forEach((tree) => {
     const { x, z, w } = tree
+    const { trunks, far } = standOf(tree),
+      index = seat.get(tree)!
     for (let j = 0; j < 2; j++) far.setColorAt(index * 2 + j, tint(tree, true))
     const gone = cleared(x, z) || squeezed.has(tree)
     if (gone) tree.lying = null
     else {
       grows(tree, 0.0174, 'spruce')((m) => {
         tree.lying = m && (tree.lying ?? new Matrix4()).copy(m)
-        erect(tree, index)
-        trunks.instanceMatrix.needsUpdate = far.instanceMatrix.needsUpdate = true
+        erect(tree)
+        for (const mesh of [trunks, far]) {
+          mesh.instanceMatrix.needsUpdate = true
+          mesh.computeBoundingSphere()
+        }
         moved = true
       })
       shade(x, z, 0.51 + w * 0.56, 0.72)
       shade(x, z, 0.47, 0.68)
     }
-    erect(tree, index)
+    erect(tree)
     if (rng() < 0.31 && Math.hypot(x, z) < elder) {
       const r = 0.28 + 0.83 * rng(),
         u = x + 0.39 * w,
@@ -330,10 +355,19 @@ export function backcountry(
       if (r > 0.5) grounds.scatter(u, v, 1.35 * r)
     }
   })
-  trunks.receiveShadow = true
-  close.layers.set(1)
-  close.frustumCulled = far.frustumCulled = trunks.frustumCulled = false
-  for (const mesh of [trunks, far, close]) scene.add(mesh)
+  for (const { trunks, far } of stands.values()) {
+    trunks.receiveShadow = true
+    for (const mesh of [trunks, far]) {
+      mesh.computeBoundingSphere()
+      scene.add(mesh)
+    }
+  }
+  for (const mesh of close) {
+    // Claim the colours at full size, before the count changes.
+    mesh.setColorAt(0, new Color(1, 1, 1))
+    mesh.layers.set(1)
+    scene.add(mesh)
+  }
   // Frosted birches gather along the shore, beside the trails and at the
   // upper edge of the forest. Their saplings and a few buried boulders give
   // the open slopes a scale.
@@ -434,7 +468,8 @@ export function backcountry(
   stems.outdoor = true
   stems.lightingModel = fibreLight
   stems.customize = sway('reed', clock, p.light.map!)
-  const reeds = new InstancedMesh(mergeGeometries(shoots), stems, 1350)
+  const sedge = mergeGeometries(shoots)
+  const tussocks = new Map<string, Matrix4[]>()
   let n = 0
   for (let k = 0; k < 5100 && n < 1350; k++) {
     const x = (grass() - 0.5) * 177
@@ -452,33 +487,43 @@ export function backcountry(
     )
       continue
     const h = (d < 1.65 ? 0.48 : 0.22) + 0.48 * grass() ** 2
-    reeds.setMatrixAt(
-      n++,
-      mat
+    const id = cell(x, z)
+    if (!tussocks.has(id)) tussocks.set(id, [])
+    tussocks.get(id)!.push(
+      new Matrix4()
         .makeRotationY(tau * grass())
         .scale(scale.set(h, h, h))
         .setPosition(x, snow(x, z) - 0.067, z),
     )
+    n++
     shade(x, z, h * 0.94, 0.56)
   }
-  reeds.count = n
-  reeds.layers.set(1)
-  scene.add(reeds)
+  for (const list of tussocks.values()) {
+    const reeds = new InstancedMesh(sedge, stems, list.length)
+    list.forEach((m, i) => reeds.setMatrixAt(i, m))
+    reeds.computeBoundingSphere()
+    reeds.layers.set(1)
+    scene.add(reeds)
+  }
   spoor(scene)
   const lanterns = outposts(scene, p, grounds, shade)
   let lastX = Infinity,
     lastZ = Infinity
   function refresh(x: number, z: number) {
-    let n = 0
+    for (const mesh of close) mesh.count = 0
     for (const t of trees) {
-      if ((t.x - x) ** 2 + (t.z - z) ** 2 > 29 * 29) continue
-      if (n >= 400) break
-      close.setMatrixAt(n, transform(t))
-      close.setColorAt(n++, tint(t))
+      // The shader folds a crown up at 26 m, and the walker moves on by two.
+      if ((t.x - x) ** 2 + (t.z - z) ** 2 > 28.1 ** 2 || t.lying === null) continue
+      const mesh = close[Math.floor((Math.atan2(t.z - z, t.x - x) / tau + 1) * 8) % 8]
+      if (mesh.count >= 120) continue
+      mesh.setMatrixAt(mesh.count, transform(t))
+      mesh.setColorAt(mesh.count++, tint(t))
     }
-    close.count = n
-    close.instanceMatrix.needsUpdate = true
-    if (close.instanceColor) close.instanceColor.needsUpdate = true
+    for (const mesh of close) {
+      mesh.instanceMatrix.needsUpdate = true
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      mesh.computeBoundingSphere()
+    }
     lastX = x
     lastZ = z
     moved = false

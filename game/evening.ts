@@ -41,6 +41,8 @@ export type Evening = {
   wood: number
   water: number
   coffee: number
+  // Coffee that stood in the cup overnight.
+  stale?: boolean
   fish: number
   brew: number
   kettle: 'empty' | 'water' | 'coffee'
@@ -338,9 +340,11 @@ export function commit(s: Evening, { id, variant }: Intent): Result {
       s.kettle = 'empty'
       s.brew = 0
       s.coffee = 3
+      s.stale = false
       return done('Heißer Kaffee · F zum Trinken')
     case 'sip':
       s.coffee--
+      if (s.stale) return done('Der Kaffee ist kalt geworden')
       remember(s, 'coffee')
       return done(s.coffee ? 'Ein warmer Schluck' : 'Der letzte Schluck')
     case 'ladder':
@@ -373,6 +377,7 @@ export function restore(json: string | null): Evening | null {
       !count(s.wood, maxWood) ||
       !count(s.water, 3) ||
       !count(s.coffee, 3) ||
+      !['undefined', 'boolean'].includes(typeof s.stale) ||
       !count(s.fish, 3) ||
       (s.held !== null && (!['wood', 'water', 'coffee'].includes(s.held) || !s[s.held])) ||
       !count(s.radio, 2) ||

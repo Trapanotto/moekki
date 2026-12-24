@@ -248,6 +248,8 @@ export class Targets {
       gl.COLOR_BUFFER_BIT | (depth ? gl.DEPTH_BUFFER_BIT : 0),
       gl.NEAREST,
     )
+    // Nothing reads the single samples again. Phones need not store them.
+    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT])
   }
 }
 export class ShadowArray {

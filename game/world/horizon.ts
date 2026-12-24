@@ -134,6 +134,13 @@ export function treeCards(map: Texture, half: boolean, clock: { value: Vector2 }
             (half ? 'st.x=.25*(st.x+floor(3.999*fract(base.x*7.31+base.z*3.17)));' : '') +
             'vColor*=.5+.86*uv.y;',
         )
+    // The lowest boughs rise towards their tips. No crown ends in a cut.
+    s.fragmentShader = s.fragmentShader.replace(
+      '/*pigment*/',
+      `/*pigment*/
+      float limb=abs(${half ? 'fract(st.x*4.)' : 'st.x'}-.5);
+      diffuseColor.a*=smoothstep(-.02,.02,st.y-.62*limb*limb);`,
+    )
     daylit(s)
   }
   return mat
@@ -160,7 +167,8 @@ function stand(scene: Scene, trees: Stand[], mat: UnlitMaterial, cool: Color) {
       mesh.setMatrixAt(i, m)
       mesh.setColorAt(i, new Color(cool.r * t.tint, cool.g * t.tint, cool.b * t.tint))
     })
-    mesh.computeBoundingSphere()
+    // The cards turn after the camera, so only the sphere holds them all.
+    mesh.computeBoundingSphere().box = undefined
     scene.add(mesh)
   }
 }
@@ -193,6 +201,19 @@ export function horizon(scene: Scene, m: Maps, p: Palette, pines: Texture) {
     const inside = south > 2 && Math.abs(x) < 153 && z < shore(x) + 169
     const y = (inside ? snow(x, z) : farHeight(x, z)) - 0.2
     ;(pine ? firs : spruces).push({ x, y, z, w, h, tint: 0.62 + 0.62 * rnd() * rnd() + 0.1 * age, pine })
+  }
+  // Saplings and snowed-in brush close the gaps at the foot of the forest.
+  const low = sequence(5147)
+  for (let i = 0, n = 0; i < 40000 && n < 3600; i++) {
+    const a = tau * low(),
+      r = 100 + 90 * low()
+    const x = r * Math.sin(a),
+      z = -r * Math.cos(a)
+    const inland = farShore(x, z)
+    if (inland < 1.3 || inland > 13 || farForest(x, z) < 0.2 * low()) continue
+    const h = 0.9 + 1.7 * low() ** 2
+    spruces.push({ x, y: farHeight(x, z) - 0.25, z, h, w: h * (0.7 + 0.6 * low()), tint: 0.5 + 0.4 * low(), pine: false })
+    n++
   }
   stand(scene, spruces, treeCards(m.tree, false, clock), new Color(0.262, 0.372, 0.52))
   stand(scene, firs, treeCards(pines, true, clock), new Color(0.27, 0.36, 0.475))

@@ -217,10 +217,10 @@ export function saunaFurniture(root: Group, p: Palette) {
   b.board(p.graphite, -1.904, 0.014, 0.25, 0.233, 0.019, 1.36)
   for (let j = 0; j < 46; j++) b.box(p.nickel, -1.904, 0.027, -0.405 + j * 0.029, 0.222, 0.007, 0.014)
   // Hidden downlights create local pools of light, with a much cooler window side.
-  downlight(root, b, p, 1.198, 2.314, 0.355, 2.54, 0.92, 1.228, 0.146)
-  downlight(root, b, p, -0.68, 2.314, -0.346, 3.16, 1.03, -1.21, -1.55)
+  downlight(root, b, p, 1.198, 2.314, 0.355, 3.8, 0.92, 1.228, 0.146)
+  downlight(root, b, p, -0.68, 2.314, -0.346, 4.6, 1.03, -1.21, -1.55)
   light(root, 1.459, 1.93, -1.35, 0.65, 1.69, 0xffb265)
-  light(root, 0.084, 1.68, 0.29, 0.87, 3.88, 0xffc290)
+  light(root, 0.084, 1.68, 0.29, 1.7, 3.88, 0xffc290)
   light(root, 0.996, 0.461, 0.4, 0.36, 1.66, 0xffad51)
   b.finish(root)
   return { whisk, pail }

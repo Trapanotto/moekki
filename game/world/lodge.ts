@@ -34,47 +34,68 @@ import { interior } from './cottage.ts'
 import { flames, lantern, vapor } from './hearth.ts'
 
 function glazing() {
-  const tex = painted(256, 256, (c) => {
-    const g = c.createLinearGradient(0, 0, 0, 256)
-    g.addColorStop(0, '#cd5a1b')
-    g.addColorStop(0.51, '#ffac4f')
-    g.addColorStop(0.82, '#ffdb8c')
-    g.addColorStop(1, '#df6c15')
-    c.fillStyle = g
-    c.fillRect(0, 0, 256, 256)
-    for (let i = 0; i < 10000; i++) {
-      const x = random() * 256,
-        y = random() * 256
-      c.fillStyle = 'rgba(255,235,199,' + (Math.abs(x - 128) / 128) ** 8 * 0.6 + ')'
-      c.fillRect(x, y, random() * 6, random() * 3)
+  // The yard was planted with the numbers an older window picture drew.
+  for (let i = 0; i < 47520; i++) random()
+  // The far wall of a lit room. The glass shifts it against the frame.
+  const tex = painted(512, 256, (c) => {
+    const r = sequence(3307)
+    const wall = c.createLinearGradient(0, 0, 0, 256)
+    wall.addColorStop(0, '#54240f')
+    wall.addColorStop(0.24, '#a9612c')
+    wall.addColorStop(0.68, '#9a5526')
+    wall.addColorStop(1, '#341708')
+    c.fillStyle = wall
+    c.fillRect(0, 0, 512, 256)
+    for (let y = 30; y < 214; y += 15) {
+      c.fillStyle = `rgba(48,18,6,${0.22 + 0.16 * r()})`
+      c.fillRect(0, y, 512, 2)
+      c.fillStyle = `rgba(${r() < 0.5 ? '255,190,120' : '60,24,8'},${0.09 * r()})`
+      c.fillRect(0, y + 2, 512, 13)
     }
-    // Thin linen at the edges, transmitted lamp light and frost dendrites.
-    for (let i = 0; i < 256; i++) {
-      const fold = ((0.48 + 0.44 * Math.cos(i * 0.29) + 0.08 * Math.sin(i * 0.79)) * Math.abs(i - 127)) / 128
-      c.fillStyle = 'rgba(61,22,10,' + fold ** 2 * 0.625 + ')'
-      c.fillRect(i, 0, 1, 256)
+    // Beams under the ceiling, a shelf with crockery, a picture, a door.
+    c.fillStyle = '#2b1107'
+    for (const x of [36, 168, 300, 432]) c.fillRect(x, 0, 24, 27)
+    c.fillRect(0, 24, 512, 5)
+    c.fillRect(52, 122, 116, 5)
+    for (let x = 60; x < 158; x += 9 + 7 * r()) {
+      const h = 9 + 17 * r()
+      c.fillStyle = r() < 0.6 ? '#3b1a0c' : '#7d5a3a'
+      c.fillRect(x, 122 - h, 5 + 5 * r(), h)
     }
-    const g2 = c.createRadialGradient(152, 153, 4, 152, 153, 144)
-    g2.addColorStop(0, '#ffdf86df')
-    g2.addColorStop(0.52, '#ffce6364')
-    g2.addColorStop(1, '#602c2955')
-    c.fillStyle = g2
-    c.fillRect(0, 0, 256, 256)
-    for (let j = 0; j < 470; j++) {
-      const x = random() * 256,
-        y = random() > 0.12 ? 256 : 0
-      const k = (y === 0 ? 1 : -1) * (3 + random() ** 3 * 28)
-      c.strokeStyle = 'rgba(255,233,205,' + random() * 0.48 + ')'
-      c.lineWidth = 0.7
-      c.beginPath()
-      for (let i = 0; i < 12; i++) {
-        const a = x + i * 0.36,
-          b = y + (k * i) / 12
-        c.moveTo(a, b)
-        c.lineTo(a + (i % 2 ? 1 : -1) * random() * 5, b + k / 9)
-      }
-      c.stroke()
-    }
+    c.fillStyle = '#3a1a0b'
+    c.fillRect(330, 82, 54, 42)
+    c.fillStyle = '#c79a63'
+    c.fillRect(335, 87, 44, 32)
+    c.fillStyle = '#5a4431'
+    c.fillRect(335, 105, 44, 14)
+    c.fillStyle = 'rgba(40,16,6,.72)'
+    c.fillRect(440, 70, 60, 186)
+    c.fillStyle = 'rgba(30,12,6,.86)'
+    c.fillRect(0, 214, 512, 42)
+    c.fillRect(196, 178, 108, 9)
+    for (const x of [202, 292]) c.fillRect(x, 184, 7, 50)
+    // The pendant lights the wall behind it and leaves the corners dim.
+    c.globalCompositeOperation = 'lighter'
+    const pool = c.createRadialGradient(250, 92, 3, 250, 100, 190)
+    pool.addColorStop(0, 'rgba(255,214,140,.95)')
+    pool.addColorStop(0.12, 'rgba(255,180,96,.55)')
+    pool.addColorStop(0.45, 'rgba(210,112,44,.24)')
+    pool.addColorStop(1, 'rgba(120,50,14,0)')
+    c.fillStyle = pool
+    c.fillRect(0, 0, 512, 256)
+    c.globalCompositeOperation = 'source-over'
+    c.fillStyle = '#2b1107'
+    c.fillRect(249, 24, 2, 46)
+    c.beginPath()
+    c.moveTo(243, 70)
+    c.lineTo(257, 70)
+    c.lineTo(270, 86)
+    c.lineTo(230, 86)
+    c.fill()
+    c.fillStyle = '#fff1cb'
+    c.beginPath()
+    c.ellipse(250, 88, 11, 6, 0, 0, Math.PI * 2)
+    c.fill()
   })
   return new UnlitMaterial({
     map: tex,
@@ -466,7 +487,10 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     furnishing.finish(contents)
   }
   contents.traverse((o) => {
-    if (o instanceof Mesh) o.layers.set(1)
+    if (!(o instanceof Mesh)) return
+    o.layers.set(1)
+    // The light probes in the rooms see these, but no reeds and needles.
+    o.layers.enable(3)
   })
   b.adopt(shell, mid)
   b.finish(base)

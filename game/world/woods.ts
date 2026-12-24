@@ -43,10 +43,10 @@ function sheet(w: number, h: number, back: number[], paint: Paint) {
   return map
 }
 // Two sprays of birch twigs, attached at the left edge and coated in rime:
-// one full, one long and thin. The last third holds a cloud of pine needles
-// under a pad of fresh snow.
+// one full, one long and thin. The other two cells hold clouds of pine
+// needles under pads of fresh snow.
 function sprays() {
-  return sheet(1536, 512, [142, 150, 163], (c) => {
+  return sheet(2048, 512, [142, 150, 163], (c) => {
     const r = sequence(6121)
     const twig = (x: number, y: number, a: number, l: number, w: number, deep: number) => {
       const steps = Math.max(4, Math.round(l / 11))
@@ -97,28 +97,30 @@ function sprays() {
         twig(3 + 512 * thin, 154 + 7 * i, (thin ? -0.25 : -0.62) + 0.42 * i, (thin ? 290 : 262) + 60 * r(), 4.4, thin)
       c.restore()
     }
+    for (const left of [1024, 1536]) {
     c.save()
     c.beginPath()
-    c.rect(1028, 2, 506, 508)
+    c.rect(left + 4, 2, 504, 508)
     c.clip()
     // A cloud of separate tufts at the ends of forked twigs. Each one is a
     // small brush of finger-long needles with its own pad of snow, and the
     // gaps between them let the sky through.
+    const middle = left + 256
     const tufts: number[][] = []
-    for (let tries = 0; tufts.length < 19 && tries < 900; tries++) {
+    for (let tries = 0; tufts.length < 17 && tries < 900; tries++) {
       const a = tau * r(),
         d = Math.sqrt(r())
-      const x = 1282 + Math.cos(a) * d * 192,
+      const x = middle + Math.cos(a) * d * 190,
         y = 268 + Math.sin(a) * d * 122
       if (tufts.every(([u, v]) => Math.hypot(u - x, (v - y) * 1.35) > 62)) tufts.push([x, y])
     }
     c.strokeStyle = '#4b3a33'
     for (const [x, y] of tufts) {
-      const mx = 1282 + (x - 1282) * 0.45,
+      const mx = middle + (x - middle) * 0.45,
         my = 352 + (y - 352) * 0.3
       c.lineWidth = 5
       c.beginPath()
-      c.moveTo(1282, 380)
+      c.moveTo(middle, 380)
       c.lineTo(mx, my)
       c.stroke()
       c.lineWidth = 3
@@ -129,42 +131,44 @@ function sprays() {
     }
     tufts.sort((p, q) => p[1] - q[1])
     for (const [x, y] of tufts) {
-      for (let j = 0; j < 9; j++) {
-        const aim = -Math.PI / 2 + (j / 8 - 0.5) * 3.7 + 0.25 * (r() - 0.5),
-          l = 24 + 20 * r()
-        for (let k = 0; k < 46; k++) {
+      for (let j = 0; j < 8; j++) {
+        const aim = -Math.PI / 2 + (j / 7 - 0.5) * 4.1 + 0.4 * (r() - 0.5),
+          l = 20 + 17 * r()
+        for (let k = 0; k < 44; k++) {
           const t = 0.15 + 0.85 * r(),
             side = k % 2 ? 1 : -1
           const sx = x + Math.cos(aim) * l * t,
             sy = y + 14 + Math.sin(aim) * l * t * 0.8
-          const b = aim + side * (0.25 + 0.8 * r()),
-            n = 10 + 12 * r()
+          const b = aim + side * (0.16 + 0.62 * r()),
+            n = 15 + 13 * r()
           const g = (0.42 + 0.6 * r()) * (0.72 + 0.5 * Math.min(1, Math.max(0, (y + 26 - sy) / 44)))
-          c.strokeStyle = `rgb(${[60, 84, 64].map((v) => Math.round(v * g)).join()})`
-          c.lineWidth = 1.5
+          c.strokeStyle = `rgb(${[88, 112, 80].map((v) => Math.round(v * g)).join()})`
+          c.lineWidth = 1.35
           c.beginPath()
           c.moveTo(sx, sy)
           c.lineTo(sx + Math.cos(b) * n, sy + Math.sin(b) * n)
           c.stroke()
         }
       }
-      if (r() > 0.8) continue
+      if (r() > 0.66) continue
       // The pad sags between the shoots. Needle tips stick out of it.
-      const wide = 22 + 20 * r(),
-        lean = (r() - 0.5) * 9
-      for (let k = 0; k < 150; k++) {
+      const wide = 27 + 18 * r(),
+        lean = (r() - 0.5) * 9,
+        tilt = (r() - 0.5) * 0.3
+      for (let k = 0; k < 260; k++) {
         const u = (r() * 2 - 1) * Math.sqrt(r()),
-          lift = (1 - u * u) * 13 * r()
-        const v = 0.66 + 0.3 * (lift / 13) + 0.06 * r()
+          lift = (1 - u * u) * 17 * Math.sqrt(k / 260) * (0.7 + 0.3 * r())
+        // Blue-grey below, bright along the crown.
+        const v = 0.56 + 0.4 * (lift / 17) + 0.05 * r()
         c.fillStyle = `rgb(${[230, 240, 252].map((q) => Math.round(q * v)).join()})`
         c.beginPath()
-        c.arc(x + lean + u * wide, y - 9 - lift + Math.abs(u) * 8 + 5 * Math.sin(u * 7 + x), 2 + 2.6 * r(), 0, tau)
+        c.arc(x + lean + u * wide, y - 6 - lift + u * u * 11 + tilt * u * wide, 1.8 + 2.4 * r(), 0, tau)
         c.fill()
       }
-      for (let k = 0; k < 9; k++) {
+      for (let k = 0; k < 3; k++) {
         const u = r() * 2 - 1,
           sx = x + u * wide,
-          sy = y - 4
+          sy = y - 1
         c.strokeStyle = '#33473a'
         c.beginPath()
         c.moveTo(sx, sy)
@@ -173,6 +177,7 @@ function sprays() {
       }
     }
     c.restore()
+    }
   })
 }
 // Paper bark. Fine horizontal pores, curling edges and black scars where
@@ -266,7 +271,7 @@ class Model {
     }
   }
   // Quad spanned by an axis and a width vector, starting at its left edge.
-  card(at: Vector3, axis: Vector3, wide: Vector3, cell: 0 | 1 | 2, light: number, flip = false) {
+  card(at: Vector3, axis: Vector3, wide: Vector3, cell: 0 | 1 | 2 | 3, light: number, flip = false) {
     const first = this.pos.length / 3
     for (const [u, v] of [
       [0, 0],
@@ -276,7 +281,7 @@ class Model {
     ]) {
       this.pos.push(...at.clone().addScaledVector(axis, u).addScaledVector(wide, v).toArray())
       this.nor.push(0, 1, 0)
-      this.uv.push((cell + 0.004 + 0.992 * (flip ? 1 - u : u)) / 3, v)
+      this.uv.push((cell + 0.004 + 0.992 * (flip ? 1 - u : u)) / 4, v)
       const k = light * (0.7 + 0.36 * v + 0.12 * u)
       this.col.push(k, k, k)
     }
@@ -350,7 +355,7 @@ function birch(seed: number, stems: number) {
       )
       const tangent = vec(-out.z, 0, out.x)
       for (const t of [0.34, 0.55, 0.76, 0.97]) {
-        const size = (0.06 + 0.07 * (1 - f) ** 0.5) * (0.82 + 0.4 * r())
+        const size = (0.06 + 0.07 * (1 - f) ** 0.5) * (0.82 + 0.4 * r()) * (1.12 - 0.3 * t)
         const start = p(t)
         for (const side of [-1, 1]) {
           const yaw = side * (0.32 + 0.55 * r()) * (t > 0.9 ? 0.5 : 1.25)
@@ -418,7 +423,7 @@ function pine(seed: number, young: boolean) {
         // Tilted planes give the cloud a top when seen from a hill.
         const wide = vec(-Math.sin(b) * 0.42, 1, Math.cos(b) * 0.42).multiplyScalar(size * 1.12)
         const start = heart.clone().addScaledVector(axis, -0.5).addScaledVector(wide, -0.47)
-        needles.card(start, axis, wide, 2, 0.74 + 0.36 * f, k % 2 > 0)
+        needles.card(start, axis, wide, r() < 0.5 ? 2 : 3, 0.74 + 0.36 * f, k % 2 > 0)
       }
     }
   }
@@ -489,7 +494,7 @@ export function woods(scene: Scene, p: Palette) {
         `
       vec3 base=instanceMatrix[3].xyz;
       vec3 air=breeze(weatherClock.x,base+position,position.y*.7+2.*length(position.xz));
-      float limber=position.y*position.y*.0035+dot(position.xz,position.xz)*.055*fract(uv.x*2.999);
+      float limber=position.y*position.y*.0035+dot(position.xz,position.xz)*.055*fract(uv.x*3.999);
       transformed.xz+=air.xz*limber*weatherClock.y;
       transformed.y+=air.y*limber*.6*weatherClock.y;`,
       )
@@ -498,7 +503,7 @@ export function woods(scene: Scene, p: Palette) {
     s.fragmentShader = s.fragmentShader.replace(
       '/*pigment*/',
       `/*pigment*/
-      float lod=max(0.,log2(max(length(dFdx(st)*vec2(1536.,512.)),length(dFdy(st)*vec2(1536.,512.)))));
+      float lod=max(0.,log2(max(length(dFdx(st)*vec2(2048.,512.)),length(dFdy(st)*vec2(2048.,512.)))));
       diffuseColor.a*=1.+.06*min(lod,4.);
       // A card seen from its edge smears into scratches. Let it go.
       vec3 face=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
@@ -547,14 +552,14 @@ export function woods(scene: Scene, p: Palette) {
             for (const mesh of [stems, leaves]) {
               mesh.setMatrixAt(i, posed)
               mesh.instanceMatrix.needsUpdate = true
+              mesh.computeBoundingSphere()
             }
           }
         })
         const yard = plants.some((t) => Math.hypot(t.x, t.z) < 30)
         for (const mesh of [stems, leaves]) {
           mesh.castShadow = yard
-          // Leave room for a tree that comes down across the edge.
-          mesh.computeBoundingSphere().radius += 9
+          mesh.computeBoundingSphere()
           scene.add(mesh)
         }
         stems.receiveShadow = true
