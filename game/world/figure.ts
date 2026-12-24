@@ -345,7 +345,7 @@ const alive =
           }`,
         )
         .replace('lightSum.directDiffuse+=flux*(.3183099*nl)*albedo;', 'lightSum.directDiffuse+=flux*.3183099*albedo*(nl+(1.-nl)*(1.-strandy)*vec3(.16,.045,.022)*smoothstep(0.,.12,nl));')
-        .replace('/*response*/', 'lightSum.indirectDiffuse*=mix(vec3(1.12,1.,.95),vec3(1.55),strandy);\n lightSum.directDiffuse/=1.+mix(.95,.35,strandy)*lightSum.directDiffuse;\n /*response*/')
+        .replace('/*response*/', 'lightSum.indirectDiffuse*=mix(vec3(1.12,1.,.95),vec3(1.55),strandy);\n float strong=max(lightSum.directDiffuse.r,max(lightSum.directDiffuse.g,lightSum.directDiffuse.b));\n lightSum.directDiffuse*=inversesqrt(1.+strong*strong*mix(3.8,1.2,strandy));\n /*response*/')
   }
 // The shader of skin and hair is linked behind the loading bar. Otherwise the
 // first person in sight would hold up the picture.

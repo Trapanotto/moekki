@@ -471,7 +471,7 @@ export function shapes(look: Look, pose: Pose): Partial<Record<Slot, Shape>> {
     handRight: bare(pose === 'mug' ? 'grip' : pose === 'clasp' ? 'hold' : 'open'),
     thigh: { key: 'thigh', field: () => thigh, lo: [-0.12, -0.52, -0.12], hi: [0.12, 0.11, 0.12], cell: 0.0105 },
     shin: { key: 'shin', field: () => shin, lo: [-0.09, -0.49, -0.1], hi: [0.09, 0.08, 0.2], cell: 0.0085 },
-    face: { key: 'face ' + who.key, field: () => head(who), lo: [-0.096, -0.1, -0.13], hi: [0.096, 0.226, 0.112], cell: 0.003, fine: facial },
+    face: { key: 'face ' + who.key, field: () => head(who), lo: [-0.096, look.build === 'child' ? -0.058 : -0.084, -0.13], hi: [0.096, 0.226, 0.112], cell: 0.003, fine: facial },
     tint: { ...nowhere, key: 'tint ' + look.hair + who.key + look.tint + (look.skin ?? '') + look.wear + look.beard, make: () => portrait(look, who) },
     hair: { key: 'hair ' + kind, field: () => mass(look, seedOf(look)), lo: [-0.105, long ? -0.24 : -0.045, -0.165], hi: [0.105, capped ? 0.18 : 0.265, long ? 0.16 : 0.1], cell: 0.0058 },
     locks: { ...nowhere, key: 'locks ' + who.key + kind + (seedOf(look) % 7), make: () => grow(look, who, head(who), seedOf(look)) },

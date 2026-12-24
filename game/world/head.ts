@@ -127,7 +127,7 @@ export function head(t: Traits): Field {
     d = carved(d, limb(q, y - rim, z - depth, [0, 0, 0.004], [0.0262, 0.0014, 0.001], 0.0005), 0.003)
     d = carved(d, hypot(q - 0.0275, y - 0.0302, z - 0.077) - 0.0005, 0.0045)
     // The fold under the lower lip.
-    d = carved(d, limb(m, y, z, [0, 0.0125, 0.0898], [0.013, 0.0138, 0.0858], 0.0018), 0.009)
+    d = carved(d, limb(m, y, z, [0, 0.0118, 0.0922], [0.013, 0.013, 0.0882], 0.0012), 0.0085)
     // From the nose to the corner of the mouth.
     const fold = 0.0002 + 0.0007 * old - 0.0002 * c
     d = carved(d, limb(s, y, z, [0.0195, 0.0575, 0.083], [0.0305, 0.0335, 0.0785], fold), 0.0055 + 0.003 * old - 0.002 * c)
@@ -177,7 +177,7 @@ export function head(t: Traits): Field {
     // Neck with the cords that run from behind the ear to the collarbone.
     const wide = 0.0505 - 0.0085 * f - 0.013 * c
     d = mixed(d, limb(x, y0, z, [0, -0.1, -0.03], [0, 0.03, -0.022], wide, wide - 0.003), 0.03)
-    d = mixed(d, limb(s, y0, z, [0.012, -0.105, 0.012], [0.052, 0.045, -0.03], 0.0085 - 0.002 * f - 0.004 * c), 0.018)
+    d = mixed(d, limb(s, y0, z, [0.012, -0.105, 0.004], [0.052, 0.045, -0.03], 0.0085 - 0.002 * f - 0.004 * c), 0.018)
     if (f < 0.5 && c < 0.5) d = mixed(d, egg(x, y0 + 0.042, z - 0.026, 0.0085, 0.012, 0.0065), 0.022)
     return d
   }
@@ -248,12 +248,12 @@ export function complexion(t: Traits, skin: V, hair: V, cold: number, seed: numb
     const q = s / mouth(t)
     // Lips, with a soft edge and fine lines across.
     const bow = 0.0386 + 0.0011 * cos(min(1, q / 0.0075) * 3.1416 + 3.1416) - 0.009 * (q / 0.0265) ** 2.1
-    const pad = 0.0172 + 0.0124 * (q / 0.0265) ** 2.4
+    const pad = 0.0192 + 0.0104 * (q / 0.0265) ** 2.4
     const lipTop = (0.0287 + (bow - 0.0287) * (0.55 + 0.45 * t.lips)),
       lipLow = 0.0287 - (0.0287 - pad) * (0.6 + 0.4 * t.lips)
     const lip = step(-0.0009, 0.0011, min(lipTop - y, y - lipLow)) * step(0.0272, 0.0245, q)
-    const rose: V = f > 0.5 ? [0.47, 0.17, 0.15] : [0.44, 0.19, 0.155]
-    c = blend(c, blend(rose, [0.36, 0.13, 0.12], 0.5 * grain(x * 900, y * 160 + seed)), lip * (0.5 + 0.16 * f - 0.14 * old))
+    const rose: V = f > 0.5 ? [0.47, 0.17, 0.15] : [0.5, 0.215, 0.17]
+    c = blend(c, blend(rose, [0.36, 0.13, 0.12], 0.5 * grain(x * 900, y * 160 + seed)), lip * (0.4 + 0.26 * f - 0.14 * old))
     // The line between the lips, darkest at the corners.
     c = blend(c, [0.09, 0.025, 0.022], 0.85 * bell(y - 0.0284 - 0.0008 * cos(q * 210) - 0.0014 * (q / 0.0262) ** 2, 0.001) * step(0.0285, 0.0245, q))
     c = blend(c, [0.16, 0.06, 0.05], 0.8 * bell(s - 0.0062 * t.nose, 0.0026) * bell(y - 0.0505, 0.0016))

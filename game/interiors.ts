@@ -121,7 +121,7 @@ function home(h: House): Omit<Plan, 'house' | 'door' | 'style' | 'side'> {
     { kind: 'clock', u: -m * (hw - 0.02), v: 0.2, w: 0.34, d: 0.05, h: 0.5, r: m > 0 ? 1 : 3, y: 1.62, free: true },
     { kind: 'picture', u: m * (hw - 0.02), v: -0.55, w: 0.72, d: 0.03, h: 0.5, r: m > 0 ? 3 : 1, y: 1.6, free: true },
     { kind: 'hooks', u: h.door - m * 1.35, v: hd - 0.03, w: 1, d: 0.2, h: 0.3, r: 2, y: 1.6, free: true },
-    { kind: 'lamp', u: table.u, v: table.v, w: 0.4, d: 0.4, h: 0.3, y: 1.62, free: true },
+    { kind: 'lamp', u: table.u, v: table.v, w: 0.4, d: 0.4, h: 0.3, y: 1.9, free: true },
   ]
   const spots = {
     stand: { u: -m * 0.85, v: -hd + 1.75, yaw: m * 0.25, pose: 'clasp' as Pose },
@@ -138,7 +138,7 @@ function home(h: House): Omit<Plan, 'house' | 'door' | 'style' | 'side'> {
     people,
     things: [],
     lights: [
-      [table.u, 1.78, table.v],
+      [table.u, 2.03, table.v],
       [m * 1.3, 2.1, -0.3],
     ],
   }
@@ -216,7 +216,7 @@ function cafe(h: House): ReturnType<typeof home> {
   for (const [u, v] of tables) {
     pieces.push({ kind: 'round', u, v, w: 0.78, d: 0.78, h: 0.74 })
     for (const s of [-1, 1]) pieces.push({ kind: 'chair', u: u + s * 0.68, v, w: 0.42, d: 0.42, h: 0.9, r: s > 0 ? 3 : 1 })
-    pieces.push({ kind: 'lamp', u, v, w: 0.3, d: 0.3, h: 0.25, y: 1.6, free: true })
+    pieces.push({ kind: 'lamp', u, v, w: 0.3, d: 0.3, h: 0.25, y: 1.88, free: true })
   }
   const seated = (n: number, s: number) => ({ u: tables[n][0] + s * 0.66, v: tables[n][1], yaw: s > 0 ? -1.571 : 1.571, seat: 0.47 })
   return {
@@ -231,8 +231,8 @@ function cafe(h: House): ReturnType<typeof home> {
     things: [{ id: 'coffee', label: 'Kaffee und Korvapuusti bestellen', u: 0.9, v: -hd + 1.62, y: 1.14, half: [0.6, 0.2, 0.3] }],
     lights: [
       [0, 1.95, -hd + 1.95],
-      [-3.5, 1.7, 0.6],
-      [3.7, 1.7, -0.2],
+      [-3.5, 1.96, 0.6],
+      [3.7, 1.96, -0.2],
     ],
   }
 }

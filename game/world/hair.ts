@@ -171,7 +171,7 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
     }
     if (!fuzz && line(...p) < 0.0075 * (dice() - 0.6)) continue
     if (cut === 'wreath' && (p[1] > 0.118 + 0.01 * dice() || p[2] > -0.022)) continue
-    if (covered(look) && (p[1] > 0.165 || p[2] > 0.028)) continue
+    if (covered(look) && (p[1] > 0.165 || p[2] > (cut === 'short' ? -0.004 : 0.028))) continue
     // Locks near the edge lie flat, the others lift a little.
     const lift = fuzz ? 0.0012 * dice() : 0.0032 * dice() ** 2 + (cut === 'short' ? 0.003 * dice() ** 3 : 0),
       long = reach * (0.72 + 0.4 * dice()) * (cut === 'bob' && p[2] > 0 ? 0.82 : 1),
