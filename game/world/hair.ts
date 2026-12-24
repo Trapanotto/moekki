@@ -259,7 +259,7 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
     for (let i = 0; i < 74; i++) {
       const u = (i + dice()) / 74
       const x = 0.0115 + 0.0385 * u,
-        y = 0.1148 + 0.005 * sin(min(1, u * 1.25) * 2.1) - 0.0045 * step(0.62, 1, u) + (dice() - 0.5) * 0.0052 * thick * (1 - 0.7 * u)
+        y = t.lift + 0.1148 + 0.005 * sin(min(1, u * 1.25) * 2.1) - 0.0045 * step(0.62, 1, u) + (dice() - 0.5) * 0.0052 * thick * (1 - 0.7 * u)
       const root = onFace(s * x, y),
         g = slope(face, root)
       const up = 0.3 * (1 - u) ** 2 - 0.35 * u

@@ -332,11 +332,12 @@ export function traits(look: Look): Traits {
     return mean + 1.6 * (a[n] - mean)
   }
   const key = look.build + n + '-' + age
+  const mood = { smile: [0.7, -0.2, 0.35, 1, 0.1][n] + (look.sack ? 0.4 : 0), skew: [0.25, -0.2, 0.35, -0.12, -0.4][n], lift: [0.0014, -0.0012, 0.0002, 0.0022, -0.0004][n] }
   if (look.build === 'child')
-    return { key, female: 0.6, child: 1, age, jaw: pick([0.99, 1.03, 0.97, 1.01, 0.99]), chin: pick([0.86, 0.9, 0.84, 0.88, 0.84]), cheek: pick([1.27, 1.23, 1.31, 1.25, 1.29]), nose: pick([0.52, 0.56, 0.5, 0.57, 0.54]), tip: pick([0.84, 0.88, 0.86, 0.82, 0.9]), brow: 0.6, lips: pick([0.7, 0.66, 0.74, 0.68, 0.72]), long: pick([0.79, 0.81, 0.78, 0.82, 0.8]), open: pick([1.42, 1.36, 1.44, 1.38, 1.4]), full: 1 }
+    return { key, female: 0.6, child: 1, age, jaw: pick([0.99, 1.03, 0.97, 1.01, 0.99]), chin: pick([0.86, 0.9, 0.84, 0.88, 0.84]), cheek: pick([1.27, 1.23, 1.31, 1.25, 1.29]), nose: pick([0.52, 0.56, 0.5, 0.57, 0.54]), tip: pick([0.84, 0.88, 0.86, 0.82, 0.9]), brow: 0.6, lips: pick([0.7, 0.66, 0.74, 0.68, 0.72]), long: pick([0.79, 0.81, 0.78, 0.82, 0.8]), open: pick([1.42, 1.36, 1.44, 1.38, 1.4]), full: 1, ...mood }
   if (look.build === 'woman')
-    return { key, female: 1, child: 0, age, jaw: pick([0.93, 0.97, 0.9, 0.95, 0.92]), chin: pick([0.88, 0.92, 0.85, 0.9, 0.94]), cheek: pick([1.03, 1.08, 0.98, 1.05, 1]), nose: pick([0.85, 0.92, 0.82, 0.88, 0.95]), tip: pick([0.88, 0.94, 0.86, 0.95, 0.9]), brow: pick([0.72, 0.78, 0.7, 0.75, 0.8]), lips: pick([0.88, 0.82, 0.93, 0.86, 0.8]) - 0.12 * age, long: pick([0.97, 0.94, 0.99, 0.96, 1.01]), open: pick([0.98, 0.93, 1.02, 0.96, 0.9]) - 0.1 * age, full: 1 }
-  return { key: key + !!look.sack, female: 0, child: 0, age, jaw: pick([1, 1.07, 1.02, 0.97, 1.04]), chin: pick([1, 1.08, 1.02, 0.96, 1.05]), cheek: pick([1, 0.96, 1.12, 1.03, 0.98]), nose: pick([1, 1.12, 1.08, 0.96, 1.05]), tip: pick([1, 1.08, 1.22, 0.96, 1.1]), brow: pick([1, 1.12, 1.04, 0.95, 1.08]), lips: pick([0.92, 0.84, 0.86, 0.96, 0.88]) - 0.12 * age, long: pick([1, 1.04, 0.98, 1.02, 0.97]), open: pick([0.9, 0.84, 0.84, 0.93, 0.86]) - 0.06 * age, full: 1 }
+    return { key, female: 1, child: 0, age, jaw: pick([0.93, 0.97, 0.9, 0.95, 0.92]), chin: pick([0.88, 0.92, 0.85, 0.9, 0.94]), cheek: pick([1.03, 1.08, 0.98, 1.05, 1]), nose: pick([0.85, 0.92, 0.82, 0.88, 0.95]), tip: pick([0.88, 0.94, 0.86, 0.95, 0.9]), brow: pick([0.72, 0.78, 0.7, 0.75, 0.8]), lips: pick([0.88, 0.82, 0.93, 0.86, 0.8]) - 0.12 * age, long: pick([0.97, 0.94, 0.99, 0.96, 1.01]), open: pick([0.98, 0.93, 1.02, 0.96, 0.9]) - 0.1 * age, full: 1, ...mood }
+  return { key: key + !!look.sack, female: 0, child: 0, age, jaw: pick([1, 1.07, 1.02, 0.97, 1.04]), chin: pick([1, 1.08, 1.02, 0.96, 1.05]), cheek: pick([1, 0.96, 1.12, 1.03, 0.98]), nose: pick([1, 1.12, 1.08, 0.96, 1.05]), tip: pick([1, 1.08, 1.22, 0.96, 1.1]), brow: pick([1, 1.12, 1.04, 0.95, 1.08]), lips: pick([0.92, 0.84, 0.86, 0.96, 0.88]) - 0.12 * age, long: pick([1, 1.04, 0.98, 1.02, 0.97]), open: pick([0.9, 0.84, 0.84, 0.93, 0.86]) - 0.06 * age, full: 1, ...mood }
 }
 function headgear(look: Look): Field {
   return (x, y, z) => {

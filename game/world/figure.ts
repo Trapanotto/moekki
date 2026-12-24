@@ -370,7 +370,7 @@ function complexionOf(key: string, image: Uint8ClampedArray, voice: Voice) {
     d.data.set(image)
     c.putImageData(d, 0, 0)
   })
-  const m = new SurfaceMaterial({ map, vertexColors: true, roughness: 0.47, bumpMap: pore, bumpScale: 0.0003 })
+  const m = new SurfaceMaterial({ map, vertexColors: true, roughness: 0.6, bumpMap: pore, bumpScale: 0.00055 })
   m.customize = alive(0, voice)
   portraits.set(key, m)
   return m
