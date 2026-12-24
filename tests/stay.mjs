@@ -69,6 +69,8 @@ try {
   await shot('winter-schaufel')
   await page.waitForTimeout(710)
   assert.ok(await page.evaluate(() => window.inspectGame.stay.notes.includes('shovel')))
+  // A busy machine plays slower than the clock on the wall.
+  await page.waitForFunction(() => !window.inspectGame.stay.digging)
   await press('x')
   await page.click('[data-tool=ski]')
   await page.evaluate(() => (window.inspectGame.player.view.pitch = -1.34))

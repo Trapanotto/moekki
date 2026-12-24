@@ -24,7 +24,9 @@ export type Piece = {
 export type Look = {
   build: 'man' | 'woman' | 'child'
   hair: 'short' | 'bun' | 'bob' | 'bald' | 'hat' | 'cap'
-  beard?: boolean
+  beard?: boolean | 'long'
+  // The coat, belt and sack of Joulupukki.
+  sack?: boolean
   tint: string
   skin?: string
   top: string
@@ -262,6 +264,7 @@ function church(h: House): ReturnType<typeof home> {
     ],
     things: [
       { id: 'rope', label: 'Am Glockenseil ziehen', u: 0.95, v: face + tower / 2, y: 1.35, half: [0.14, 0.75, 0.14] },
+      { id: 'organ', label: 'Die Orgel spielen', u: 3.1, v: -5.9, y: 1.1, half: [0.3, 0.45, 0.6] },
       { id: 'candle', label: 'Eine Kerze anzünden', u: 2.6, v: -4.3, y: 1.02, half: [0.46, 0.22, 0.26] },
     ],
     lights: [
@@ -433,7 +436,7 @@ for (const { house: h, people, things } of plans.values()) {
 }
 export const within = (id: string | undefined) => inner.get(id ?? '') ?? []
 // Out in the street: a family at the tree and somebody on the way home.
-type Passer = { name: string; look: Look; path: XZ[]; yaw?: number; box?: boolean; lines: string[] }
+type Passer = { name: string; look: Look; path: XZ[]; yaw?: number; box?: boolean; hours?: [number, number]; lines: string[] }
 export const street: Passer[] = [
   {
     name: 'Matti',
@@ -457,6 +460,20 @@ export const street: Passer[] = [
     path: [[208.0, 46.1]],
     yaw: -0.5,
     lines: ['Niilo · „Oben auf dem Baum ist ein Stern. Siehst du ihn?“'],
+  },
+  {
+    name: 'Joulupukki',
+    look: { build: 'man', hair: 'hat', beard: 'long', tint: '#e9e5dc', ...wool('#9c1f1c', '#f3eee2', '#2a2320'), wear: 'coat', size: 1.05, sack: true },
+    path: [
+      [231, 38.6],
+      [177, 38.6],
+    ],
+    hours: [16, 23],
+    lines: [
+      'Joulupukki · „Onko täällä kilttejä lapsia? Gibt es hier brave Kinder?“',
+      'Joulupukki · „Vom Korvatunturi bis hierher sind es zwei Tage. Die Rentiere ruhen sich am Waldrand aus.“',
+      'Joulupukki · „Zwölf Häuser noch. Und in jedem steht ein Teller Brei.“',
+    ],
   },
 ]
 export const streetTargets: FocusTarget[] = street.map((s, i) => ({ id: 'guest-street-' + i, pos: [s.path[0][0], 3.9, s.path[0][1]], half: [0.27, 0.5, 0.27], range: 3 }))

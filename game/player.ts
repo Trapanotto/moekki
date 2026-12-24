@@ -399,6 +399,8 @@ export class Player {
     this.timer = 0.6
     this.cue('numb', 1)
   }
+  // Thick socks from Koskela.
+  woollen = false
   // A warm meal holds off the cold for five minutes.
   fed = 0
   private comfort = 0
@@ -417,7 +419,7 @@ export class Player {
       // Kaarna's small stove never goes out.
       (Math.abs(x - forestCabin.x) < forestCabin.w / 2 && Math.abs(z - forestCabin.z) < forestCabin.d / 2) ||
       (Math.hypot(x - pitX, z - pitZ) < 3.6 && fuel.pit > 0)
-    this.chill = Math.max(0, this.chill - dt / (warm ? 14 : inHome(x, z, 'cabin') ? 45 : 110))
+    this.chill = Math.max(0, this.chill - (this.woollen ? 2 * dt : dt) / (warm ? 14 : inHome(x, z, 'cabin') ? 45 : 110))
   }
   private rememberPose() {
     const { x, y, z } = this.view

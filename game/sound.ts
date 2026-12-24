@@ -100,6 +100,43 @@ function room(c: AudioContext, seconds: number, early: number[]) {
   send.connect(walls).connect(reverb)
   return { send, reverb }
 }
+// Franz Xaver Gruber, 1818, in B flat: the tune over plain chords
+// and a bass. Beats are eighths of a slow six-eight.
+export function stillNight(eighth = 0.36) {
+  const tune: [number, number][] = [
+    [65, 3], [67, 1], [65, 2], [62, 6],
+    [65, 3], [67, 1], [65, 2], [62, 6],
+    [72, 4], [72, 2], [69, 6],
+    [70, 4], [70, 2], [65, 6],
+    [67, 4], [67, 2], [70, 3], [69, 1], [67, 2],
+    [65, 3], [67, 1], [65, 2], [62, 6],
+    [67, 4], [67, 2], [70, 3], [69, 1], [67, 2],
+    [65, 3], [67, 1], [65, 2], [62, 6],
+    [72, 4], [72, 2], [75, 3], [72, 1], [69, 2],
+    [70, 6], [74, 6],
+    [70, 2], [65, 2], [62, 2], [65, 3], [63, 1], [60, 2],
+    [58, 10],
+  ]
+  // One chord for each bar: root of the bass and the two inner voices.
+  const tonic = [46, 53, 62],
+    fifth = [41, 51, 57],
+    fourth = [51, 55, 58]
+  const bars = [
+    tonic, tonic, tonic, tonic, fifth, fifth, tonic, tonic, fourth, fourth, tonic, tonic,
+    fourth, fourth, tonic, tonic, fifth, fifth, tonic, tonic, tonic, fifth, tonic,
+  ]
+  const notes: { at: number; long: number; pitch: number; level: number }[] = []
+  let beat = 0
+  for (const [pitch, n] of tune) {
+    notes.push({ at: beat * eighth, long: n * eighth - 0.05, pitch, level: 0.34 })
+    beat += n
+  }
+  bars.forEach((chord, i) => {
+    const last = i === bars.length - 1
+    chord.forEach((pitch, k) => notes.push({ at: i * 6 * eighth, long: (last ? 10 : 6) * eighth - 0.05, pitch, level: k ? 0.13 : 0.24 }))
+  })
+  return notes
+}
 // The bell of Koskela, some 300 kg of bronze. Its partials follow the usual
 // tuning of a minor-third bell: hum, prime, tierce, quint and nominal. Two
 // slightly detuned modes per partial make it beat, the high ones die first.
@@ -211,7 +248,7 @@ export class Soundscape {
   private nextBubble = 0
   private refugeOpen = false
   private drift = 0
-  private pending = new Set<AudioBufferSourceNode>()
+  private pending = new Set<AudioScheduledSourceNode>()
   constructor(bank: AudioBuffer) {
     this.bank = bank
     const c = this.ctx
@@ -572,6 +609,10 @@ export class Soundscape {
       case 'bell':
         this.toll()
         break
+      case 'organ':
+        if (item) this.carol()
+        else this.hush()
+        break
       case 'note':
         // Three short strokes of a pencil.
         for (let i = 0; i < 3; i++) play('snow1', 0.05, i * 0.17, 1.9 + 0.12 * i, 7600, 0.24, 0.08)
@@ -648,6 +689,56 @@ export class Soundscape {
     }
   }
 
+  // One verse on the old organ. Each pipe is a wave of few harmonics that
+  // speaks softly; a second rank an octave higher beats against the first.
+  private pipes?: { gain: GainNode; end: number }
+  private carol() {
+    const c = this.ctx
+    this.hush()
+    const out = c.createGain(),
+      tone = c.createBiquadFilter()
+    tone.frequency.value = 3400
+    out.gain.value = 0.2
+    tone.connect(out).connect(this.effects)
+    const flute = c.createPeriodicWave(new Float32Array(9), new Float32Array([0, 1, 0.42, 0.3, 0.12, 0.13, 0.04, 0.05, 0.02]))
+    const start = c.currentTime + 0.35
+    let end = start
+    for (const { at, long, pitch, level } of stillNight()) {
+      for (const [ratio, share] of [
+        [1, 1],
+        [2.003, 0.3],
+      ]) {
+        const pipe = c.createOscillator(),
+          breath = c.createGain()
+        pipe.setPeriodicWave(flute)
+        pipe.frequency.value = 440 * 2 ** ((pitch - 69) / 12) * ratio
+        const from = start + at,
+          to = from + long
+        breath.gain.setValueAtTime(0, from)
+        breath.gain.linearRampToValueAtTime(level * share, from + 0.07)
+        breath.gain.setValueAtTime(level * share, to - 0.05)
+        breath.gain.linearRampToValueAtTime(0, to + 0.12)
+        pipe.connect(breath).connect(tone)
+        pipe.start(from)
+        pipe.stop(to + 0.15)
+        pipe.onended = () => {
+          pipe.disconnect()
+          breath.disconnect()
+          this.pending.delete(pipe)
+        }
+        this.pending.add(pipe)
+        end = Math.max(end, to)
+      }
+    }
+    this.pipes = { gain: out, end }
+  }
+  // The wind runs out of the pipes.
+  hush() {
+    const { pipes } = this
+    if (!pipes || pipes.end < this.ctx.currentTime) return
+    pipes.end = 0
+    pipes.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.25)
+  }
   // Four strokes from the tower, heard through the boards of its floor.
   private bell?: AudioBuffer
   private toll() {

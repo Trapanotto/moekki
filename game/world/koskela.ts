@@ -10,9 +10,10 @@ import {
   UnlitMaterial,
   type Scene,
 } from '../engine/index.ts'
+import { Step, freight } from '../errands.ts'
 import { snow, type Grounds } from '../grounds.ts'
 import { chat, houseAt, inward, obstruct, outward, plans, street, streetTargets, visiting, type Look, type Plan, type Pose } from '../interiors.ts'
-import { ease, laneOffset, road, roadDistance, village } from '../region.ts'
+import { ease, isleSnow, laneOffset, road, roadDistance, signal, village } from '../region.ts'
 import {
   cars,
   facing,
@@ -29,6 +30,7 @@ import {
 } from '../village.ts'
 import type { Weather } from '../weather.ts'
 import { figure, type Figure } from './figure.ts'
+import { parcels, shelves } from './freight.ts'
 import { vapor } from './hearth.ts'
 import { interiors, type Opening } from './interior.ts'
 import { lodging } from './lodging.ts'
@@ -235,7 +237,8 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     glass = rooms()
   const paint = new Map<string, Mat>()
   const furnish = interiors(p, shade, needles)
-  type Home = { plan: Plan; base: Group; leaves: { group: Group; turn: number }[]; angle: number; openings: Opening[]; room?: Group; fire?: (t: number) => void; people: { figure: Figure; index: number }[]; queued?: boolean }
+  const make = parcels((color) => new SurfaceMaterial({ color, map: p.linen.map, bumpMap: p.linen.map, bumpScale: 0.004, roughness: 0.95 }))
+  type Home = { plan: Plan; base: Group; leaves: { group: Group; turn: number }[]; angle: number; openings: Opening[]; room?: Group; fire?: (t: number) => void; stock?: () => void; people: { figure: Figure; index: number }[]; queued?: boolean }
   const residences: Home[] = []
 
   function pane(b: Batch, w: number, h: number, kind: number, dark: boolean) {
@@ -684,16 +687,22 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
   function* settle(look: Look, pose: Pose, seat: number, place: (f: Figure) => void): Generator<void, void> {
     place(yield* figure(look, pose, seat))
   }
-  const passers = street.map((person, i) => ({ person, i, figure: undefined as Figure | undefined, x: person.path[0][0], z: person.path[0][1], leg: 1, yaw: person.yaw ?? 0, stride: 0, pace: 0, box: person.box ? { x: 0, z: 0, w: 0, d: 0 } : undefined }))
+  const passers = street.map((person, i) => ({ person, i, figure: undefined as Figure | undefined, x: person.path[0][0], z: person.path[0][1], leg: 1, yaw: person.yaw ?? 0, stride: 0, pace: 0, out: !person.hours, box: person.box ? { x: 0, z: 0, w: 0, d: 0 } : undefined }))
   for (const q of passers) {
     grounds.add(q.x, q.z, 0.4, 0.4)
     q.box = grounds.solids.at(-1)
   }
+  // The keeper's parcel stands before his door until May.
+  const crate = make('crate')
+  crate.position.set(signal.x - 0.78, isleSnow(signal.x - 0.78, signal.z + 1.75), signal.z + 1.75)
+  crate.rotation.y = 0.3
+  crate.visible = false
+  scene.add(crate)
   let invited = false
   const roomlamps = [0, 1, 2].map(() => light(scene, 0, -60, 0, 0, 9, 0xffb878))
   let shown: Home | undefined,
     before = 0
-  function indoors(t: number, dt: number, x: number, y: number, z: number) {
+  function indoors(t: number, dt: number, x: number, y: number, z: number, weather: Weather) {
     const inside = houseAt(x, z)
     const now = residences.find((r) => r.plan.house.id === visiting.open) ?? residences.find((r) => r.plan === inside)
     for (const r of residences) {
@@ -710,6 +719,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
             const made = furnish(r.base, r.plan, r.openings)
             r.room = made.group
             r.fire = made.fire
+            r.stock = shelves(r.room, r.plan, make)
             r.room.position.y = sill
             r.room.visible = false
             yield
@@ -745,6 +755,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     })
     if (now) {
       now.fire?.(t)
+      now.stock?.()
       const h = now.plan.house
       const [u, v] = inward(h, x, z)
       for (const { figure: f, index } of now.people) {
@@ -771,8 +782,21 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
           }),
         })
     }
+    crate.visible = freight.now.crate === Step.done
     for (const q of passers) {
       if (!q.figure) continue
+      // Some are only out at certain hours. Nobody vanishes before one's eyes.
+      const { hours } = q.person
+      const { local } = weather.light
+      const due = !hours || (local >= hours[0] && local < hours[1])
+      if (due !== q.out && Math.hypot(q.x - x, q.z - z) > 45) q.out = due
+      if (!q.out) {
+        q.figure.root.visible = false
+        streetTargets[q.i].pos[1] = -50
+        if (q.box) q.box.w = q.box.d = -1
+        continue
+      }
+      if (q.box) q.box.w = q.box.d = 0.4
       const { path } = q.person
       const near = Math.hypot(q.x - x, q.z - z)
       q.figure.root.visible = near < 75
@@ -820,7 +844,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
   // Three lights walk along with the visitor from lamp to lamp.
   const pool = [0, 1, 2].map(() => light(scene, 0, -50, 0, 0, 13, 0xffa85c))
   return (t: number, x: number, y: number, z: number, weather: Weather) => {
-    indoors(t, Math.min(0.1, Math.max(0, t - before)), x, y, z)
+    indoors(t, Math.min(0.1, Math.max(0, t - before)), x, y, z, weather)
     before = t
     parts.forEach((g, i) => (g.visible = Math.hypot(sights[i][0] - x, sights[i][1] - z) < sights[i][2]))
     const { blue, peach } = weather.light

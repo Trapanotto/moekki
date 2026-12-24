@@ -31,6 +31,8 @@ Der Build erzeugt die Website in `dist` und die eigenständige HTML-Datei mit ei
 
 - **Koskela** · Am Nordrand des Moors zweigt eine geräumte Straße von der Schneemobilrunde ab und führt nach rund 150 Metern ins Dorf. An der Dorfstraße stehen Laden, Post, das Café Lumo und Wohnhäuser, auf dem Platz leuchtet eine Tanne, am Ende steht die Kirche. Alle Häuser außer den Scheunen stehen offen. Mit **E** klopfst du an und schließt die Tür hinter dir. Drinnen brennt der Ofen, die Bewohner schauen auf und erzählen etwas, wenn du sie mit **E** ansprichst. Im Café gibt es Kaffee, im Laden Joulutorttu, vor der Post hängt der Briefkasten, und im Kirchturm hängt das Glockenseil.
 - **Nachbarn** · Niemelä liegt an der Straße nach Koskela, Rantala zwischen Oststeg und Moor, Aho am Westhang neben der Schanze. Wer anklopft, wird hereingebeten und bekommt etwas Warmes und eine Geschichte.
+- **Besorgungen** · Wer Onni, Timo in der Post, Marja im Laden oder Kaisa Salo ein zweites Mal anspricht, wird um einen Gefallen gebeten. Mit **E** steckst du den Brief, das Paket, den Knochen oder die Socken ein und bringst sie zum Empfänger. Das Tagebuch nennt den Weg, die Wanderkarte zeigt ein kleines Paket am Ziel. Eine Lieferung führt mit dem Boot bis zum Leuchtturm. Sind alle fünf erledigt, wartet bei Kaisa ein Paar Wollsocken. Damit wirst du nach dem Baden doppelt so schnell warm.
+- **Heiligabend** · Zwischen 16 und 23 Uhr geht Joulupukki mit seinem Sack die Dorfstraße entlang. Vorn in der Kirche steht eine Orgel, auf der du mit **E** eine Strophe von „Stille Nacht“ spielst.
 
 ## Dein erster Abend
 
@@ -52,7 +54,7 @@ Die Seehütte kühlt aus, wenn der Kamin nicht brennt, bei offener Tür besonder
 3. **Holzkorb füllen** · Schau auf den Ständer neben dem Kamin und drücke **E**. Du legst alle Scheite hinein oder nimmst mit leeren Armen bis zu vier heraus. Er fasst 14.
 4. **Warm schlafen** · Beim Schlafen legt der brennende Kamin aus dem Korb nach. Ein Scheit hält nachts anderthalb Stunden. Für die Nacht von 18:00 bis 09:00 Uhr reichen zehn. Am Bett steht, wie lange das Holz reicht. Eine Nacht in Kaarna verbraucht kein Holz aus der Seehütte. Kaffee in der Tasse wird über Nacht kalt. Geht das Feuer aus, wachst du durchgefroren auf und rennst langsamer, bis du dich aufgewärmt hast.
 
-Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes ansteht. Es sammelt 45 Augenblicke. Was du noch nicht erlebt hast, steht blasser in der Liste. Jeder neue Eintrag meldet sich kurz am oberen Bildrand.
+Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes ansteht. Es sammelt 53 Augenblicke. Was du noch nicht erlebt hast, steht blasser in der Liste. Jeder neue Eintrag meldet sich kurz am oberen Bildrand.
 
 Setz dich aufs Sofa oder ans Fenster und schlag mit **R** ein Buch auf. Sechs kurze Kapitel liegen bereit. Mit **R** oder den Pfeiltasten blätterst du um. Hast du Kaffee dabei, trinkst du mit **F** beim Lesen einen Schluck.
 

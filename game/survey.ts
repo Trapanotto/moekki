@@ -22,6 +22,7 @@ import {
   type XZ,
 } from './region.ts'
 import { houses } from './village.ts'
+import type { Errand } from './errands.ts'
 import { homes, snow } from './grounds.ts'
 import type { View } from './world/scene.ts'
 
@@ -31,6 +32,7 @@ const reach = 206,
 export function survey(
   canvas: HTMLCanvasElement,
   v: Pick<View, 'x' | 'z' | 'yaw'> & Partial<Pick<View, 'sled' | 'mode'>>,
+  goals: readonly Errand[] = [],
 ) {
   const ctx = canvas.getContext('2d')!
   const scale = Math.min(canvas.width, canvas.height) / (2 * reach),
@@ -300,6 +302,24 @@ export function survey(
     ctx.fill()
     ctx.stroke()
     label('Schneemobil', Math.max(-120, Math.min(236, x)), z > 108 ? z - 5 : z + 6, '#ffd2ad', 3.97)
+  }
+  // A pin with a little parcel marks everybody who waits for something.
+  for (const { place } of goals) {
+    const [x, z] = [place[0], place[1] - 13]
+    ctx.fillStyle = '#c8402f'
+    ctx.strokeStyle = '#fff1d4'
+    ctx.lineWidth = 1.1
+    ctx.beginPath()
+    ctx.moveTo(x, z + 13)
+    ctx.lineTo(x - 5.6, z + 4.4)
+    ctx.arc(x, z, 7.1, Math.PI * 0.79, Math.PI * 2.21)
+    ctx.closePath()
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#fff1d4'
+    ctx.fillRect(x - 3.7, z - 2.9, 7.4, 5.8)
+    line([[x, z - 2.9], [x, z + 2.9]], '#c8402f', 1.1)
+    line([[x - 3.7, z], [x + 3.7, z]], '#c8402f', 1.1)
   }
   ctx.save()
   ctx.translate(v.x, v.z)

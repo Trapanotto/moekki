@@ -307,6 +307,7 @@ function hairdo(look: Look): Field {
       let b = egg(x, y - 0.012, z - 0.04, 0.0575, 0.05, 0.057)
       b = max(b, y - 0.052 - 0.9 * max(0, abs(x) - 0.03))
       b = carved(b, egg(x, y - 0.0395, z - 0.094, 0.021, 0.0095, 0.02), 0.006)
+      if (beard === 'long') b = mixed(b, egg(x, y + 0.075, z - 0.066, 0.06, 0.115, 0.036), 0.03)
       b = min(b, limb(abs(x), y, z, [0.004, 0.0545, 0.0935], [0.0245, 0.0445, 0.083], 0.0058, 0.0042))
       d = min(d, b + 0.0014 * sin(x * 420 + 5 * sin(y * 90)) + strand)
     }
@@ -407,11 +408,27 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<void, Figur
     part(
       yield* dress(trunk, (x, y, z) => {
         if (look.wear === 'robe') return y > 0.47 ? accent : top
+        if (look.sack) {
+          // White fur along the opening and the hem, a broad belt.
+          if (y > 0.035 && y < 0.085) return z > 0 && abs(x) < 0.032 ? [0.62, 0.42, 0.14] : [0.02, 0.016, 0.014]
+          return y > 0.445 || y < -0.55 || (abs(x) < 0.026 && z > 0) ? accent : top
+        }
         return y > 0.455 ? accent : abs(x) < 0.006 && z > 0 ? leather : top
       }),
       cloth,
       chest,
     )
+  if (look.sack) {
+    const burlap = rgb('#8a6a42')
+    const load = yield* skinOf('sack', () => (x, y, z) => {
+      const fold = 0.006 * sin(13 * atan2(x - 0.02, y - 0.34)) * ease((y - 0.12) / 0.2) + 0.004 * sin(x * 31 + y * 17)
+      const bag = egg(x - 0.02, y - 0.13, z + 0.275, 0.205, 0.235 + 0.05 * ease(y / 0.3), 0.165) + fold
+      const neck = limb(x, y, z, [0.03, 0.3, -0.25], [0.085, 0.47, -0.115], 0.055, 0.03) + fold
+      const strap = min(limb(x, y, z, [0.085, 0.47, -0.115], [0.12, 0.487, 0], 0.026, 0.02), limb(x, y, z, [0.12, 0.487, 0], [0.13, 0.36, 0.125], 0.02), limb(x, y, z, [0.13, 0.36, 0.125], [0.185, 0.23, 0.09], 0.02), limb(x, y, z, [0.185, 0.23, 0.09], [0.2, 0.15, -0.03], 0.02), limb(x, y, z, [0.2, 0.15, -0.03], [0.14, 0.12, -0.2], 0.02))
+      return min(mixed(bag, neck, 0.06), strap)
+    }, [-0.24, -0.16, -0.48], [0.27, 0.54, 0.18], 0.0105)
+    part(yield* dress(load, (x, y) => blend(burlap, [0.05, 0.03, 0.015], 0.18 + 0.16 * sin(x * 160) * sin(y * 160))), cloth, chest)
+  }
   yield
   // Shoulders, elbows, hips and knees turn as nested groups.
   const upper = yield* skinOf('upper', () => upperArm, [-0.09, -0.35, -0.09], [0.09, 0.08, 0.09], 0.008)
@@ -432,7 +449,10 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<void, Figur
     const wrist = -0.237
     for (const b of [
       part(yield* dress(cut(lower, (y) => y >= wrist), () => (jumper ? plain : top), 1 / 4), jumper ? sleeves : cloth, elbow),
-      part(yield* dress(cut(lower, (y) => y < wrist), (_x, y) => blend(skin, [0.62, 0.2, 0.13], y < -0.32 ? 0.28 : 0.1)), flesh, elbow),
+      // Nobody goes out without mittens.
+      sleeve
+        ? part(yield* dress(cut(lower, (y) => y < wrist), (_x, y) => (look.sack ? [0.05, 0.035, 0.025] : y > -0.265 ? accent : blend(accent, legs, 0.35))), cloth, elbow)
+        : part(yield* dress(cut(lower, (y) => y < wrist), (_x, y) => blend(skin, [0.62, 0.2, 0.13], y < -0.32 ? 0.28 : 0.1)), flesh, elbow),
     ])
       b.scale.set(-s * f.arm, f.arm, f.arm)
     arms.push({ shoulder, elbow, s })
@@ -474,8 +494,8 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<void, Figur
     neck,
   )
   yield
-  const kind = look.hair + (look.beard ? ' beard' : '')
-  const mop = yield* skinOf('hair ' + kind, () => hairdo(look), [-0.115, -0.05, -0.155], [0.115, 0.285, 0.125], look.hair === 'hat' ? 0.0046 : 0.0042)
+  const kind = look.hair + (look.beard ? ' beard ' + look.beard : '')
+  const mop = yield* skinOf('hair ' + kind, () => hairdo(look), [-0.115, look.beard === 'long' ? -0.21 : -0.05, -0.155], [0.115, 0.285, 0.125], look.hair === 'hat' ? 0.0046 : 0.0042)
   const capped = look.hair === 'hat' || look.hair === 'cap'
   part(
     yield* dress(mop, (x, y, z) => {
@@ -562,7 +582,8 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<void, Figur
     neck.rotation.set(-pitch + nod, yaw, idle * 0.25 + lively * 0.04 * sin(t * 2.1), 'YXZ')
     // Breath lifts the chest and the shoulders a little.
     const breath = sin(t * 1.45 + phase)
-    chest.scale.set(1 + 0.004 * breath, 1, 1 + 0.012 * breath)
+    const stout = look.sack ? 1.13 : 1
+    chest.scale.set(stout + 0.004 * breath, 1, stout * stout + 0.012 * breath)
     const walk = stride === undefined ? 0 : sin(stride)
     if (!sitting) {
       body.rotation.set(0, yaw * 0.12, 0.012 * sin(0.42 * t + phase))

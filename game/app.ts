@@ -8,6 +8,7 @@ import { figures, gazed } from './stars.ts'
 import { chapters } from './library.ts'
 import { forestCabin } from './region.ts'
 import { boltAt, notchHeight, recall, type Cut } from './timber.ts'
+import { agenda, carried as errandsOut } from './errands.ts'
 import { Stay, bedside, dishes, idea, memories } from './life.ts'
 import { winter } from './almanac.ts'
 import { monitor, Resolution, FrameClock } from './budget.ts'
@@ -724,7 +725,7 @@ async function run() {
     const map = get<HTMLCanvasElement>('chart')
     map.hidden = id !== 'diary'
     if (id === 'region') {
-      survey(get<HTMLCanvasElement>('survey'), player.view)
+      survey(get<HTMLCanvasElement>('survey'), player.view, errandsOut(stay.errands))
       get('where').textContent = locationName(player.view)
     }
     if (id === 'pack') backpack.open()
@@ -737,10 +738,24 @@ async function run() {
       get('dayInfo').textContent = 'Tag ' + sky.day + ' · ' + sky.clock + ' · ' + sky.frost + ' °C'
       const s = player.s
       get('idea').textContent = idea(s, stay)
+      const jobs = agenda(stay.errands)
+      get('errands').hidden = !jobs.length
+      const heading = document.createElement('p')
+      heading.className = 'kicker'
+      heading.textContent = 'Besorgungen'
+      get('errands').replaceChildren(
+        heading,
+        ...jobs.map((line) => {
+          const row = document.createElement('p')
+          row.className = 'note'
+          row.textContent = line
+          return row
+        }),
+      )
       get('stores').textContent =
         'Hütte ' + Math.round(s.warmth) + ' °C   ·   Holzkorb ' + s.rack + ' / ' + rackSize +
         '   ·   Hackklotz ' + s.rounds + ' / ' + yardSize + (s.load ? '   ·   Schneemobil ' + s.load : '')
-      if (Math.abs(player.view.x) > 15 || Math.abs(player.view.z) > 16) survey(map, player.view)
+      if (Math.abs(player.view.x) > 15 || Math.abs(player.view.z) > 16) survey(map, player.view, errandsOut(stay.errands))
       else chart(map, player.view)
       const seen = written() as string[]
       const titles = Object.entries({ ...moments, ...memories })
@@ -947,7 +962,10 @@ async function run() {
   const fade = get('sleepFade')
   function advanceStay(dt: number) {
     const v = player.view
+    player.woollen = stay.woollen
+    const singing = stay.hymn > 0.1
     const moved = stay.doors(v.x, v.z, dt)
+    if (singing && !stay.hymn) audio?.detail('organ', false)
     if (moved) audio?.detail('door', moved === 'shut' ? false : undefined)
     if (stay.digging > 0) {
       const prev = stay.digging
@@ -1023,6 +1041,17 @@ async function run() {
     if (player.photo || stay.black || stay.digging || stay.chopping || player.rising || grasp.active) return
     const id = !key && player.extraFocus()
     if (id) {
+      const favour = stay.favour(id)
+      if (favour) {
+        if (favour.sound) audio?.detail(favour.sound, favour.sound === 'pickup' ? 'wood' : undefined)
+        toast(favour.line)
+        if (favour.warm) {
+          player.chill = 0
+          player.eat(favour.warm)
+        }
+        save()
+        return
+      }
       if (id === 'snowmobile') {
         const message = player.mount()
         if (player.view.mode === 'ride') stay.shovel = false
@@ -1089,6 +1118,8 @@ async function run() {
             ? stay.visit('visit-cafe')
             : id === 'thing-rope'
               ? stay.visit('visit-church')
+              : id === 'thing-organ'
+                ? stay.play()
               : id === 'thing-sweets'
                 ? { line: 'Blätterteig, Pflaumenmus und Puderzucker. Der Joulutorttu ist noch lauwarm.', warm: 0.2, sound: 'cup' }
                 : id === 'thing-candle'
@@ -1097,6 +1128,7 @@ async function run() {
         if (!said) return
         if (id === 'thing-coffee') audio?.detail('tea')
         else if (id === 'thing-rope') audio?.detail('bell')
+        else if (id === 'thing-organ') audio?.detail('organ', stay.hymn > 0)
         else if (id === 'thing-candle') audio?.detail('candle')
         else if (id === 'thing-sweets') audio?.detail('eat')
         toast(said.line)

@@ -1074,6 +1074,12 @@ export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial,
           f.board(p.ash, 0, 0.62, 0, w, 1.24, d, 0.012)
           f.board(p.black, 0, 0.8, d / 2 + 0.06, w - 0.2, 0.03, 0.2, 0.006)
           f.board(porcelain, 0, 0.82, d / 2 + 0.08, w - 0.24, 0.014, 0.14, 0.003)
+          // Four octaves: gaps between the white keys, sharps in twos and threes.
+          for (let i = 0; i < 28; i++) {
+            const x = -(w - 0.24) / 2 + ((i + 1) * (w - 0.24)) / 28
+            if (i < 27) f.board(p.black, x, 0.8275, d / 2 + 0.08, 0.0016, 0.001, 0.138, 0.0003)
+            if (![2, 6].includes(i % 7)) f.board(p.black, x, 0.833, d / 2 + 0.048, 0.013, 0.014, 0.076, 0.002)
+          }
           for (let i = 0; i < 11; i++) {
             const t = 0.75 + 0.42 * Math.abs(Math.sin((i / 10) * Math.PI - half))
             f.pole(p.nickel, -w / 2 + 0.1 + i * 0.09, 1.24 + t / 2, 0.12, 0.034, t, 0, 0, 0.034, 14)

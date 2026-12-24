@@ -7,6 +7,7 @@ import { isleSnow, offing, radius, signal, village, within } from './region.ts'
 import { allKinds, freshRecords, restoreRecords } from './records.ts'
 import { until, winter } from './almanac.ts'
 import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
+import { type Ledger, carry, freight, job, later, restoreLedger } from './errands.ts'
 import { lumiFull, lumiLit } from './lumi.ts'
 import { BootSnow } from './thaw.ts'
 export const memories = {
@@ -44,6 +45,14 @@ export const memories = {
   cafe: 'Kaffee und Korvapuusti im Lumo',
   postcard: 'Eine Karte aus Koskela verschickt',
   bell: 'Die Glocke von Koskela geläutet',
+  hymn: '‚Stille Nacht‘ auf der alten Orgel',
+  santa: 'Joulupukki auf der Dorfstraße getroffen',
+  letter: 'Onnis Brief an Joulupukki eingeworfen',
+  parcel: 'Ein Paket für Heikki unter den Baum gestellt',
+  bone: 'Mustis Weihnachtsknochen',
+  socks: 'Doppelt gestrickte Fersen für Helmi',
+  crate: 'Ein Paket vor der Tür des Leuchtturms',
+  pair: 'Wollsocken von Kaisa',
 }
 type Note = keyof typeof memories
 const farmhands: Note[] = ['niemela', 'aho', 'rantala']
@@ -112,6 +121,7 @@ export function idea(s: Evening, stay: Stay) {
   if (!stay.notes.includes('lumi')) return 'Im Hof liegt ein Ring aus Schneebällen. Schichte daraus eine Laterne und zünde die Kerze an.'
   if (!stay.notes.includes('koskela')) return 'Hinter dem Moorweg biegt eine geräumte Straße nach Osten ab. Sie führt ins Dorf Koskela.'
   if (!stay.notes.includes('neighbours')) return 'Drei Höfe liegen in der Nähe: Rantala und Niemelä im Osten, Aho am Westhang. Klopf an.'
+  if (!stay.notes.includes('pair')) return 'In Koskela wird an Heiligabend jede Hand gebraucht. Sprich in der Post, im Laden und mit Kaisa Salo zweimal.'
   if (!stay.notes.includes('stars'))
     return 'In klaren Nächten stehen acht Sternbilder über dem See. Orion zeigt sich um Mitternacht tief im Süden.'
   return 'Du hast alle Zeit der Welt.'
@@ -141,6 +151,8 @@ export class Stay {
   simmer = 0
   notes: Note[] = []
   records = freshRecords()
+  // Favours for the village and how far each of them has come.
+  errands: Ledger = {}
   // Seconds left of the current meal. Hands are busy with the spoon.
   meal = 0
   served = 0
@@ -175,8 +187,8 @@ export class Stay {
     if (!this.notes.includes(k)) this.notes.push(k)
   }
   serialize() {
-    const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi } = this
-    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, swing: true, bath: true }
+    const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands } = this
+    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, swing: true, bath: true }
   }
   static restore(raw: unknown, s: Evening) {
     const a = new Stay()
@@ -184,6 +196,7 @@ export class Stay {
     const x = raw as Record<string, unknown>
     for (const k of ['drawer', 'cupboard', 'door', 'glovesOff'] as const) a[k] = x[k] === true
     a.records = restoreRecords(x.records)
+    a.errands = restoreLedger(x.errands)
     if (valid(x.lag, s.seconds) && x.lag > 0) a.lag = x.lag
     if (Number.isInteger(x.lumi) && valid(x.lumi, lumiLit)) a.lumi = Math.max(1, x.lumi)
     if (x.gear === 'ski' || x.gear === 'shoe') a.gear = x.gear
@@ -259,6 +272,8 @@ export class Stay {
     }
   }
   label(id: string) {
+    const favour = job(this.errands, id, this.greeted.has(id))
+    if (favour?.label) return favour.label
     if (id.endsWith('-placed')) {
       const slot = slotOf(id)
       if (!slot) return ''
@@ -309,7 +324,7 @@ export class Stay {
         const guest = personAt(id)
         if (guest) return 'Mit ' + guest.person.name + ' sprechen'
         const thing = thingAt(id)
-        if (thing) return thing.label
+        if (thing) return id === 'thing-organ' && this.hymn ? 'Das Spiel beenden' : thing.label
         const house = id.startsWith('visit-') ? houseOf(id) : ''
         if (house && visiting.open === house) return 'Tür schließen'
         if (house && this.inside === house) return 'Tür öffnen'
@@ -324,6 +339,8 @@ export class Stay {
   // somebody who has walked away.
   doors(x: number, z: number, dt: number): 'open' | 'shut' | undefined {
     this.inside = houseAt(x, z)?.house.id
+    freight.now = this.errands
+    this.hymn = this.inside === 'church' ? Math.max(0, this.hymn - dt) : 0
     if (this.awaited && (this.awaited.left -= dt) <= 0) {
       swing(this.awaited.id)
       this.awaited = undefined
@@ -355,12 +372,49 @@ export class Stay {
     this.awaited = { id: house, left: 1.15 }
     return { sound: 'knock', line: ['„Sisään! Es ist offen.“', '„Komm rein, komm rein!“', '„Ovi on auki!“'][house.length % 3] }
   }
+  // Who has already said hello. After that, people come to their point.
+  private greeted = new Set<string>()
+  // A favour comes before small talk. Returns what is heard, if there is one.
+  favour(id: string) {
+    const found = job(this.errands, id, this.greeted.has(id))
+    if (!found) return
+    const { errand, next } = found
+    const line = carry(this.errands, found)
+    if (personAt(id)) Object.assign(chat, { id, left: 5 })
+    const done = this.errands[errand.id] === 3
+    if (done && errand.note) this.remember(errand.note as Note)
+    return { line, sound: next === 1 ? '' : errand.sound, warm: done && next === 3 ? errand.warm : undefined }
+  }
+  // Seconds of the hymn still to come.
+  hymn = 0
+  play() {
+    if (this.hymn) {
+      this.hymn = 0
+      return { line: 'Der Blasebalg seufzt. Dann ist es wieder still.', warm: undefined, sound: 'organ' }
+    }
+    this.hymn = 52
+    this.remember('hymn')
+    return { line: 'Die Pfeifen holen Luft. In den Bänken summt jemand mit.', warm: undefined, sound: 'organ' }
+  }
+  // Dry wool after the lake.
+  get woollen() {
+    return this.errands.pair === 3
+  }
+  private told = new Set<string>()
   private sayings: Record<string, number> = {}
   talkTo(id: string) {
     const guest = personAt(id)
     if (!guest) return
     Object.assign(chat, { id, left: 4.2 })
     const { person, house } = guest
+    const again = this.greeted.has(id)
+    this.greeted.add(id)
+    const news = again && later(this.errands, id)
+    if (news && !this.told.has(news)) {
+      this.told.add(news)
+      return { line: news, warm: undefined }
+    }
+    if (person.name === 'Joulupukki') this.remember('santa')
     if (person.lines) {
       const n = (this.sayings[id] ?? -1) + 1
       this.sayings[id] = n
