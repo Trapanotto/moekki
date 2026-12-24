@@ -1114,6 +1114,13 @@ async function run() {
         const message = player.mount()
         if (player.view.mode === 'ride') stay.shovel = false
         toast(message)
+      } else if (id === 'sleigh') {
+        const message = player.board()
+        if (player.view.mode === 'sleigh') {
+          stay.shovel = false
+          stay.tool = undefined
+        }
+        toast(message)
       } else if (id.endsWith('-placed')) {
         stay.shovel = false
         grasp.take(id, player)
@@ -1764,7 +1771,7 @@ async function run() {
     if (rod.textContent !== rodHint) rod.textContent = rodHint
     rod.classList.toggle('bite', fishing.phase === 'bite' || (fight && fishing.running))
     get('reticle').hidden = player.fishing.active || player.timer > 0 || !!grasp.active
-    prompt.classList.toggle('riding', v.mode === 'ride')
+    prompt.classList.toggle('riding', v.mode === 'ride' || v.mode === 'sleigh')
     touch.update(situation(action, moving, !!extra?.endsWith('-placed')))
     // On a phone the button already says it. Keep the line for the rest.
     prompt.hidden = !action || (touch.active && (moving || v.mode !== 'walk' || verb(action) === action))
@@ -1786,6 +1793,8 @@ async function run() {
             ? ''
           : v.mode === 'dip'
             ? bindings.text('W A S D schwimmen   ·   Umschalt kräftiger   ·   E an der Leiter oder am Ufer aussteigen')
+            : v.mode === 'sleigh'
+            ? v.speed > 0.3 ? '' : bindings.text('W „Hopp, Tähti!“   ·   S anhalten   ·   E aussteigen')
             : v.mode === 'ride'
             ? bindings.text(
                 'W Gas   ·   S zurück   ·   A D lenken   ·   Umschalt schneller   ·   Leertaste bremsen',
@@ -1866,6 +1875,12 @@ async function run() {
               save()
             }
           } else course.reset()
+          if (player.arrived) {
+            player.arrived = false
+            stay.remember('sleigh')
+            toast('Tähti schnaubt und bleibt vor ihrem Schild stehen. W   ·   Noch eine Runde')
+            save()
+          }
           if (player.view.mode === 'dip') soaked = true
           const hearth = player.s.heat >= hot && inHome(player.view.x, player.view.z, 'sauna')
           if (!hearth) tingled = false
@@ -1878,8 +1893,8 @@ async function run() {
           world.trailStep(
             player.view.x,
             player.view.z,
-            player.view.yaw,
-            player.view.mode === 'walk' ? player.travel : undefined,
+            player.view.mode === 'sleigh' ? player.sleigh.eye().yaw : player.view.yaw,
+            player.view.mode === 'sleigh' ? 'sleigh' : player.view.mode === 'walk' ? player.travel : undefined,
           )
           accumulator -= step
         }

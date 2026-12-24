@@ -151,6 +151,14 @@ export function layout(s: Situation): Button[] {
         ? [{ id: 'leave', at: 'c', code: 'KeyE', icon: 'standIcon', label: 'Absteigen' } as Button]
         : []),
     ]
+  if (s.mode === 'sleigh')
+    return [
+      { id: 'gas', at: 'main', code: 'KeyW', lift: true, icon: 'gasIcon', label: 'Hopp!' },
+      { id: 'brake', at: 'a', code: 'KeyS', icon: 'brakeIcon', label: 'Anhalten' },
+      ...(Math.abs(s.speed) <= 0.3
+        ? [{ id: 'leave', at: 'c', code: 'KeyE', icon: 'standIcon', label: 'Aussteigen' } as Button]
+        : []),
+    ]
   if (s.mode === 'float')
     return [
       s.ashore

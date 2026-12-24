@@ -98,7 +98,7 @@ export type SnowPrint = {
 }
 const species = ['fox', 'hare', 'deer', 'calf'] as const
 // Tags are persisted by index. Always append new brushes.
-const tools = ['shoe', 'ski', 'pole', 'runner', 'tread', 'steel'] as const
+const tools = ['shoe', 'ski', 'pole', 'runner', 'tread', 'steel', 'sleigh'] as const
 type Gear = (typeof tools)[number]
 export type TrackKind = (typeof species)[number]
 export type MarkAnimal = (x: number, z: number, yaw: number, kind: TrackKind) => void
@@ -107,7 +107,7 @@ const shovelLimit = 96
 const animalLimit = 184
 const skiLimit = 128
 const sledLimit = 272
-const slides = (g?: Gear) => g === 'ski' || g === 'steel'
+const slides = (g?: Gear) => g === 'ski' || g === 'steel' || g === 'sleigh'
 const motor = (g?: Gear) => g === 'runner' || g === 'tread'
 const mm = (n: number) => Math.round(n * 1000) / 1000
 export function visibleFraction(mark: SnowPrint, depth: number) {
@@ -137,7 +137,7 @@ export class SnowMarks {
   endSki() {
     this.tip = undefined
   }
-  ski(x: number, z: number, yaw: number, gear: 'ski' | 'steel' = 'ski') {
+  ski(x: number, z: number, yaw: number, gear: 'ski' | 'steel' | 'sleigh' = 'ski') {
     if (!Number.isFinite(x + z + yaw) || !tracked(x, z, 0.25)) return
     const start = this.tip
     const length = start ? Math.hypot(x - start.x, z - start.z) : 0
@@ -318,7 +318,7 @@ export function snowTrail(marks: SnowMarks, free: (x: number, z: number) => bool
     if (pending.length === 4) pending.shift()
     pending.push({ x, z, yaw, mode })
   }
-  function trailStep(x: number, z: number, yaw: number, mode?: TravelMode) {
+  function trailStep(x: number, z: number, yaw: number, mode?: TravelMode | 'sleigh') {
     for (let i = 0; i < pending.length;) {
       const p = pending[i]
       const clearance = p.mode === 'shoe' ? 0.53 : p.mode === 'ski' ? 0.63 : 0.36
@@ -336,7 +336,7 @@ export function snowTrail(marks: SnowMarks, free: (x: number, z: number) => bool
       )
       pending.splice(i, 1)
     }
-    if ((mode !== 'ski' && mode !== 'kick') || !free(x, z)) {
+    if ((mode !== 'ski' && mode !== 'kick' && mode !== 'sleigh') || !free(x, z)) {
       glide.length = 0
       marks.endSki()
       return
@@ -351,7 +351,7 @@ export function snowTrail(marks: SnowMarks, free: (x: number, z: number) => bool
     glide.push({ x, z, yaw })
     while (glide.length && Math.hypot(x - glide[0].x, z - glide[0].z) > 0.63) {
       const p = glide.shift()!
-      marks.ski(p.x, p.z, p.yaw, mode === 'kick' ? 'steel' : 'ski')
+      marks.ski(p.x, p.z, p.yaw, mode === 'kick' ? 'steel' : mode)
     }
     if (glide.length > 28) glide.shift()
   }

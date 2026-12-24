@@ -59,6 +59,7 @@ export const memories = {
   vigil: 'Eine Kerze auf dem Friedhof von Koskela',
   snowball: 'Eine Schneeballschlacht mit Niilo',
   gift: 'Joulupukkis Himmeli in der Hütte aufgehängt',
+  sleigh: 'Im Rentierschlitten um das Moor',
 }
 type Note = keyof typeof memories
 const farmhands: Note[] = ['niemela', 'aho', 'rantala']
@@ -131,6 +132,7 @@ export function idea(s: Evening, stay: Stay) {
   if (!stay.notes.includes('lumi')) return 'Im Hof liegt ein Ring aus Schneebällen. Schichte daraus eine Laterne und zünde die Kerze an.'
   if (!stay.notes.includes('koskela')) return 'Hinter dem Moorweg biegt eine geräumte Straße nach Osten ab. Sie führt ins Dorf Koskela.'
   if (!stay.notes.includes('neighbours')) return 'Drei Höfe liegen in der Nähe: Rantala und Niemelä im Osten, Aho am Westhang. Klopf an.'
+  if (!stay.notes.includes('sleigh')) return 'Am Nordrand des Moors, dicht an der Straße nach Koskela, wartet das Rentier Tähti mit einem Schlitten.'
   if (!stay.notes.includes('pair')) return 'In Koskela wird an Heiligabend jede Hand gebraucht. Sprich in der Post, im Laden und mit Kaisa Salo zweimal.'
   if (!stay.notes.includes('stars'))
     return 'In klaren Nächten stehen acht Sternbilder über dem See. Orion zeigt sich um Mitternacht tief im Süden.'
@@ -326,6 +328,8 @@ export class Stay {
         return 'Leuchtturm öffnen'
       case 'vigil':
         return this.vigil < places.length ? 'Eine Kerze anzünden' : 'Innehalten'
+      case 'sleigh':
+        return 'In den Rentierschlitten steigen'
       case 'himmeli':
         return this.errands.gift === 3 ? 'Das Himmeli anstoßen' : ''
       case 'logbook':

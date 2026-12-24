@@ -31,7 +31,7 @@ export type Target =
   | 'ladder'
   | 'boat'
   | 'lamp'
-export type Mode = 'walk' | Seat | 'float' | 'dip'
+export type Mode = 'walk' | Seat | 'float' | 'dip' | 'sleigh'
 export const slots = ['wood', 'water', 'coffee', 'lamp'] as const
 export type Slot = (typeof slots)[number]
 export type Held = Exclude<Slot, 'lamp'> | null

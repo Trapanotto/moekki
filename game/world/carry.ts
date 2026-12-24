@@ -411,7 +411,7 @@ function carryLens(camera: PerspectiveCamera, reach: number) {
 // Only show the grip(s) that support a prop. Lamp and tool gestures use
 // their own rig, and resting hands are reserved for the seated poses.
 export function carryPose(mode: Mode | 'ride', item: Held, quantity = 0) {
-  if (mode === 'float' || mode === 'dip' || mode === 'ride') return 'hidden'
+  if (mode === 'float' || mode === 'dip' || mode === 'ride' || mode === 'sleigh') return 'hidden'
   if (mode !== 'walk') return 'seated'
   return !item ? 'hidden' : item === 'wood' || (item === 'water' && loaded(quantity)) ? 'both' : 'right'
 }
@@ -471,7 +471,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     hide: boolean,
     action?: Gesture,
   ) => {
-    if (!view || hide || view.mode === 'ride') {
+    if (!view || hide || view.mode === 'ride' || view.mode === 'sleigh') {
       releaseLoad()
       rig.visible = false
       resume = true

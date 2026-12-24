@@ -246,6 +246,8 @@ export class Soundscape {
   private nextForest = 0
   private nextBird = 0
   private nextBubble = 0
+  private nextBell = 0
+  private hoof = 0
   private refugeOpen = false
   private drift = 0
   private pending = new Set<AudioScheduledSourceNode>()
@@ -1023,7 +1025,16 @@ export class Soundscape {
     const wind = clamp(windSpeed, 0, 4)
     const room = roomAt(v.x, v.z)
     const inWater = v.mode === 'dip' || v.mode === 'float'
-    const glide = (travel === 'ski' || travel === 'kick') && v.mode === 'walk' ? clamp(v.speed / 6, 0, 1.3) : 0
+    const drawn = v.mode === 'sleigh'
+    if (drawn && v.speed > 0.3 && now >= this.nextBell && !this.muted) {
+      // The collar rings with every other step, never twice the same.
+      this.nextBell = now + 0.93 / Math.max(0.9, v.speed)
+      this.hoof++
+      const force = clamp(v.speed / 3.7, 0.3, 1)
+      this.play('snow' + (1 + (this.hoof % 2)) as 'snow1', 0.085 * force, 1.25 * variation(), 0, 0.05, 1900, 0.35)
+      for (let i = 0; i < 3; i++) this.play('clink', 0.026 * force * (0.5 + Math.random()), 2.7 + 0.32 * i + 0.1 * Math.random(), 0.02 + 0.05 * i + 0.03 * Math.random(), 0.08 * (i - 1), 12000, 0.9)
+    }
+    const glide = drawn ? clamp(v.speed / 5, 0, 1) : (travel === 'ski' || travel === 'kick') && v.mode === 'walk' ? clamp(v.speed / 6, 0, 1.3) : 0
     adjust(this.runners.level.gain, 0.171 * glide, now, 0.116)
     adjust(this.runners.eq.frequency, 1100 + 1900 * glide, now, 0.095)
     adjust(this.runners.pan.pan, 0.095 * Math.sin(v.stride ?? 0), now)

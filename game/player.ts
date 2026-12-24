@@ -1,3 +1,4 @@
+import { Sleigh } from './sleigh.ts'
 import { houseAt } from './interiors.ts'
 import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
@@ -94,6 +95,7 @@ const approach = (a: number, b: number, k: number, dt: number) => a + (b - a) * 
 
 export class Player {
   readonly sled: Snowmobile
+  readonly sleigh = new Sleigh()
   private mountSide = 1
   view: View = {
     ...start,
@@ -123,6 +125,8 @@ export class Player {
   timer = 0
   private action?: Intent
   private pending?: { origin: Anchor; cancel?: () => void }
+  // A round in the sleigh has just ended. Whoever reads this clears it.
+  arrived = false
   private notice?: string
   private onCommit: (message?: string) => void
   gesture(alpha = 1): Gesture | undefined {
@@ -145,6 +149,7 @@ export class Player {
     if (this.view.mode === 'dip') return 'Steige zuerst aus dem See.'
     if (this.view.mode === 'float') return 'Lege zuerst am Steg an.'
     if (this.view.mode === 'ride') return 'Steige zuerst vom Schneemobil ab.'
+    if (this.view.mode === 'sleigh') return 'Steige zuerst aus dem Schlitten.'
     if (this.timer > 0) return 'Beende zuerst die Bewegung.'
     if (item === 'wood' && !this.s.wood) return 'Spalte Holz am Hackklotz vor der Hütte.'
     if (item === 'water' && !this.s.water) return 'Fülle den Eimer am Steg.'
@@ -240,6 +245,7 @@ export class Player {
       Object.assign(this.view, exit, { y: floor(exit.x, exit.z) + eye })
       this.stop()
     })
+    world.sleigh = this.sleigh.target
     this.sled.cue = (kind, power) => this.cue(kind, power)
     this.view.sled = this.sled.pose
     this.step = step
@@ -427,7 +433,7 @@ export class Player {
       // Kaarna's small stove never goes out.
       (Math.abs(x - forestCabin.x) < forestCabin.w / 2 && Math.abs(z - forestCabin.z) < forestCabin.d / 2) ||
       (Math.hypot(x - pitX, z - pitZ) < 3.6 && fuel.pit > 0)
-    this.chill = Math.max(0, this.chill - (this.woollen ? 2 * dt : dt) / (warm ? 14 : inHome(x, z, 'cabin') ? 45 : 110))
+    this.chill = Math.max(0, this.chill - (this.woollen || this.view.mode === 'sleigh' ? 2 * dt : dt) / (warm ? 14 : inHome(x, z, 'cabin') ? 45 : 110))
   }
   private rememberPose() {
     const { x, y, z } = this.view
@@ -522,6 +528,12 @@ export class Player {
       view.x = view.boat[0] + 0.863 * Math.sin(view.boat[2])
       view.z = view.boat[1] + 0.863 * Math.cos(view.boat[2])
       view.yaw += view.boat[2] - v.boat[2]
+    }
+    view.sleigh = this.sleigh.at(alpha)
+    if (v.mode === 'sleigh') {
+      const seat = this.sleigh.eye(view.sleigh)
+      view.yaw += seat.yaw - this.sleigh.eye().yaw
+      Object.assign(view, { x: seat.x, y: seat.y, z: seat.z, speed: this.sleigh.speed })
     }
     if (v.mode === 'ride') {
       const sled = this.sled.sample(alpha)
@@ -673,6 +685,7 @@ export class Player {
           ? ''
           : 'Zurück zum Hüttensteg'
     if (mode === 'dip') return this.landfall() ? 'Aus dem See steigen' : ''
+    if (mode === 'sleigh') return this.sleigh.speed > 0.3 ? '' : 'Aussteigen'
     if (mode === 'ride')
       return Math.abs(this.sled.pose.speed) > 0.25 ? '' : 'Absteigen'
     if (mode !== 'walk') return this.fishing.active ? '' : 'Aufstehen'
@@ -757,6 +770,22 @@ export class Player {
     this.timer = 0.6
     return 'W Gas · S bremsen und zurück · A D lenken · Leertaste anhalten'
   }
+  // Climb under the blanket. Tähti waits for a word before she sets off.
+  board() {
+    const v = this.view
+    if (v.mode !== 'walk' || this.transfer || this.aloft || this.timer > 0) return
+    this.saved = this.anchor()
+    this.transfer = { from: this.renderView(1), time: 0 }
+    this.action = undefined
+    this.stop()
+    this.s.lamp = false
+    this.s.held = null
+    this.sleigh.board()
+    v.mode = 'sleigh'
+    Object.assign(v, this.sleigh.eye(), { pitch: -0.12, speed: 0 })
+    this.timer = 0.6
+    return 'Unter dem Fell ist es warm. W   ·   „Hopp, Tähti!“'
+  }
   leave() {
     const v = this.view
     const from = this.renderView(1)
@@ -766,6 +795,12 @@ export class Player {
       if (!where) return 'Kein Platz zum Absteigen. Fahre ein Stück weiter.'
       this.saved = where
       this.sled.stop()
+    }
+    if (v.mode === 'sleigh') {
+      if (this.sleigh.speed > 0.3) return 'S   ·   Bitte Tähti zuerst anzuhalten.'
+      const where = this.sleigh.exit(v.yaw, (x, z) => this.world.blocked(x, z, this.s))
+      if (!where) return 'Hier ist kein Platz zum Aussteigen.'
+      this.saved = where
     }
     if (v.mode === 'float' && !this.canLand() && !this.offshore) this.turningBack = 0
     else if (v.mode === 'float' && !this.canLand() && !this.turningBack) {
@@ -821,6 +856,7 @@ export class Player {
     const v = this.view
     if (this.photo || this.timer > 0 || this.aloft) return
     if (v.mode === 'ride' && shortcut) return 'Steige zuerst vom Schneemobil ab.'
+    if (v.mode === 'sleigh' && shortcut) return 'Steige zuerst aus dem Schlitten.'
     if (!shortcut && v.mode === 'walk' && this.extraFocus() === 'snowmobile') return this.mount()
     if (!shortcut && (v.mode === 'pier' || v.mode === 'jetty')) {
       const { phase } = this.fishing
@@ -899,7 +935,7 @@ export class Player {
         this.stroke = 0
         return 'Ein klarer, kalter Augenblick · W A S D schwimmen'
       }
-      if (v.mode !== 'walk') [v.yaw, v.pitch] = seatAngles[v.mode]
+      if (v.mode !== 'walk' && v.mode !== 'sleigh') [v.yaw, v.pitch] = seatAngles[v.mode]
     }
     return out.message
   }
@@ -996,6 +1032,14 @@ export class Player {
     const up = Number(!this.rising)
     let h = up * clamp(k('KeyD') - k('KeyA') + this.stick.x, -1, 1),
       f = up * clamp(k('KeyW') - k('KeyS') + (v.mode === 'ride' ? 0 : this.stick.y), -1, 1)
+    const facing = this.sleigh.eye().yaw
+    if (!this.photo) {
+      const { x: px, z: pz } = v
+      const seated = v.mode === 'sleigh'
+      const wish = seated ? (this.transfer ? 0 : Math.sign(f - k('Space'))) : undefined
+      const done = this.sleigh.update(dt, wish, (x, z) => (!seated && Math.hypot(px - x, pz - z) < 1.1) || Math.hypot(this.sled.pose.x - x, this.sled.pose.z - z) < 2)
+      if (done) this.arrived = true
+    } else this.sleigh.snapshot()
     if (v.mode === 'ride') {
       const m = this.sled.pose
       const yaw = m.yaw,
@@ -1017,6 +1061,12 @@ export class Player {
       this.vx = dt > 0 ? (v.x - x) / dt : 0
       this.vz = dt > 0 ? (v.z - z) / dt : 0
       v.speed = Math.abs(m.speed)
+      return
+    }
+    if (v.mode === 'sleigh') {
+      const { x, z, yaw, y } = this.sleigh.eye()
+      const turn = Math.atan2(Math.sin(yaw - facing), Math.cos(yaw - facing))
+      Object.assign(v, { x, y, z, yaw: v.yaw + turn, speed: this.sleigh.speed })
       return
     }
     if (v.mode === 'float') {

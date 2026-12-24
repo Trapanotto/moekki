@@ -13,6 +13,7 @@ import {
   type Scene,
   within as until,
 } from '../engine/index.ts'
+import { trailDistance } from '../sleigh.ts'
 import { fibreLight } from './fibreLight.ts'
 import { shore, snow, type Grounds } from '../grounds.ts'
 import {
@@ -613,7 +614,7 @@ export function backcountry(
   const bog = sequence(6607)
   const around = () => [mire.x + (bog() - 0.5) * 2.1 * mire.long, mire.z + (bog() - 0.5) * 2.1 * mire.long] as const
   const clearOf = (x: number, z: number, gap: number) =>
-    mireEdge(x, z) < 1 && routeDistance(x, z) > gap && rampHeight(x, z) <= 0 && z > shore(x) + 3
+    mireEdge(x, z) < 1 && trailDistance(x, z) > Math.min(gap, 2.2) && routeDistance(x, z) > gap && rampHeight(x, z) <= 0 && z > shore(x) + 3
   for (let k = 0, m = 0; k < 9000 && m < 640; k++) {
     const [x, z] = around()
     const string = Math.sin(0.31 * x + 0.47 * z + 1.7 * Math.sin(0.09 * x - 0.05 * z))

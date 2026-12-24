@@ -230,6 +230,8 @@ export class Grounds {
   splat?: (hit: { pos: Point; normal?: [number, number] }) => void
   timber?: { lifts: { age: number }[] }
   vehicle?: { target: FocusTarget; yaw: number; contains: (x: number, z: number) => boolean }
+  // Where one gets into the sleigh. It moves with the reindeer.
+  sleigh?: FocusTarget
   private trees = new Map<number, Box[]>()
   // Partition distant trunks and boulders. The cottage tests stay local.
   scatter(x: number, z: number, w: number, d = w, low = false): Box {
@@ -415,9 +417,11 @@ export class Grounds {
       vy = Math.sin(pitch) || 1e-9,
       vz = -Math.cos(yaw) * Math.cos(pitch) || 1e-9
     const extra = this.focusExtra?.(s)
-    const count = stations.length + (extra?.length ?? 0) + (this.vehicle ? 1 : 0)
+    const movers = [this.vehicle?.target, this.sleigh].filter((m) => !!m)
+    const near = stations.length + (extra?.length ?? 0)
+    const count = near + movers.length
     for (let i = 0; i < count; i++) {
-      const target = stations[i] ?? extra?.[i - stations.length] ?? this.vehicle!.target
+      const target = stations[i] ?? extra?.[i - stations.length] ?? movers[i - near]
       const { id, pos, half, range = 2.68 } = target
       const open = (id === 'cabin' || id === 'sauna') && s.door[id] ? id : null
       const [a, b, c] = open ? openDoors[open] : id === 'boat' && z < -40 ? dockedPoint : id === 'boat' && x > 30 ? eastPoint : pos

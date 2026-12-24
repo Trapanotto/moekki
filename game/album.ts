@@ -6,6 +6,7 @@ type Print = { image: Blob; caption: string; stamp: number }
 const capacity = 12
 
 export function locationName(v: View) {
+  if (v.mode === 'sleigh') return 'Im Rentierschlitten'
   if (v.mode === 'float' || v.mode === 'dip') return 'Auf dem See'
   if (inHome(v.x, v.z, 'cabin')) return 'In der Hütte'
   if (inHome(v.x, v.z, 'sauna')) return 'In der Sauna'

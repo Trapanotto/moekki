@@ -777,7 +777,7 @@ function breath(scene: Scene) {
   }
 }
 
-function animal(scene: Scene, grounds: Grounds, calf: boolean) {
+export function animal(scene: Scene, grounds: Grounds, calf: boolean, born = { ...reindeerPosition(calf ? -2.16 : 0) }, reach = 28) {
   const { mesh, body, neck, head, jaw, tail, ears, legs, pose } = build(calf)
   const scale = calf ? 0.716 : 1
   mesh.scale.setScalar(scale)
@@ -785,10 +785,9 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
   const contact = shade(mesh),
     exhale = breath(scene)
   const muzzle = new Vector3()
-  const start = reindeerPosition(calf ? -2.16 : 0)
-  const space = { x: start.x, z: start.z, w: 0.76 * scale, d: 0.76 * scale }
+  const space = { x: born.x, z: born.z, w: 0.76 * scale, d: 0.76 * scale }
   // Head and antlers reach well past the shoulders.
-  const brow = { x: start.x, z: start.z, w: 0.5 * scale, d: 0.5 * scale }
+  const brow = { x: born.x, z: born.z, w: 0.5 * scale, d: 0.5 * scale }
   grounds.solids.push(space, brow)
   const planted = new Float32Array(legs.length)
   let gaze = 0,
@@ -797,7 +796,7 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     shadowAt = -1,
     walked = 0,
     phase = (calf ? -2.16 : 0) / (0.93 * scale) + (calf ? 0.32 : 0)
-  return (
+  const move = (
     t: number,
     dt: number,
     viewer: Vector3,
@@ -825,7 +824,7 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     const dx = viewer.x - x,
       dz = viewer.z - z,
       range = Math.hypot(dx, dz)
-    mesh.visible = range < 28
+    mesh.visible = range < reach
     if (!mesh.visible) {
       exhale(mesh, head, 0, dt, wind, false)
       return
@@ -948,6 +947,7 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     mesh.updateWorldMatrix(true, false)
     exhale(mesh, head, breathing, dt, wind, range < 11)
   }
+  return Object.assign(move, { mesh, joints: [body, neck, head] })
 }
 
 export function reindeer(scene: Scene, _p: Palette, grounds: Grounds) {

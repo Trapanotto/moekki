@@ -272,6 +272,11 @@ export function survey(
   label('Höhe', 12, 62)
   label('Kaarna', forestCabin.x, forestCabin.z + 8)
   label('Moor', mire.x + 13, mire.z + 3, '#a9d5e0', 4.4)
+  ctx.fillStyle = '#ffd98f'
+  ctx.beginPath()
+  ctx.arc(118.2, 31, 1.5, 0, 2 * Math.PI)
+  ctx.fill()
+  label('Tähti', 127, 36, '#ffe3ac', 4)
   label('S E E', 30, -66, '#96ccdd', 5.6)
   label('N', 76, -73, '#dfefeb', 4.2)
   line(

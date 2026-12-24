@@ -45,6 +45,7 @@ import { firewoodStores } from './firewood.ts'
 import { shoreLife } from './shore.ts'
 import { handled, light, palette, textures } from './kit.ts'
 import { snowmobile } from './snowmobile.ts'
+import { sleighRide } from './sleigh.ts'
 import { parking, type Sled } from '../snowmobile.ts'
 export type View = {
   x: number
@@ -56,6 +57,8 @@ export type View = {
   mode: Mode | 'ride'
   sled?: Sled
   boat: Point
+  // How far the reindeer has come on her round.
+  sleigh?: number
   speed: number
   stride?: number
   stroke?: number
@@ -180,6 +183,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
   const animate = rituals(camera, materials, yard, house, steamHouse)
   const receiver = cabinRadio(scene, materials)
   const herd = reindeer(scene, materials, grounds)
+  const sleigh = sleighRide(scene, materials, grounds)
   const angling = fishingGear(scene, camera, materials)
   const machine = snowmobile(scene, materials, camera)
   const stores = firewoodStores(scene, materials, grounds, machine.body)
@@ -316,7 +320,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     // outside the scaled close-up rig, at about elbow height.
     lamp.position.set(-0.255, -0.166, -0.42).applyQuaternion(camera.quaternion).add(camera.position)
     lamp.intensity =
-      view && view.mode !== 'dip' && view.mode !== 'ride' && s.lamp
+      view && view.mode !== 'dip' && view.mode !== 'ride' && view.mode !== 'sleigh' && s.lamp
         ? 3.85 + 0.135 * Math.sin(t * 8.7) + 0.069 * Math.sin(t * 13.2)
         : 0
     sky.reflections.value = optics.reflections
@@ -332,6 +336,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     animals(t, dt, camera.position, weather, tracks.markAnimal, view?.speed ?? 0)
     const nearby = herd(t, dt, camera.position, weather.wind, weather, tracks.markAnimal, view?.speed ?? 0)
     receiver(s.radio, t, dt)
+    sleigh(t, dt, camera.position, weather, view?.sleigh ?? 0, view?.mode === 'sleigh', photo, tracks.markAnimal)
     const riding = view?.mode === 'ride'
     machine(view?.sled ?? parked, t, dt, riding, photo)
     // A round in the arms is not on the load yet.

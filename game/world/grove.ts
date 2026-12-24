@@ -700,6 +700,14 @@ export async function grove(
           ctx.strokeStyle = '#162238e9'
           ctx.lineWidth = 0.034
           ctx.stroke()
+        } else if (pt.gear === 'sleigh') {
+          for (const side of [-1, 1]) {
+            const x = side * 0.33
+            ctx.fillStyle = '#eeeef9a0'
+            ctx.fillRect(x + side * 0.05 - 0.02, -0.285, 0.04, 0.57)
+            ctx.fillStyle = '#4a6078d8'
+            ctx.fillRect(x - 0.034, -0.285, 0.068, 0.57)
+          }
         } else if (pt.gear === 'steel') {
           // A kick sled only draws two thin lines on packed snow.
           for (const side of [-1, 1]) {
