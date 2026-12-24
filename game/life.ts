@@ -29,6 +29,7 @@ export const memories = {
   contrast: 'Vom See zurück in die Hitze',
   fox: 'Ein Fuchs auf dem Hof',
   hare: 'Ein Schneehase am Ufer',
+  stars: 'Acht Sternbilder über dem See gefunden',
 }
 type Note = keyof typeof memories
 const titles: Record<Slot, string> = {
@@ -44,6 +45,7 @@ export const points: FocusTarget[] = [
   { id: 'sleep', pos: [5.78, 1.246, -1.93], half: [1.08, 0.19, 0.51] },
   { id: 'cook', pos: [2.182, 1.616, -1.623], half: [0.159, 0.09, 0.15] },
   { id: 'rack', pos: [2.842, 0.9, -1.78], half: [0.37, 0.37, 0.2] },
+  { id: 'beacon', pos: [signal.x, isleSnow(signal.x, signal.z) + 1.25, signal.z + 1.28], half: [0.36, 0.8, 0.1] },
   { id: 'logbook', pos: [signal.x + 0.62, isleSnow(signal.x, signal.z) + 1.3, signal.z + 1.19], half: [0.24, 0.24, 0.13] },
 ]
 // What the thermometer and the stove promise for the night.
@@ -84,6 +86,8 @@ export function idea(s: Evening, stay: Stay) {
   if (!stay.notes.includes('logbook')) return 'Rudere zur Insel. Am Leuchtturm liegt ein Buch für Gäste.'
   if (!stay.notes.includes('trail'))
     return 'Fahr mit dem Schneemobil vom Ostufer durch Moor und Wald bis zum Westhang. Am Wegweiser startet die Uhr.'
+  if (!stay.notes.includes('stars'))
+    return 'In klaren Nächten stehen acht Sternbilder über dem See. Orion zeigt sich um Mitternacht tief im Süden.'
   return 'Du hast alle Zeit der Welt.'
 }
 export class Stay {
@@ -114,6 +118,8 @@ export class Stay {
   // Seconds left of the current meal. Hands are busy with the spoon.
   meal = 0
   walk = 0
+  // The constellation in view, or -1.
+  gaze = -1
   // Where the boat was last tied up.
   boat: Berth = 'home'
   // Both hands carry one tool at most.
@@ -235,6 +241,8 @@ export class Stay {
         return this.cupboard ? 'Schrank schließen' : 'Schrank öffnen'
       case 'door':
         return this.door ? 'Kaarna schließen' : 'Kaarna öffnen'
+      case 'beacon':
+        return 'Leuchtturm öffnen'
       case 'logbook':
         return this.signedToday ? 'Im Leuchtturmbuch lesen' : 'Ins Leuchtturmbuch schreiben'
       case 'hutbook':

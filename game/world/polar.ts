@@ -18,6 +18,7 @@ import { iceFloes } from './floes.ts'
 import { half, random, sequence } from './kit.ts'
 import type { Weather } from '../weather.ts'
 import { homes, type Point } from '../grounds.ts'
+import { skyWheel } from './stars.ts'
 
 const field = `
 float hash(vec2 p){
@@ -45,7 +46,7 @@ export function heavens(scene: Scene, sky: Texture) {
   const dome = new Mesh(
     new SphereGeometry(285, 64, 32),
     new ShaderMaterial({
-      uniforms: { sky: { value: sky }, time: clock, activity, cover, daylight, climate },
+      uniforms: { sky: { value: sky }, turn: skyWheel, time: clock, activity, cover, daylight, climate },
       side: BackSide,
       depthWrite: false,
       vertexShader: `out vec3 dir;
@@ -58,6 +59,7 @@ export function heavens(scene: Scene, sky: Texture) {
         moon +
         `
       uniform sampler2D sky;
+      uniform mat4 turn;
       uniform float time,activity,cover;
       uniform vec4 daylight,climate,haze;
       in vec3 dir;
@@ -93,9 +95,11 @@ export function heavens(scene: Scene, sky: Texture) {
       }
       vec3 nightSky(vec3 d,float el){
         // A stereographic map avoids a pinched grid of stars overhead.
-        vec2 dome=d.xz/(1.+max(0.,d.y));
+        // It turns with the named stars around the celestial pole.
+        vec3 e=(vec4(d,0.)*turn).xyz;
+        vec2 dome=e.xy/(1.05+e.z);
         float dust=vapour(dome*19.2);
-        float galactic=dot(d,normalize(vec3(.83,-.48,.25)))+.132*(dust-.53);
+        float galactic=dot(e,vec3(-.8676,-.1981,.456))+.132*(dust-.53);
         float band=exp(-abs(galactic)*8.);
         vec3 cloud=vec3(.03,.037,.074)*band*smoothstep(.26,.84,dust);
         vec3 points=stars(dome,78.,.059)*1.9+

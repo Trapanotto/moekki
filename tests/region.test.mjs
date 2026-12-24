@@ -141,6 +141,10 @@ test('row straight to the island, explore on foot, reboard and return to the ori
   time(340)
   player.keys.clear()
   assert.ok(v.z > -37)
+  // Rowing hides the way back, and a single key press does not end the trip.
+  assert.equal(player.label(), '')
+  assert.match(player.interact(), /Noch einmal E/)
+  assert.equal(v.mode, 'float')
   player.interact()
   time(50)
   assert.deepEqual(player.anchor(), pos)

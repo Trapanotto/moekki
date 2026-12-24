@@ -171,6 +171,7 @@ test('a saved evening wakes up on the island with the boat, the axe and a free p
   // Turning back on the water ends at the jetty near the cabin.
   p.view.mode = 'float'
   p.view.boat = [0, -40, 0]
+  assert.match(p.leave(), /Noch einmal E/)
   p.leave()
   assert.ok(p.view.z > -40)
   assert.equal(p.tiedAt, 'home')

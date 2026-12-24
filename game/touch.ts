@@ -174,7 +174,8 @@ export function touchControls(canvas: HTMLCanvasElement, host: Host) {
         const act = now.act
         host.act(act)
         if (now.repeat) timer = window.setInterval(() => host.act(act), 170)
-      } else if (now.code) {
+      } else if (now.code && now.brief) tap(now.code)
+      else if (now.code) {
         code = now.code
         host.press(code, true)
       }

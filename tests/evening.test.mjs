@@ -290,3 +290,23 @@ test('the parlour can be walked from the door to the sofa and rests a player fac
   assert.equal(p.view.mode, 'walk')
   assert.ok(!world.blocked(p.view.x, p.view.z, p.s))
 })
+
+test('two billets need two free places, and a cold kettle asks for its fire', () => {
+  const s = arrive()
+  act(s, 'chop')
+  act(s, 'chop')
+  act(s, 'pit')
+  assert.equal(s.wood, 3)
+  const { rounds } = s
+  assert.match(act(s, 'chop').message, /Arme sind voll/)
+  assert.match(prompt(s, 'chop'), /Arme voll/)
+  assert.equal(s.rounds, rounds)
+  s.fuel.pit = 0
+  s.laid.pit = false
+  assert.match(prompt(s, 'coffee'), /Holz unter die Kanne/)
+  act(s, 'coffee')
+  assert.equal(s.laid.pit, true)
+  assert.match(prompt(s, 'coffee'), /anzünden/)
+  act(s, 'coffee')
+  assert.equal(s.fuel.pit, 150)
+})

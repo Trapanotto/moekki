@@ -424,6 +424,19 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
   const { left, right } = hands(rig, p)
   const mug = coffee(rig, p)
   const log = firewood(rig, p)
+  // Every further log lies behind or on top of the first.
+  const armful = (
+    [
+      [0.016, -0.004, -0.121, 0.05, 0.4],
+      [-0.02, 0.083, -0.058, -0.09, -0.2],
+      [0.03, 0.078, -0.172, 0.11, 0.7],
+    ] as const
+  ).map(([x, y, z, yaw, roll]) => {
+    const extra = firewood(log, p)
+    extra.position.set(x, y, z)
+    extra.rotation.set(roll, yaw, 0, 'YXZ')
+    return extra
+  })
   const pail = bucket(rig, p)
   rig.traverse((node) => node.layers.set(1))
   rig.visible = false
@@ -621,6 +634,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     }
     mug.cup.visible = equipped === 'coffee'
     log.visible = equipped === 'wood'
+    for (const [i, extra] of armful.entries()) extra.visible = s.wood > i + 1
     pail.body.visible = equipped === 'water'
     if (leftBusy || pose === 'right') left.hide()
     else if (equipped !== 'wood' && !(equipped === 'water' && loaded(s.water)))
@@ -630,7 +644,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
         roll = -0.049 + 0.008 * breath + 0.01 * bounce
       log.position.set(
         0.046 + weight + 0.8 * drag,
-        -0.178 * reach + drift - drop,
+        -0.178 * reach + drift - drop - 0.016 * Math.max(0, s.wood - 2),
         -0.568 * reach - 0.008 * bounce + press,
       )
       log.rotation.set(0.058 + 0.014 * bounce, yaw - 0.082 * turn, roll + 0.021 * wrist, 'YXZ')

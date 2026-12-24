@@ -105,7 +105,7 @@ try {
     await press('e')
     const promise = await page.innerText('#bedtime')
     await page.click('#morning')
-    await page.waitForFunction(() => window.inspectGame.stay.wake && !window.inspectGame.stay.black)
+    await page.waitForFunction(() => window.inspectGame.stay.wake && !window.inspectGame.stay.black && !window.inspectGame.player.rising)
     return [promise, await page.evaluate(() => window.inspectGame.player.chill), await state()]
   }
   const [warn, cold, morning] = await night(1)

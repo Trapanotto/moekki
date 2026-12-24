@@ -138,7 +138,10 @@ export class Player {
     this.s.held = next
   }
   photo = false
-  private transfer?: { from: View; time: number; far?: boolean }
+  private transfer?: { from: View; time: number; far?: boolean; hold?: number; span?: number }
+  // Seconds left in which a second press gives up the crossing.
+  private turningBack = 0
+  private drifting = 0
   private home?: Anchor
   private departing = false
   private oldBoat: Point = mooring()
@@ -501,7 +504,8 @@ export class Player {
     }
     const tr = this.transfer
     if (tr) {
-      const t = smooth(0, 0.57, tr.time + (alpha - 1) / 60)
+      const { hold = 0, span = 0.57 } = tr
+      const t = smooth(hold, hold + span, tr.time + (alpha - 1) / 60)
       // Returning from open water is a cut at black. Interpolating tens
       // of metres in half a second would race the camera across the lake.
       if (tr.far) {
@@ -593,13 +597,14 @@ export class Player {
   }
   focus() {
     const { x, y, z, yaw, pitch } = this.view
+    if (this.rising) return
     const id = this.world.focus(this.s, x, y, z, yaw, pitch)
     // Beside the eastern jetty there is mostly open water.
     return id === 'boat' && x > 30 && !this.boatHere ? undefined : id
   }
   extraFocus() {
     const { x, y, z, yaw, pitch, mode } = this.view
-    if (mode !== 'walk' || this.timer > 0 || this.photo) return
+    if (mode !== 'walk' || this.timer > 0 || this.photo || this.rising) return
     const id = this.world.aim(this.s, x, y, z, yaw, pitch)
     if (id && !Object.hasOwn(targets, id)) return id
   }
@@ -607,7 +612,14 @@ export class Player {
     if (this.timer > 0) return ''
     const mode = this.view.mode
     if (mode === 'float')
-      return this.canLand() ? (this.east ? 'Am Oststeg anlegen' : 'An der Insel anlegen') : 'Zurück zum Hüttensteg'
+      return this.canLand()
+        ? this.east
+          ? 'Am Oststeg anlegen'
+          : 'An der Insel anlegen'
+        : // Out on the lake the view stays clear while somebody rows.
+          this.offshore && this.drifting < 2.5 && !this.turningBack
+          ? ''
+          : 'Zurück zum Hüttensteg'
     if (mode === 'dip') return this.landfall() ? 'Aus dem See steigen' : ''
     if (mode === 'ride')
       return Math.abs(this.sled.pose.speed) > 0.25 ? '' : 'Absteigen'
@@ -642,6 +654,21 @@ export class Player {
     this.oldBoat = this.view.boat
     this.home = berth === 'home' ? undefined : { x: seats.pier[0], z: seats.pier[2] + 1.1, yaw: 0, pitch: 0 }
   }
+  private get offshore() {
+    const [x, z] = mooring()
+    return Math.hypot(this.view.boat[0] - x, this.view.boat[1] - z) > 5
+  }
+  // Open the eyes on the pillow, look at the room for a moment, then rise.
+  wake([x, y, z]: Point, yaw: number, facing: number) {
+    const v = this.view
+    v.yaw = facing
+    v.pitch = -0.04
+    this.stop()
+    this.transfer = { from: { ...this.renderView(1), x, y, z, yaw, pitch: 0.1 }, time: -1.3, hold: 1.5, span: 1.7 }
+  }
+  get rising() {
+    return !!this.transfer?.hold
+  }
   // A neighbour rows the boat back while everybody sleeps.
   returnBoat() {
     if (this.view.z <= -40) return false
@@ -654,7 +681,7 @@ export class Player {
   }
   mount() {
     const v = this.view
-    if (this.extraFocus() !== 'snowmobile' || this.fishing.active || this.transfer) return
+    if (this.extraFocus() !== 'snowmobile' || this.fishing.active || this.transfer || this.aloft) return
     const m = this.sled.pose
     for (let i = 1; i < 12; i++) {
       const t = i / 12
@@ -688,6 +715,11 @@ export class Player {
       this.saved = where
       this.sled.stop()
     }
+    if (v.mode === 'float' && !this.canLand() && !this.offshore) this.turningBack = 0
+    else if (v.mode === 'float' && !this.canLand() && !this.turningBack) {
+      this.turningBack = 4
+      return 'Noch einmal E bringt dich zurück zum Hüttensteg.'
+    }
     if (v.mode === 'dip') {
       const where = this.landfall()
       if (!where) return 'Schwimm zur Leiter oder ans Ufer.'
@@ -718,9 +750,16 @@ export class Player {
     const far =
       cut || (v.mode === 'float' && Math.hypot(from.x - this.saved.x, from.z - this.saved.z) > 4)
     this.transfer = { from, time: 0, far }
+    // Getting up or climbing out never turns the head.
+    const { yaw, pitch, mode } = v
     Object.assign(v, this.saved)
+    if (!cut && mode !== 'float' && mode !== 'ride' && mode !== 'walk') {
+      v.yaw = yaw
+      v.pitch = clamp(pitch, -0.35, 0.2)
+    }
     v.y = floor(v.x, v.z) + eye
     v.mode = 'walk'
+    this.turningBack = 0
     this.aloft = this.wading = false
     this.rowing = 0
     this.stop()
@@ -858,7 +897,8 @@ export class Player {
     this.rememberPose()
     if (this.transfer) {
       this.transfer.time += dt
-      if (this.transfer.time > 0.6) this.transfer = undefined
+      const { time, hold = 0, span = 0.57 } = this.transfer
+      if (time > hold + span + 0.03) this.transfer = undefined
     }
     this.advanceGesture(dt)
     const v = this.view,
@@ -870,6 +910,7 @@ export class Player {
     if (!this.photo) this.fishing.update(dt)
     this.fed = Math.max(0, this.fed - dt)
     if (v.mode !== 'dip') this.thaw(dt)
+    if (v.mode !== 'float') this.drifting = 9
     this.aim = clamp(this.aim + (this.fishing.active ? dt / 0.65 : -dt / 0.67), 0, 1)
     this.lower = clamp(this.lower + (this.fishing.phase === 'release' ? dt / 0.75 : -dt / 0.71), 0, 1)
     if (this.fishing.active) this.turn = this.tilt = 0
@@ -914,6 +955,8 @@ export class Player {
       let [x, z, yaw] = v.boat
       yaw -= h * dt * 1.23
       v.yaw -= h * dt * 1.23
+      this.turningBack = f ? 0 : Math.max(0, this.turningBack - dt)
+      this.drifting = f ? 0 : this.drifting + dt
       this.rowing = approach(this.rowing, f * 2.76, 2.7, dt)
       const nx = x - Math.sin(yaw) * dt * this.rowing,
         nz = z - Math.cos(yaw) * dt * this.rowing

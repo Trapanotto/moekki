@@ -49,7 +49,7 @@ Die Seehütte kühlt aus, wenn der Kamin nicht brennt, bei offener Tür besonder
 3. **Holzkorb füllen** · Schau auf den Ständer neben dem Kamin und drücke **E**. Du legst alle Scheite hinein oder nimmst mit leeren Armen bis zu vier heraus. Er fasst 14.
 4. **Warm schlafen** · Beim Schlafen legt der brennende Kamin aus dem Korb nach. Ein Scheit hält nachts anderthalb Stunden. Für die Nacht von 18:00 bis 09:00 Uhr reichen zehn. Am Bett steht, wie lange das Holz reicht. Eine Nacht in Kaarna verbraucht kein Holz aus der Seehütte. Kaffee in der Tasse wird über Nacht kalt. Geht das Feuer aus, wachst du durchgefroren auf und rennst langsamer, bis du dich aufgewärmt hast.
 
-Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes ansteht. Es sammelt 33 Augenblicke. Was du noch nicht erlebt hast, steht blasser in der Liste. Jeder neue Eintrag meldet sich kurz am oberen Bildrand.
+Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes ansteht. Es sammelt 34 Augenblicke. Was du noch nicht erlebt hast, steht blasser in der Liste. Jeder neue Eintrag meldet sich kurz am oberen Bildrand.
 
 Setz dich aufs Sofa oder ans Fenster und schlag mit **R** ein Buch auf. Sechs kurze Kapitel liegen bereit. Mit **R** oder den Pfeiltasten blätterst du um. Hast du Kaffee dabei, trinkst du mit **F** beim Lesen einen Schluck.
 
@@ -126,9 +126,11 @@ Der Browser speichert den Abend automatisch lokal nach Aktionen, regelmäßig be
 
 Das Wetter wechselt im Lauf des Abends. Unter **Einstellungen → Wetter** kannst du auch „Sternenklar“, „Schneefall“ oder „Schneegestöber“ wählen. Der Schneeregler bestimmt die Niederschlagsmenge. Bei Neuschnee füllen sich Fußabdrücke langsam wieder. Aufgeworfener Pulverschnee verweht, und die Zweige senken sich unter der Schneelast. In flachen Buchten bilden sich bei anhaltender Kälte Eisschollen. Der Bootsweg bleibt offen. Zwischen den Fichten biegen sich Weiden und Gräser in den Böen. Wenn du den Eimer eintauchst oder das Ruder hebst, breiten sich im Spiegelbild der Nordlichter Wellenringe aus. Halte Ausschau nach dem Schneehasen am Ufer und dem Gimpel auf der Veranda.
 
+In klaren Nächten stehen die hellen Sterne dort, wo sie um die Wintersonnenwende über Inari zu sehen sind. Der Himmel dreht sich mit der Uhrzeit um den Polarstern hoch im Norden. Behalte ein Sternbild kurz in der Bildmitte, dann erscheinen feine Verbindungslinien und sein Name. Acht lassen sich finden, vom Großen Wagen Otava bis zum Orion, der nur um Mitternacht tief im Süden über den Wald steigt. Das Tagebuch zählt mit.
+
 ## Technik
 
-Die [eigene 3D-Engine](game/engine) verwendet WebGL 2 direkt. [Renderer](game/engine/renderer.ts), [Geometrie](game/engine/shapes.ts), [GPU-Puffer](game/engine/gpu.ts), [Beleuchtung](game/engine/glsl.ts) und [Renderziele](game/engine/targets.ts) sind Teil dieses Projekts. Für den Ton verwendet das Spiel Web Audio. Die externen Laufzeitpakete liefern die zwei Schriftfamilien. Vite und TypeScript dienen dem Build.
+Die [eigene 3D-Engine](game/engine) verwendet WebGL 2 direkt. [Renderer](game/engine/renderer.ts), [Geometrie](game/engine/shapes.ts), [GPU-Puffer](game/engine/gpu.ts), [Beleuchtung](game/engine/glsl.ts) und [Renderziele](game/engine/targets.ts) sind Teil dieses Projekts. Für den Ton verwendet das Spiel Web Audio. Axtschläge und fallende Bäume hallen vom anderen Ufer zurück, solange der Wind schwach ist. Am See, im Moor und auf der Anhöhe bläst er stärker als zwischen den Bäumen, und bei Sturm summt er im Kamin. Die externen Laufzeitpakete liefern die zwei Schriftfamilien. Vite und TypeScript dienen dem Build.
 
 Auf „Hoch“ durchläuft jedes Bild eine [HDR-Kette](game/world/film.ts). Vier [Rundumaufnahmen](game/world/environment.ts) im HDR-Format (draußen, Seehütte, Sauna, Kaarna) liefern Umgebungslicht und Spiegelungen. Das Spiel nimmt sie laufend in der eigenen Welt auf, daher folgen sie Tageszeit, Wetter und Feuer. Oberflächen verwenden Normalen- und Rauheitskarten. Danach folgen Umgebungsverschattung, Kontaktschatten, Höhendunst, [zeitliche Glättung und Bewegungsunschärfe](game/world/temporal.ts), Bloom und die ACES-Filmkurve. Bewegungsvektoren gibt es für starre Teile wie Schlitten, Hände und Werkzeug. Schwankende Zweige und die Beine der Tiere gehen nur über die Kamerabewegung ein.
 

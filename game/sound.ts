@@ -1,8 +1,9 @@
+import { grasp } from './gesture.ts'
 import { propagation, resonance } from './acoustics.ts'
 import { motor } from './motor.ts'
 import { Radio } from './radio.ts'
-import { inHome, shore, targets, clamp, type Point } from './grounds.ts'
-import { forestCabin } from './region.ts'
+import { homes, inHome, shore, targets, clamp, type Point } from './grounds.ts'
+import { forestCabin, mireEdge, summit } from './region.ts'
 import type { Evening, Target, Held, Variant, Slot } from './evening.ts'
 import type { TravelMode } from './player.ts'
 import type { View } from './world/scene.ts'
@@ -14,7 +15,7 @@ type Cue = Recording | 'owl' | 'finch'
 type Channel = { level: GainNode; eq: BiquadFilterNode; pan: StereoPannerNode }
 type Clip = { nature?: boolean; offset?: number; onset?: number }
 const shelterDoor: Point = [forestCabin.x, forestCabin.floor + 1.2, forestCabin.z - forestCabin.d / 2]
-function roomAt(x: number, z: number) {
+export function roomAt(x: number, z: number) {
   if (Math.abs(x - forestCabin.x) < forestCabin.w / 2 && Math.abs(z - forestCabin.z) < forestCabin.d / 2)
     return 'refuge'
   if (inHome(x, z, 'sauna')) return 'sauna'
@@ -97,6 +98,39 @@ function room(c: AudioContext, seconds: number, early: number[]) {
   send.connect(walls).connect(reverb)
   return { send, reverb }
 }
+// The answer of the landscape. Trunks scatter a thin, dark tail, and the far
+// shore returns two separate slaps. Fresh snow swallows everything above.
+function valley(c: AudioContext) {
+  const seconds = 2.3
+  const impulse = c.createBuffer(2, Math.round(seconds * c.sampleRate), c.sampleRate)
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch)
+    let low = 0
+    for (let i = Math.round(0.07 * c.sampleRate); i < data.length; i++) {
+      const t = i / c.sampleRate
+      const slaps =
+        1.7 * Math.exp(-(((t - 0.41 - 0.05 * ch) / 0.035) ** 2)) + 1.1 * Math.exp(-(((t - 0.83 + 0.07 * ch) / 0.06) ** 2))
+      low += (Math.random() * 2 - 1 - low) * 0.3
+      data[i] = low * (Math.min(1, (t - 0.07) * 9) * Math.exp(-3.1 * t) + slaps * 0.6)
+    }
+  }
+  const send = c.createGain(),
+    reverb = c.createConvolver(),
+    distance = c.createBiquadFilter()
+  reverb.buffer = impulse
+  send.gain.value = 0
+  distance.frequency.value = 2300
+  send.connect(distance).connect(reverb)
+  return { send, reverb }
+}
+// Wind has a free run over the lake, the mire and the bare summit. Between
+// the trunks it drops to a murmur overhead.
+export function exposure(x: number, z: number) {
+  const lake = clamp(1 - (z - shore(x)) / 16, 0, 1)
+  const bog = clamp((1.15 - mireEdge(x, z)) / 0.4, 0, 1)
+  const height = clamp(1.4 - Math.hypot(x - summit.x, z - summit.z) / 14, 0, 1)
+  return 0.74 + 0.44 * Math.max(0.8 * lake, 0.9 * bog, height)
+}
 export class Soundscape {
   ctx = new AudioContext({ latencyHint: 'interactive' })
   main = this.ctx.createGain()
@@ -109,6 +143,7 @@ export class Soundscape {
     cabin: room(this.ctx, 0.66, [0.013, 0.024, 0.031, 0.052]),
     sauna: room(this.ctx, 0.42, [0.006, 0.009, 0.018, 0.023]),
   }
+  private echo = valley(this.ctx)
   private bank: AudioBuffer
   private calls = new Map<'owl' | 'finch', AudioBuffer>()
   private muted = true
@@ -117,6 +152,7 @@ export class Soundscape {
   private engine?: ReturnType<typeof motor>
   private track?: Channel
   private runners: Channel
+  private flue: Channel
   private waves: Channel
   private fires: Record<'pit' | 'kiuas' | 'hearth', Channel>
   private lastMix = -1
@@ -141,12 +177,19 @@ export class Soundscape {
     limiter.ratio.value = 6
     limiter.attack.value = 0.004
     limiter.release.value = 0.18
-    for (const channel of [this.effects, this.surroundings, this.music]) channel.connect(this.bus)
+    for (const channel of [this.effects, this.music]) channel.connect(this.bus)
+    // The wind recording is mostly rumble below the range of small speakers.
+    const rumble = c.createBiquadFilter()
+    rumble.type = 'highpass'
+    rumble.frequency.value = 135
+    this.surroundings.connect(rumble).connect(this.bus)
     this.bus.connect(limiter).connect(this.main)
     for (const { send, reverb } of Object.values(this.rooms)) {
       this.bus.connect(send)
       reverb.connect(limiter)
     }
+    this.effects.connect(this.echo.send)
+    this.echo.reverb.connect(limiter)
     this.breeze = this.layer('air', 0.93)
     this.canopy = this.layer('air', 1.47)
     this.canopy.eq.type = 'bandpass'
@@ -154,6 +197,10 @@ export class Soundscape {
     this.runners = this.layer('air', 1.84, this.effects)
     this.runners.eq.type = 'bandpass'
     this.runners.eq.Q.value = 0.75
+    // Gusts across the chimney top hum in the flue.
+    this.flue = this.layer('air', 0.71)
+    this.flue.eq.type = 'bandpass'
+    this.flue.eq.Q.value = 13
     this.waves = this.layer('waves', 0.83)
     this.fires = {
       pit: this.layer('embers', 1.01),
@@ -204,10 +251,10 @@ export class Soundscape {
     this.nextForest = this.nextBird = this.nextBubble = 0
     this.refugeOpen = false
     this.drift = 0
-    for (const layer of [this.breeze, this.canopy, this.runners, this.waves, ...Object.values(this.fires)]) {
+    for (const layer of [this.breeze, this.canopy, this.flue, this.runners, this.waves, ...Object.values(this.fires)]) {
       adjust(layer.level.gain, 0, this.ctx.currentTime, 0.028)
     }
-    for (const { send } of Object.values(this.rooms)) adjust(send.gain, 0, this.ctx.currentTime, 0.028)
+    for (const { send } of [this.echo, ...Object.values(this.rooms)]) adjust(send.gain, 0, this.ctx.currentTime, 0.028)
   }
   private play(
     key: Cue,
@@ -457,6 +504,11 @@ export class Soundscape {
         play('puff', 0.125, 0.19, 1.03, 3550, 0.41, 0.2)
         if (item) play('plank2', 0.072, 0.23, 1.31, 1650, 0.27)
         break
+      case 'locked':
+        play('latch', 0.3, 0, 0.8)
+        play('shut', 0.2, 0.1, 1.5, 2600, 0.3)
+        play('latch', 0.22, 0.24, 0.86)
+        break
       case 'note':
         // Three short strokes of a pencil.
         for (let i = 0; i < 3; i++) play('snow1', 0.05, i * 0.17, 1.9 + 0.12 * i, 7600, 0.24, 0.08)
@@ -646,10 +698,10 @@ export class Soundscape {
         play('logs', 0.3, 0.748, 0.95)
         break
       case 'ladle':
-        play('wet', 0.26)
-        play('pour', 0.47, 0.41, 1.22)
-        this.play('hiss', 0.354, 0.84, 0.8, side(v, targets.kiuas!) * 0.75, 13800)
-        play('hiss', 0.13, 0.82, 0.67, 4500)
+        play('wet', 0.26, grasp)
+        play('pour', 0.47, 0.41 + grasp, 1.22)
+        this.play('hiss', 0.354, 0.84 + grasp, 0.8, side(v, targets.kiuas!) * 0.75, 13800)
+        play('hiss', 0.13, 0.82 + grasp, 0.67, 4500)
         break
       case 'vihta':
         play('creak', 0.07, 0.24, 1.19, 5100, 0.52)
@@ -881,11 +933,9 @@ export class Soundscape {
     }
     // Near the wall, more of the diffuse return arrives before absorption.
     const edge =
-      room === 'sauna'
-        ? Math.min(2.2 - Math.abs(x + 2.2), 1.8 - Math.abs(z + 6.1))
-        : room === 'cabin'
-          ? Math.min(3.2 - Math.abs(x - 4), 2.8 - Math.abs(z))
-          : 2
+      room === 'sauna' || room === 'cabin'
+        ? Math.min(homes[room].w / 2 - Math.abs(x - homes[room].x), homes[room].d / 2 - Math.abs(z - homes[room].z))
+        : 2
     const reflection = (1 - 0.37 * doorway) * (1 + 0.26 * clamp(1 - edge, 0, 1))
     adjust(
       this.rooms.cabin.send.gain,
@@ -894,21 +944,31 @@ export class Soundscape {
     )
     adjust(this.rooms.sauna.send.gain, room === 'sauna' ? 0.235 * reflection : 0, c)
     const speed = clamp(windSpeed, 0, 4)
+    const open = exposure(x, z)
+    // Driving snow and rushing air cover the echo.
+    adjust(this.echo.send.gain, room || water ? 0.02 : 0.24 / (1 + 0.8 * speed ** 2), c)
     const wind = 0.37 + 0.61 * Math.sqrt(speed)
     const angle = Math.cos(yaw + 0.22 * Math.sin(time * 0.27))
     this.drift += (speed - this.drift) * 0.043
     const gusting = clamp(speed - this.drift, 0, 1)
     move(
       this.breeze,
-      0.413 * wind * leak,
+      0.48 * wind * leak * (room ? 1 : open),
       room ? 720 + 3400 * doorway : water ? 1650 : 8200 + 650 * speed,
       pan + 0.13 * angle,
     )
     move(
       this.canopy,
-      (0.029 + 0.054 * speed + 0.143 * gusting) * leak * (water ? 0.13 : 1),
-      room ? 480 + 1100 * doorway : 870 + 380 * speed + 610 * gusting,
+      (0.09 + 0.34 * speed + 0.6 * gusting) * (room ? 1.5 : open) * leak * (water ? 0.13 : 1),
+      room ? 390 + 90 * speed + 1100 * doorway : 430 + 210 * speed + 420 * gusting,
       pan - angle * 0.28,
+    )
+    const howl = clamp((speed - 1.1) / 1.6, 0, 1)
+    move(
+      this.flue,
+      room === 'cabin' || room === 'refuge' ? 1.9 * howl * (0.45 + 0.55 * Math.min(1, gusting * 2.4)) : 0,
+      212 + 34 * speed + 58 * gusting,
+      0,
     )
     move(
       this.waves,

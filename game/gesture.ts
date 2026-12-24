@@ -2,10 +2,12 @@ import type { Intent, Target } from './evening.ts'
 import { clamp } from './grounds.ts'
 
 // The world, player, and mix share the same clock for a successful interaction.
+// The ladle lies still until the hand has closed around it.
+export const grasp = 0.3
 export const durations = {
   coffee: 2.34,
   sip: 1.24,
-  ladle: 1.68,
+  ladle: 1.68 + grasp,
   vihta: 2.8,
   water: 1.84,
   chop: 1.05,
@@ -33,7 +35,7 @@ export const durations = {
 const contacts: Partial<Record<Target, number>> = {
   chop: 0.493,
   water: 1,
-  ladle: 0.8,
+  ladle: 0.8 + grasp,
   vihta: 1.25,
   coffee: 1.8,
   sip: 0.64,

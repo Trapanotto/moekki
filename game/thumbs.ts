@@ -32,6 +32,8 @@ export type Button = {
   repeat?: boolean
   lift?: boolean
   confirm?: string
+  // A touch counts as one short press, however long the finger rests.
+  brief?: boolean
   tone?: 'warn'
   dim?: boolean
 }
@@ -53,8 +55,11 @@ export function gait(push: number) {
 
 // The long label under the reticle becomes one word on the button. Labels
 // that only report something get no button.
+const notice =
+  /^Arme voll|^Das Boot liegt|^Kein Stamm|Axt nötig|^Eimer voll|erhitzt sich|zieht ·|^Wasser am Steg|^Saunaofen anheizen|^Aufguss .* \/ /
+export const reports = (action: string) => notice.test(action)
 const verbs: [RegExp, string][] = [
-  [/^Arme voll|^Das Boot liegt|^Kein Stamm|Axt nötig|^Eimer voll|erhitzt sich|zieht ·|^Wasser am Steg|^Saunaofen anheizen|^Aufguss .* \/ /, ''],
+  [notice, ''],
   [/^Aufguss/, 'Aufguss'],
   [/Bett legen/, 'Schlafen'],
   [/sitzen|setzen und|bank setzen/, 'Hinsetzen'],
@@ -184,7 +189,7 @@ export function layout(s: Situation): Button[] {
     })
   }
   list.push({ id: 'jump', at: 'a', code: 'Space', icon: 'jumpIcon', label: 'Springen' })
-  if (s.held && !s.tool) list.push({ id: 'place', at: 'b', code: 'KeyG', icon: 'placeIcon', label: 'Abstellen' })
+  if (s.held && !s.tool) list.push({ id: 'place', at: 'b', code: 'KeyG', brief: true, icon: 'placeIcon', label: 'Abstellen' })
   if (s.held || s.loose) list.push({ id: 'seize', at: 'c', act: 'seize', icon: 'gripIcon', label: 'Greifen' })
   if (s.coffee) list.push({ ...drink, at: 'e' })
   return list

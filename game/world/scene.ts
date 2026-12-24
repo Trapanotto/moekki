@@ -33,6 +33,7 @@ import { terrainLoad } from './terrainLoad.ts'
 import { grove, snowAtlas } from './grove.ts'
 import { factoryOptics, sensorFov, shoulderCamera } from '../camera.ts'
 import { heavens, lunarAxis } from './polar.ts'
+import { starlight } from './stars.ts'
 import { woodlight } from './woodlight.ts'
 import { lodge } from './lodge.ts'
 import { firewoodStores } from './firewood.ts'
@@ -137,6 +138,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
   const grounds = new Grounds()
   camera.layers.enable(1)
   const sky = heavens(scene, maps.sky)
+  const stars = starlight(scene)
   const grass = understory(scene, materials, atlas)
   renderer.queue(scene, !lens.hdr)
   renderer.stageGeometry(scene)
@@ -301,6 +303,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
       view?.mode === 'float' ? view.speed : 0,
       s.fuel.pit,
     )
+    stars(t, weather.light.local, weather.light.blue, weather.cover, photo ? -1 : stay.gaze, dt)
     animals(t, dt, camera.position, weather, tracks.markAnimal, view?.speed ?? 0)
     const nearby = herd(t, dt, camera.position, weather.wind, weather, tracks.markAnimal, view?.speed ?? 0)
     receiver(s.radio, t, dt)

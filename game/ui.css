@@ -939,6 +939,12 @@ kbd {
   color: #ffdfac;
   text-underline-offset: 4px;
 }
+#prompt.low {
+  bottom: 7%;
+}
+#prompt kbd[hidden] {
+  display: none;
+}
 #prompt.riding {
   left: 24px;
   bottom: 24px;

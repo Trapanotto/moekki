@@ -19,8 +19,8 @@ import {
   smoothstep,
 } from '../engine/index.ts'
 import { fibreLight } from './fibreLight.ts'
-import { clamp, snow, type Grounds } from '../grounds.ts'
-import { herd, reindeerPosition } from '../reindeer.ts'
+import { clamp, inHome, shore, snow, type Grounds } from '../grounds.ts'
+import { herd, pasture, reindeerPosition } from '../reindeer.ts'
 import type { Weather } from '../weather.ts'
 import type { MarkAnimal } from './snowprint.ts'
 import { sequence, tau, type Palette } from './kit.ts'
@@ -783,12 +783,16 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
   const muzzle = new Vector3()
   const start = reindeerPosition(calf ? -2.16 : 0)
   const space = { x: start.x, z: start.z, w: 0.76 * scale, d: 0.76 * scale }
-  grounds.solids.push(space)
+  // Head and antlers reach well past the shoulders.
+  const brow = { x: start.x, z: start.z, w: 0.5 * scale, d: 0.5 * scale }
+  grounds.solids.push(space, brow)
   const planted = new Float32Array(legs.length)
   let gaze = 0,
     graze = 0,
     resting = 0,
-    shadowAt = -1
+    shadowAt = -1,
+    walked = 0,
+    phase = (calf ? -2.16 : 0) / (0.93 * scale) + (calf ? 0.32 : 0)
   return (
     t: number,
     dt: number,
@@ -798,7 +802,7 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     mark?: MarkAnimal,
   ) => {
     const time = t + (calf ? 3.75 : 0)
-    const { animals, attention, distance, speed, pause } = state
+    const { animals, attention, distance, speed, pause, run } = state
     resting += (state.resting - resting) * (1 - Math.exp(-dt * (attention > 0.4 ? 7 : 1.4)))
     const { x, z, yaw } = animals[calf ? 1 : 0]
     const cos = Math.cos(yaw),
@@ -806,6 +810,12 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     const base = snow(x, z)
     space.x = x + 0.12 * cos * scale
     space.z = z - 0.12 * sin * scale
+    brow.x = x + 0.98 * cos * scale
+    brow.z = z - 0.98 * sin * scale
+    // At a trot the stride doubles and the diagonal pairs land together.
+    const stride = 0.93 * scale * (1 + 1.05 * run)
+    phase += (distance - walked) / stride
+    walked = distance
     mesh.position.set(x, base - 0.035 * scale, z)
     mesh.rotation.y = yaw
     const dx = viewer.x - x,
@@ -819,8 +829,6 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     const ground = (a: number, b: number) =>
       (snow(x + scale * (a * cos + b * sin), z + scale * (b * cos - a * sin)) - base) / scale
     const slope = Math.atan2(ground(0.41, 0) - ground(-0.41, 0), 0.82)
-    const stride = 0.93 * scale
-    const phase = distance / stride + (calf ? 0.32 : 0)
     const walk = Math.min(1, speed * 2.06)
     const breathing = (time * (calf ? 0.416 : 0.339)) % 1
     const rise = Math.sin(tau * breathing)
@@ -837,7 +845,7 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     const feed = smoothstep(pause, 0.57, 2.1) * (1 - smoothstep(pause, calf ? 8 : 6, calf ? 10 : 8))
     graze += (feed * (1 - smoothstep(attention, 0.18, 0.43)) - graze) * (1 - Math.exp(-dt * 3.4))
     const scrape = graze * smoothstep(pause, 3.9, 4.33) * (1 - smoothstep(pause, 5.7, 6.24))
-    const bob = walk * 0.017 * Math.sin(phase * 2 * tau)
+    const bob = walk * (0.017 + 0.03 * run) * Math.sin(phase * 2 * tau)
     const height =
       (calf ? 0.884 : 0.858) +
       rise * 0.006 +
@@ -888,11 +896,12 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     // path where it landed. In swing it travels to its next planted point.
     for (let i = 0; i < legs.length; i++) {
       const { thigh, shin, foot, x: hip, z: side, s, fore } = legs[i]
-      const f = (phase + (s > 0 ? 0.5 : 0) + (fore ? 0.26 : 0)) % 1
-      const swing = clamp((f - 0.62) / 0.38, 0, 1)
+      const f = (phase + (s > 0 ? 0.5 : 0) + (fore ? 0.26 + 0.24 * run : 0) + 8) % 1
+      const stance = 0.62 - 0.2 * run
+      const swing = clamp((f - stance) / (1 - stance), 0, 1)
       const lift = Math.sin(swing * Math.PI)
-      const step = (0.31 - f + smoothstep(swing, 0, 1)) * stride
-      const at = reindeerPosition(distance - (calf ? 2.16 : 0) + step)
+      const step = (stance / 2 - f + smoothstep(swing, 0, 1)) * stride
+      const at = state.at(distance - (calf ? 2.16 : 0) + step)
       const px = (at.x - x) / scale + Math.cos(at.yaw) * hip + Math.sin(at.yaw) * side
       const pz = (at.z - z) / scale - Math.sin(at.yaw) * hip + Math.cos(at.yaw) * side
       const rake = fore && s > 0 ? scrape : 0
@@ -908,7 +917,7 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
         mark(x + cos * x0 + sin * z0, z + cos * z0 - sin * x0, yaw - Math.PI / 2, calf ? 'calf' : 'deer')
       }
       planted[i] = f
-      const raised = walk * lift * 0.137 + rake * 0.11 * Math.max(0, Math.cos(time * 6))
+      const raised = walk * lift * (0.137 + 0.09 * run) + rake * 0.11 * Math.max(0, Math.cos(time * 6))
       const hoofY = ground(hip + forward, side + lateral) + 0.032 + raised
       const hipY = height + hip * body.rotation.z
       const down = hipY - hoofY
@@ -938,7 +947,16 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
 }
 
 export function reindeer(scene: Scene, _p: Palette, grounds: Grounds) {
-  const move = herd(),
+  // Trees, buildings, water and the parked snowmobile are in the way.
+  const free = (x: number, z: number) =>
+    !grounds.stone(x, z) &&
+    !inHome(x, z, 'cabin', 1.6) &&
+    !inHome(x, z, 'sauna', 1.6) &&
+    z > shore(x) + 2.5 &&
+    Math.hypot(x - pasture.x, z - pasture.z) < 24 &&
+    !grounds.vehicle?.contains(x, z) &&
+    !grounds.solids.some((b) => b.w > 0.8 && Math.abs(x - b.x) < b.w / 2 + 0.7 && Math.abs(z - b.z) < b.d / 2 + 0.7)
+  const move = herd(free),
     cow = animal(scene, grounds, false),
     calf = animal(scene, grounds, true)
   return (

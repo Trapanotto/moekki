@@ -426,7 +426,9 @@ function pine(seed: number, young: boolean) {
         .addScaledVector(out, reach * t)
         .add(vec(0, reach * ((0.1 + 0.5 * u) * t - 0.2 * Math.sin(t * 2.7) + 0.24 * t * t), 0))
     const thin = girth(f) * 0.42 + 0.0008
-    wood.tube([0, 0.35, 0.7, 1].map(p), [thin, thin * 0.8, thin * 0.5, 0.0007], 5, (_, up) =>
+    // Many short joints and a flared foot, so that no knee shows in the limb.
+    const joints = [0, 0.06, 0.15, 0.27, 0.4, 0.54, 0.69, 0.84, 1]
+    wood.tube(joints.map(p), joints.map((t) => thin * (1 - 0.86 * t + 0.35 * Math.exp(-t * 22))), 7, (_, up) =>
       up > 0.5 ? [0.9, 0.95, 1.02] : [0.7, 0.47, 0.36],
     )
     const clumps = reach > 0.1 ? [0.48, 0.76, 1] : reach > 0.05 ? [0.55, 1] : [0.9]

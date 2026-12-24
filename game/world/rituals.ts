@@ -8,7 +8,7 @@ import {
   Quaternion,
   Vector3,
 } from '../engine/index.ts'
-import { envelope, smooth, type Gesture } from '../gesture.ts'
+import { durations, envelope, grasp, smooth, type Gesture } from '../gesture.ts'
 import type { Evening } from '../evening.ts'
 import { chopX, chopZ, pitX, pitZ, targets, clamp, type Point } from '../grounds.ts'
 import { Batch, glow, tau, type Palette } from './kit.ts'
@@ -368,7 +368,9 @@ export function rituals(
     const start = smooth(handoff, 0.174, u)
     const amount = envelope(u, 0.237, 0.74) * start
     if (a === 'ladle') {
-      const scoop = envelope(u, 0.31, 0.6)
+      const pour = (u * durations.ladle - grasp) / (durations.ladle - grasp)
+      const scoop = envelope(pour, 0.31, 0.6)
+      const amount = smooth(handoff, 0.18, u) * (1 - smooth(0.87, 1, pour))
       right.elbowOffset.set(0.073 * scoop, -0.085 * scoop, 0.047 * scoop)
       reach(right, sauna.ladle, [0.301, 0.349, 0.045], amount, -0.26, 1, [0.197, 0.308, 0.043])
     }

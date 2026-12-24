@@ -184,7 +184,7 @@ export function prompt(s: Evening, id: Target): string {
   const temperature = s.heat < hot ? Math.floor(s.heat) : Math.round(s.heat)
   switch (id) {
     case 'chop':
-      if (s.wood === maxWood) return 'Arme voll · Holz ablegen'
+      if (s.wood > maxWood - 2) return 'Arme voll · Holz ablegen'
       return s.rounds ? names.chop + ' · noch ' + s.rounds : 'Kein Stammstück mehr da'
     case 'water':
       return s.water === 3 ? 'Eimer voll · Drei Aufgüsse' : names.water
@@ -232,7 +232,8 @@ export type Intent = { id: Target; variant?: Variant }
 export function plan(s: Evening, id: Target): Intent | string {
   switch (id) {
     case 'chop':
-      if (s.wood === maxWood) return 'Die Arme sind voll. Lege Holz am Feuer nach oder in den Korb am Kamin.'
+      // A round falls into two billets, and both need a place.
+      if (s.wood > maxWood - 2) return 'Die Arme sind voll. Lege Holz am Feuer nach oder in den Korb am Kamin.'
       if (!s.rounds) return 'Hier liegt nichts mehr zum Spalten. Nimm mit X die Axt und fälle im Wald einen Baum.'
       break
     case 'pit':
@@ -259,7 +260,8 @@ export function plan(s: Evening, id: Target): Intent | string {
     case 'coffee':
       if (s.coffee) return { id: 'sip' }
       if (s.brew >= brewingTime) return { id }
-      if (!s.fuel.pit) return 'Entfache das Lagerfeuer unter der Kanne.'
+      // No coffee without a fire. The same key lays the wood and lights it.
+      if (!s.fuel.pit) return plan(s, 'pit')
       if (s.kettle === 'empty') return { id, variant: 'boil' }
       if (s.kettle === 'water' && s.brew >= boilTime) return { id, variant: 'grind' }
       return s.kettle === 'water' ? 'Warte, bis das Wasser kocht.' : 'Lass den Kaffee noch kurz ziehen.'

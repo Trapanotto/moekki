@@ -469,7 +469,7 @@ export async function grove(
       continue
     // Keep the broad cross-yard approach between the pier path and the
     // chopping block clear of large boulders, even if the forest changes.
-    const approach = x > -7.94 && x < 6 && z > -2.6 && z < 7.9
+    const approach = x > -9.9 && x < 6 && z > -2.6 && z < 7.9
     const r = Math.min(approach ? 0.187 : 0.8, 0.11 + random() ** 3 * 0.69),
       y = snow(x, z)
     // The reindeer browse in a loop. Nothing may lie under their hooves.

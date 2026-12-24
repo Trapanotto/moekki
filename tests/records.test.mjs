@@ -125,6 +125,7 @@ test('the boat may land at the eastern jetty and wait there', () => {
   assert.equal(p.view.mode, 'float')
   // The direct way back ends at the home jetty, where the evening began.
   assert.match(p.label(), /Hüttensteg/)
+  assert.match(p.interact(), /Noch einmal E/)
   p.interact()
   for (let i = 0; i < 90; i++) p.update(1 / 60, false)
   assert.ok(Math.hypot(p.view.x - dockX, p.view.z + 12.6) < 2)

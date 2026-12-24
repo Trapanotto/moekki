@@ -18,7 +18,7 @@ import {
 } from '../engine/index.ts'
 import { Batch, glow, half, light, painted, random, sequence, tau, type Palette } from './kit.ts'
 import { corners, course, joinery, timber } from './joinery.ts'
-import { durations, envelope, smooth, type Gesture } from '../gesture.ts'
+import { durations, envelope, grasp, smooth, type Gesture } from '../gesture.ts'
 import { homes, parlourX } from '../grounds.ts'
 import { parlour } from './parlour.ts'
 import type { Door, Evening } from '../evening.ts'
@@ -33,6 +33,19 @@ import { curtain } from './textiles.ts'
 import { interior } from './cottage.ts'
 import { flames, lantern, vapor } from './hearth.ts'
 
+// Where the bowl of the ladle is and how far it is tipped.
+function scoop(elapsed: number, water: number): [number, number, number, number] {
+  const arc = envelope((elapsed - 0.225) / 1.265, 0.229, 0.539)
+  const lift = envelope((elapsed - 0.153) / 1.337, 0.249, 0.63)
+  const dip = envelope(elapsed / 0.318, 0.361, 0.516)
+  const tilt = envelope((elapsed - 0.292) / 0.785, 0.32, 0.713)
+  return [
+    -0.316 - 0.885 * arc,
+    1.265 + 0.412 * lift - (0.041 + 0.075 * (3 - water)) * dip,
+    -1.27 + 0.65 * arc,
+    0.32 * dip - 0.196 * arc - 1.101 * tilt,
+  ]
+}
 function glazing(sauna: boolean) {
   // The yard was planted with the numbers an older window picture drew.
   for (let i = 0; i < 47520; i++) random()
@@ -554,43 +567,42 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
         needle.rotation.z = 2.1 - s.heat * 0.042
         // The dip and pour start before the first drop reaches the stones.
         // On reload only the lingering steam survives, never a phantom pour.
-        const elapsed = action?.id === 'ladle' ? action.progress * durations.ladle : 2
+        const elapsed = action?.id === 'ladle' ? action.progress * durations.ladle - grasp : 2
         const impact = Math.max(0, 9 - s.steam)
         const wet = Math.min(1, s.steam / 5) * smooth(0, 0.38, impact)
         wetStones(wet)
         // The ladle takes a measure out before the committed pour. If it
         // returns unused, the surface rises to meet the bowl again.
-        const level = pailLevel(s.water, elapsed, action?.committed)
+        const level = pailLevel(s.water, elapsed + grasp, action?.committed)
         waterHeight = waterHeight < 0 ? level : waterHeight + (level - waterHeight) * (1 - Math.exp(-dt * 7))
         const pail = furniture.pail
         pail.position.y = waterHeight
         pail.visible = waterHeight > 1.024
         const wave = envelope(elapsed / 1.32, 0.25, 0.51)
         pail.rotation.set(0.037 * wave * Math.sin(21 * elapsed), 0, 0.046 * wave * Math.cos(16 * elapsed))
-        const arc = envelope((elapsed - 0.225) / 1.265, 0.229, 0.539)
-        const liftBowl = envelope((elapsed - 0.153) / 1.337, 0.249, 0.63)
-        const dip = envelope(elapsed / 0.318, 0.361, 0.516)
-        const tilt = envelope((elapsed - 0.292) / 0.785, 0.32, 0.713)
-        ladle.position.set(
-          -0.316 - 0.885 * arc,
-          1.265 + 0.412 * liftBowl - (0.041 + 0.075 * (3 - s.water)) * dip,
-          -1.27 + 0.65 * arc,
-        )
-        ladle.rotation.z = 0.32 * dip - 0.196 * arc - 1.101 * tilt
+        const [bowlX, bowlY, bowlZ, bowlTilt] = scoop(elapsed, s.water)
+        ladle.position.set(bowlX, bowlY, bowlZ)
+        ladle.rotation.z = bowlTilt
         // A droplet's starting point is the lip at its release time. Keep the
         // bowl over the stones until the last of the water has cleared the rim.
         fallingWater.visible = elapsed > 0.512 && elapsed < 1.38
         if (fallingWater.visible) {
           for (let i = 0; i < 96; i++) {
-            const f = (elapsed - 0.512 - i * 0.00317) / 0.296
-            const m = waterMatrix.makeScale(0.95 - 0.45 * f, 1.4 + f * 1.6, 0.95 - 0.45 * f)
+            const release = 0.512 + i * 0.00317
+            const f = (elapsed - release) / 0.296
+            // A sheet at the lip draws together and breaks into beads below.
+            const bead = f < 0.6 ? 0.95 - 0.35 * f : i % 2 ? 0 : 0.95
+            const m = waterMatrix.makeScale(bead, f < 0.6 ? 2.6 : 1.3, bead)
             if (f < 0 || f > 1) m.makeScale(0, 0, 0)
+            const [x, y, z, tilted] = scoop(release, s.water)
+            const lipX = x + 0.093 * Math.cos(tilted) - 0.035 * Math.sin(tilted),
+              lipY = y + 0.093 * Math.sin(tilted) + 0.035 * Math.cos(tilted)
             fallingWater.setMatrixAt(
               i,
               m.setPosition(
-                -1.158 - 0.03 * f + Math.sin(i * 24) * (0.004 + 0.016 * f),
-                1.572 - 0.414 * f * f,
-                -0.62 - 0.157 * f + (0.006 + 0.027 * f) * Math.cos(i * 7),
+                lipX + (-1.188 - lipX) * f + Math.sin(i * 24) * (0.003 + 0.014 * f),
+                lipY - (lipY - 1.158) * f * f,
+                z + (-0.777 - z) * f + (0.016 - 0.004 * f) * Math.cos(i * 7),
               ),
             )
           }

@@ -71,7 +71,7 @@ test('water and steam only change on contact with the stones', () => {
   p.s.water = 3
   p.s.heat = 79
   p.interact()
-  for (let i = 0; i < 45; i++) advance(p)
+  for (let i = 0; i < 63; i++) advance(p)
   assert.deepEqual(effects, ['ladle'])
   assert.equal(p.s.water, 3)
   assert.equal(p.s.steam, 0)
@@ -143,6 +143,8 @@ test('a long return from open water cuts only when completely faded out', () => 
   for (let i = 0; i < 300; i++) advance(p)
   const wayOut = p.renderView(1)
   assert.ok(wayOut.z < -20)
+  p.keys.clear()
+  assert.match(p.interact(), /Noch einmal E/)
   p.interact()
   let previous = wayOut
   for (let i = 0; i < 40; i++) {

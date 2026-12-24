@@ -112,3 +112,34 @@ test('the cold brings a swimmer back to the pier, and a fire warms them up again
   tick(60 * 15)
   assert.equal(p.chill, 0)
 })
+
+test('nobody climbs onto the snowmobile in mid-air', () => {
+  const { p, tick } = guest()
+  const m = p.sled.pose
+  Object.assign(p.view, { x: m.x + 0.95 * Math.cos(m.yaw), z: m.z - 0.95 * Math.sin(m.yaw) })
+  p.view.y = floor(p.view.x, p.view.z) + eye
+  p.view.yaw = Math.atan2(p.view.x - m.x, p.view.z - m.z)
+  p.view.pitch = -0.75
+  p.stop()
+  assert.equal(p.extraFocus(), 'snowmobile')
+  p.jump()
+  tick(3)
+  p.mount()
+  assert.equal(p.view.mode, 'walk')
+  while (p.aloft) tick(1)
+  tick(20)
+  p.mount()
+  assert.equal(p.view.mode, 'ride')
+})
+
+test('standing up keeps the eyes where they were', () => {
+  const { p, tick } = guest()
+  p.view.mode = 'log'
+  p.view.yaw = 0.8
+  p.view.pitch = -0.1
+  p.leave()
+  tick(60)
+  assert.equal(p.view.mode, 'walk')
+  assert.equal(p.view.yaw, 0.8)
+  assert.ok(Math.abs(p.renderView(1).yaw - 0.8) < 1e-9)
+})

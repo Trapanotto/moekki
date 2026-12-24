@@ -1,10 +1,12 @@
 import { handheld } from './device.ts'
 import { touchControls } from './touch.ts'
-import { fingerWords, verb } from './thumbs.ts'
+import { fingerWords, reports, verb } from './thumbs.ts'
 import './ui.css'
 import { Grasp } from './grasp.ts'
-import { Course, allKinds, guestbook, hutbook, landed, lapped, leapt, lines, reply, sign, stopwatch, summary } from './records.ts'
+import { Course, allKinds, allStars, charted, guestbook, hutbook, landed, lapped, leapt, lines, reply, sign, stopwatch, summary } from './records.ts'
+import { figures, gazed } from './stars.ts'
 import { chapters } from './library.ts'
+import { forestCabin } from './region.ts'
 import { recall } from './timber.ts'
 import { Stay, bedside, dishes, idea, memories } from './life.ts'
 import { winter } from './almanac.ts'
@@ -36,7 +38,7 @@ import {
 } from './evening.ts'
 import { clamp, deckHeight, floor, inHome, yardX, yardZ } from './grounds.ts'
 import { Player } from './player.ts'
-import { Soundscape, loadRecordings } from './sound.ts'
+import { Soundscape, loadRecordings, roomAt } from './sound.ts'
 import { landscape } from './world/scene.ts'
 import type { Burst } from './world/burst.ts'
 
@@ -377,7 +379,7 @@ async function run() {
     const aim = treeInReach()
     if (!aim) return
     const hauling = aim.cut?.stage === 'bolts' && sledNear()
-    const result = world.timber.strike(aim, player.view.yaw, hauling || player.s.wood < maxWood)
+    const result = world.timber.strike(aim, player.view.yaw, hauling || player.s.wood <= maxWood - 2)
     if (result === 'full')
       toast(
         player.s.load >= sledSize
@@ -389,7 +391,7 @@ async function run() {
       player.s.load++
       toast('Aufgeladen · ' + player.s.load + ' / ' + sledSize)
     } else if (result === 'wood') {
-      player.s.wood = Math.min(maxWood, player.s.wood + 2)
+      player.s.wood += 2
       toast('Holz × ' + player.s.wood)
     } else if (result === 'limb') toast('Der Stamm ist zersägt. Spalte die Stücke mit E.')
     save()
@@ -424,10 +426,12 @@ async function run() {
       toast(location)
       return
     }
-    stay.shovel = false
     const hint = player.equip(slot)
     if (hint) toast(hint)
-    else if (slot !== 'lamp') audio?.handle(player.held)
+    else {
+      stay.tool = undefined
+      if (slot !== 'lamp') audio?.handle(player.held)
+    }
     save()
   }
   const backpack = pack(
@@ -588,6 +592,38 @@ async function run() {
     get('toast').classList.toggle('note', note)
     noted = note
     toastEnd = player.s.seconds + (note ? 4 : 3.7)
+  }
+  // Keep a constellation in the middle of the view and it gets its name.
+  const stillness = { x: 0, y: 0 }
+  let gazing = -1,
+    gazeTime = 0,
+    named = -1
+  function stargaze(dt: number) {
+    const v = player.view
+    const { local, blue } = weather.light
+    const outdoors = v.mode !== 'ride' && v.mode !== 'dip' && !roomAt(v.x, v.z)
+    const clear = blue < 0.25 && weather.cover < 0.34
+    const i =
+      playing && outdoors && clear && v.pitch > 0.12 && !player.photo && !player.fishing.active
+        ? gazed(local, v.yaw, v.pitch)
+        : -1
+    if (i !== gazing) gazeTime = 0
+    gazing = i
+    if (i < 0) {
+      stay.gaze = -1
+      if (v.pitch < 0.08) named = -1
+      return
+    }
+    gazeTime += dt
+    if (gazeTime > 0.6) stay.gaze = i
+    if (gazeTime < 1.9 || named === i) return
+    named = i
+    const { name, line } = figures[i]
+    if (charted(stay.records, i)) {
+      toast(name + ' · ' + line, true)
+      if (allStars(stay.records)) stay.remember('stars')
+      save()
+    } else toast(name, true)
   }
   const page = 'Im Tagebuch · '
   const written = () => [...player.s.memories, ...stay.notes]
@@ -915,10 +951,14 @@ async function run() {
       world.snowCover.overnight(weather, embers, elapsed)
       soaked = false
       player.stop()
+      if (rest === 'refuge') player.wake([forestCabin.x - 1.8, forestCabin.floor + 1.05, forestCabin.z + 1.25], -0.25, -1.2)
+      else player.wake([6.42, 1.82, -1.93], 1.75, 1.2)
       visualTime += elapsed
       weather.depth += weather.density * elapsed * 0.00041
       weather.advance(visualTime, 6, forecast.value as Sky, snow.valueAsNumber / 100, stay.time(player.s))
       get('toast').textContent = ''
+      if (rest === 'refuge') player.chill = 0
+      else if (!stay.woke) player.chill *= 0.3
       if (stay.woke === 'unlit') {
         player.chill = Math.max(player.chill, 0.55)
         toast('Ohne Feuer ist die Hütte ausgekühlt · ' + Math.round(player.s.warmth) + ' °C')
@@ -1004,6 +1044,10 @@ async function run() {
           pause('supper')
           return
         }
+      } else if (id === 'beacon') {
+        audio?.detail('locked')
+        toast('Abgeschlossen. Der Wärter kommt im Mai wieder.')
+        return
       } else if (id === 'logbook' || id === 'hutbook') {
         pause('logbook')
         return
@@ -1042,9 +1086,12 @@ async function run() {
       toast(stay.locate(target, player))
       return
     }
-    if (target) stay.shovel = false
+    const { tool } = stay
+    if (target) stay.tool = undefined
     const riding = player.view.mode === 'ride'
     toast(player.interact(key))
+    // A refusal leaves the axe or the shovel where it was.
+    if (!player.gesture(1) && player.view.mode === 'walk' && !player.s.held && !player.s.lamp) stay.tool = tool
     if (riding && player.view.mode !== 'ride') dismounted()
     save()
   }
@@ -1399,7 +1446,8 @@ async function run() {
   canvas.onwheel = (e) => {
     if (playing && grasp.active?.device) {
       e.preventDefault()
-      grasp.wheel(e.deltaY, e.shiftKey)
+      // Some systems turn the wheel sideways while Shift is held.
+      grasp.wheel(e.deltaY || e.deltaX, e.shiftKey)
       return
     }
     if (playing && player.photo) player.view.fov = clamp(player.view.fov + e.deltaY * 0.056, 24, 84)
@@ -1519,6 +1567,9 @@ async function run() {
     // On a phone the button already says it. Keep the line for the rest.
     prompt.hidden = !action || (touch.active && (moving || v.mode !== 'walk' || verb(action) === action))
     if (label.textContent !== action) label.textContent = action
+    // Lines that only report something get no key.
+    label.previousElementSibling!.toggleAttribute('hidden', reports(action))
+    prompt.classList.toggle('low', player.equipped === 'wood' && !stay.tool)
     get('reticle').classList.toggle('active', !!action)
     const hint =
       moving && hints.checked && !touch.active
@@ -1577,7 +1628,7 @@ async function run() {
       lastPaint = now
       if (playing) {
         accumulator += dt
-        player.stick = touch.push
+        player.stick = stay.black ? stillness : touch.push
         while (accumulator >= step) {
           stay.advance(player.s, step, Number(clockRate.value))
           advanceStay(step)
@@ -1674,6 +1725,7 @@ async function run() {
       if (playing && player.observeSky(Math.max(weather.light.blue, weather.cover), dt)) {
         save()
       }
+      stargaze(dt)
       if (playing && player.observe(nearby, dt)) {
         save()
       }

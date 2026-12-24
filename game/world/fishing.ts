@@ -28,11 +28,11 @@ function rod(parent: Group, p: Palette) {
   const silk = new SurfaceMaterial({ color: '#fff2cf', roughness: 0.48 })
   // A turned birch grip and a brass reel seat. The hand closes around the origin.
   b.turn(p.ash, 0, 0, 0, [
-    [0, -0.21],
-    [0.021, -0.21],
-    [0.024, -0.2],
-    [0.021, -0.177],
-    [0.018, -0.12],
+    [0, -0.128],
+    [0.02, -0.128],
+    [0.023, -0.12],
+    [0.021, -0.106],
+    [0.018, -0.082],
     [0.021, 0.033],
     [0.02, 0.055],
     [0.017, 0.062],
@@ -41,7 +41,7 @@ function rod(parent: Group, p: Palette) {
   b.pole(p.graphite, 0, 0.103, 0, 0.016, 0.094, 0, 0, 0.016, 32)
   b.pole(p.ash, 0, 0.19, 0, 0.02, 0.082, 0, 0, 0.014, 32)
   for (const [y, r, length] of [
-    [-0.21, 0.023, 0.009],
+    [-0.128, 0.022, 0.007],
     [-0.066, 0.02, 0.003],
     [0.063, 0.021, 0.011],
     [0.14, 0.021, 0.02],

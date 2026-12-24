@@ -13,7 +13,7 @@ import { downlight } from './lighting.ts'
 import { mineral } from './mineral.ts'
 import { billet } from './hearth.ts'
 import { firewood } from './carry.ts'
-import { smooth, envelope, type Gesture } from '../gesture.ts'
+import { durations, envelope, grasp, smooth, type Gesture } from '../gesture.ts'
 import type { Evening } from '../evening.ts'
 
 function vihta(b: Batch, p: Palette, x: number, y: number, z: number) {
@@ -291,7 +291,7 @@ export function hatchPose(u: number) {
 // agree with the full-size log. Both renderers use the same boundary.
 export const logTransfer = 0.782
 export function pailLevel(water: number, elapsed: number, committed = false) {
-  const dip = elapsed <= 1.68 && !committed ? smooth(0.12, 0.37, elapsed) : 0
+  const dip = elapsed <= durations.ladle && !committed ? smooth(0.12, 0.37, elapsed - grasp) : 0
   return 1.016 + 0.079 * Math.max(0, water - dip)
 }
 

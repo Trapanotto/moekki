@@ -1,5 +1,6 @@
 import type { Species } from './fishing.ts'
 import { mire } from './region.ts'
+import { figures } from './stars.ts'
 
 // What the visitor leaves in the books of the cottage: the catch book, the
 // best rides on the snowmobile and the guest book of the lighthouse.
@@ -13,6 +14,8 @@ export type Records = {
   // Day of the last line in the guest book.
   signed: number
   chapter: number
+  // Constellations that were picked out of the night sky.
+  stars: string[]
 }
 export const freshRecords = (): Records => ({
   fish: { perch: [0, 0], trout: [0, 0], whitefish: [0, 0] },
@@ -21,6 +24,7 @@ export const freshRecords = (): Records => ({
   log: [],
   signed: 0,
   chapter: 0,
+  stars: [],
 })
 const fish: Record<Species, [string, string, string]> = {
   perch: ['Barsch', 'Barsche', 'Dein längster Barsch'],
@@ -45,6 +49,7 @@ export function restoreRecords(raw: unknown): Records {
     r.log = x.log.filter((v): v is string => typeof v === 'string' && v.length < 90).slice(-8)
   if (Number.isInteger(x.signed) && within(x.signed, 0, 1e6)) r.signed = x.signed
   if (Number.isInteger(x.chapter) && within(x.chapter, 0, 1e6)) r.chapter = x.chapter
+  if (Array.isArray(x.stars)) r.stars = figures.map((f) => f.id).filter((id) => x.stars!.includes(id))
   return r
 }
 // Note a fish on the hook. The answer is a line for the player, if it is
@@ -120,8 +125,21 @@ export function summary(r: Records) {
   if (r.jump) rides.push('Weitester Sprung ' + Math.round(r.jump) + ' m')
   if (r.lap) rides.push('Durch Moor und Wald ' + stopwatch(r.lap))
   if (rides.length) lines.push('Schneemobil   ' + rides.join('   ·   '))
+  if (r.stars.length)
+    lines.push(
+      'Sternbilder ' + r.stars.length + ' / ' + figures.length + '   ' +
+        figures.filter((f) => r.stars.includes(f.id)).map((f) => f.name.split(' · ')[0]).join(', '),
+    )
   return lines.join('\n')
 }
+// Somebody has kept a constellation in view. True for the first time.
+export function charted(r: Records, i: number) {
+  const { id } = figures[i]
+  if (r.stars.includes(id)) return false
+  r.stars.push(id)
+  return true
+}
+export const allStars = (r: Records) => r.stars.length === figures.length
 
 // The long trail from the eastern shore across the mire, behind Kaarna and
 // back along the western slope. Either end starts the clock.

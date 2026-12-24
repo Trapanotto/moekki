@@ -345,6 +345,11 @@ try {
     }
     await ready()
     await press('e')
+    if ((await mode()) === 'float') {
+      // Only a second press gives up a crossing.
+      assert.match(await page.innerText('#toast'), /Noch einmal E/)
+      await press('e')
+    }
     assert.equal(await mode(), 'walk')
   }
   await walk([-8.2, -1.01], [-2.2, -2.58])
