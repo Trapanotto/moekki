@@ -30,6 +30,8 @@ export type Look = {
   sack?: boolean
   // Short hair under a hat.
   crop?: boolean
+  // A paper crown over the hat, in this foil.
+  crown?: string
   tint: string
   skin?: string
   top: string
@@ -39,7 +41,7 @@ export type Look = {
   size?: number
   glasses?: boolean
 }
-export type Pose = 'stand' | 'push' | 'clasp' | 'sit' | 'mug' | 'table'
+export type Pose = 'stand' | 'push' | 'bear' | 'clasp' | 'sit' | 'mug' | 'table'
 export type Person = { name: string; look: Look; u: number; v: number; yaw: number; pose: Pose; seat?: number; lines?: string[] }
 export type Thing = { id: string; label: string; u: number; v: number; y: number; half: Point }
 export type Plan = {
@@ -355,7 +357,7 @@ export function boards(x: number, z: number): number | undefined {
 export const visiting: { open?: string } = {}
 const leaves = new Map<string, { box: Box; w: number; d: number }[]>()
 // Who is speaking, and for how much longer.
-export const chat = { id: '', left: 0, hymn: false }
+export const chat = { id: '', left: 0, hymn: false, choir: false }
 // The post office has a letterbox in the street and a door.
 export const houseOf = (visit: string) => {
   const id = visit.replace(/^visit-/, '')
@@ -439,7 +441,7 @@ for (const { house: h, people, things } of plans.values()) {
 }
 export const within = (id: string | undefined) => inner.get(id ?? '') ?? []
 // Out in the street: a family at the tree and somebody on the way home.
-type Passer = { name: string; look: Look; pose?: Pose; path: XZ[]; yaw?: number; box?: boolean; hours?: [number, number]; lines: string[] }
+type Passer = { name: string; look: Look; pose?: Pose; path: XZ[]; yaw?: number; box?: boolean; hours?: [number, number]; choir?: boolean; lines: string[] }
 export const street: Passer[] = [
   {
     name: 'Matti',
@@ -515,6 +517,26 @@ export const street: Passer[] = [
       'Reino · „Seit neunzehnhundertachtundsiebzig bin ich hier der Küster. Schnee lag jedes Jahr.“',
     ],
   },
+  // Four star singers in front of the café.
+  ...(
+    [
+      ['Eetu', 196.95, 45.35, '#6e4a2c', ['#7a2230', '#e8d9b4'], '#d8a53a', true],
+      ['Väinö', 197.65, 45.1, '#c9a164', ['#294a6e', '#e9e2cf'], '#c9ccd2', true],
+      ['Pihla', 198.4, 45.1, '#a8763f', ['#2f5a45', '#eadfc2'], '#d8a53a', false],
+      ['Aleksi', 199.1, 45.35, '#4a3021', ['#8a5a22', '#efe4c8'], '#b8433a', true],
+    ] as const
+  ).map(
+    ([name, x, z, tint, [top, accent], crown, crop], i): Passer => ({
+      name,
+      look: { build: 'child', hair: 'cap', crop, crown, tint, ...wool(top, accent, '#2b2f3a'), wear: 'coat', size: [1.08, 1, 0.96, 1.04][i] },
+      pose: i === 1 ? 'bear' : 'stand',
+      path: [[x, z]],
+      yaw: Math.PI + [0.28, 0.08, -0.08, -0.28][i],
+      hours: [16, 22],
+      choir: true,
+      lines: [name + ' · „Saako laulaa? Dürfen wir singen?“'],
+    }),
+  ),
 ]
 export const streetTargets: FocusTarget[] = street.map((s, i) => ({ id: 'guest-street-' + i, pos: [s.path[0][0], 3.9, s.path[0][1]], half: [0.27, 0.5, 0.27], range: 3 }))
 export const personAt = (id: string) => {

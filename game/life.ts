@@ -61,6 +61,7 @@ export const memories = {
   gift: 'Joulupukkis Himmeli in der Hütte aufgehängt',
   storm: 'Revontulet, das Feuer der Füchse, über den ganzen Himmel',
   sleigh: 'Im Rentierschlitten um das Moor',
+  carol: 'Den Sternsingern vor dem Café zugehört',
 }
 type Note = keyof typeof memories
 const farmhands: Note[] = ['niemela', 'aho', 'rantala']
@@ -71,6 +72,7 @@ const titles: Record<Slot, string> = {
   lamp: 'Laterne',
 }
 export const mealTime = 4.7
+export const verses = 39
 export type Pass = { thing: Errand['thing'] | 'candle' | 'lichen'; give: boolean; time: number }
 export const passing = 1.5
 // Which of the three spoonfuls is on its way, and how far it has come.
@@ -357,6 +359,7 @@ export class Stay {
               (this.simmer >= 22 ? ' · Essen' : ' · Umrühren · ' + Math.ceil(22 - this.simmer) + ' s')
       default: {
         const guest = personAt(id)
+        if (guest && 'choir' in guest.person && guest.person.choir) return this.choir ? '' : 'Den Sternsingern zuhören'
         if (guest) return 'Mit ' + guest.person.name + ' sprechen'
         const thing = thingAt(id)
         if (thing) return id === 'thing-organ' && this.hymn ? 'Das Spiel beenden' : thing.label
@@ -446,6 +449,15 @@ export class Stay {
     this.remember('hymn')
     return { line: 'Die Pfeifen holen Luft. In den Bänken summt jemand mit.', warm: undefined, sound: 'organ' }
   }
+  // Seconds the star singers will still sing. They stop for nobody but
+  // whoever walks away.
+  choir = 0
+  listen(dt: number, far: number) {
+    if (!this.choir) return false
+    this.choir = far > 45 ? 0 : Math.max(0, this.choir - dt)
+    chat.choir = this.choir > 0.6
+    return !this.choir
+  }
   // Dry wool after the lake.
   get woollen() {
     return this.errands.pair === 3
@@ -459,6 +471,13 @@ export class Stay {
   talkTo(id: string) {
     const guest = personAt(id)
     if (!guest) return
+    if ('choir' in guest.person && guest.person.choir) {
+      if (this.choir) return { line: 'Psst. Sie singen noch.', warm: undefined }
+      this.choir = verses
+      chat.choir = true
+      this.remember('carol')
+      return { line: 'Saako laulaa? Dürfen wir singen? · „Ihr Kinderlein, kommet“', warm: undefined }
+    }
     Object.assign(chat, { id, left: 4.2 })
     const { person, house } = guest
     const again = this.greeted.has(id)

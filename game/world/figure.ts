@@ -1,7 +1,7 @@
 // People, modelled as signed distances and turned into one smooth skin per
 // limb. The limbs overlap inside sleeves and trousers, so every pose keeps
 // its joints closed without weights.
-import { BoxGeometry, CylinderGeometry, BufferAttribute, CanvasTexture, DoubleSide, Geometry, Group, Material, Mesh, RepeatWrapping, SurfaceMaterial, Vector3, Vector4, coarser, standIn, within } from '../engine/index.ts'
+import { BoxGeometry, CylinderGeometry, BufferAttribute, CanvasTexture, DoubleSide, Geometry, Group, Material, Mesh, RepeatWrapping, SurfaceMaterial, UnlitMaterial, Vector3, Vector4, coarser, standIn, within } from '../engine/index.ts'
 import { painted } from './kit.ts'
 import type { Look, Pose } from '../interiors.ts'
 import { ease } from '../region.ts'
@@ -378,6 +378,73 @@ function complexionOf(key: string, image: Uint8ClampedArray, voice: Voice) {
 
 // A lumikola: a wide tray of sheet metal that slides on the snow, pushed at
 // a bar of steel tube. The feet stand at the origin, +z is ahead.
+const foils = new Map<string, SurfaceMaterial>()
+const foil = (color: string) => {
+  let m = foils.get(color)
+  if (!m) foils.set(color, (m = new SurfaceMaterial({ color, roughness: 0.36, metalness: 0.55, side: DoubleSide })))
+  return m
+}
+// Cut from cardboard and covered with foil: ten points around a woolly hat.
+function paperCrown() {
+  const position: number[] = [],
+    index: number[] = [],
+    n = 80
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * 2 * Math.PI,
+      u = ((i / n) * 10) % 1
+    const tall = 0.034 + 0.036 * (1 - abs(2 * u - 1))
+    const x = 0.0935 * sin(a),
+      z = 0.1135 * cos(a) - 0.012
+    const low = 0.164 - 0.12 * (z + 0.01)
+    position.push(x, low, z, x * 1.07, low + tall, (z + 0.012) * 1.07 - 0.012)
+    if (i < n) index.push(2 * i, 2 * i + 2, 2 * i + 1, 2 * i + 1, 2 * i + 2, 2 * i + 3)
+  }
+  const g = new Geometry()
+  g.setAttribute('position', new BufferAttribute(new Float32Array(position), 3))
+  g.setAttribute('uv', new BufferAttribute(new Float32Array((position.length / 3) * 2), 2))
+  g.index = new BufferAttribute(new Uint32Array(index), 1)
+  g.computeVertexNormals()
+  return g
+}
+// The star of the singers: paper over a wooden frame with a candle inside,
+// on a pole. It turns, as the children like it best.
+export function singersStar() {
+  const g = new Group(),
+    wheel = new Group()
+  const pole = new Mesh(new CylinderGeometry(0.0125, 0.0125, 1.62, 10), new SurfaceMaterial({ color: '#6b4a2c', roughness: 0.8 }))
+  pole.position.set(0, 1.19, 0.27)
+  pole.castShadow = true
+  g.add(pole)
+  const position: number[] = [],
+    color: number[] = []
+  const spikes = 8
+  const rim = (k: number): V => {
+    const a = (k * Math.PI) / spikes,
+      r = k % 2 ? 0.155 : 0.35
+    return [r * sin(a), r * cos(a), 0]
+  }
+  for (const s of [-1, 1])
+    for (let k = 0; k < 2 * spikes; k++) {
+      const a = rim(k),
+        b = rim(k + 1)
+      const three: V[] = s > 0 ? [[0, 0, 0.07], b, a] : [[0, 0, -0.07], a, b]
+      // Every other half of a spike lies in the shade of its frame.
+      const tone = k % 2 ? 1 : 0.8
+      for (const p of three) {
+        position.push(...p)
+        const far = hypot(p[0], p[1]) / 0.35
+        const c = blend([1.75, 1.2, 0.55], [0.75, 0.05, 0.03], ease((far - 0.3) / 0.45))
+        color.push(c[0] * tone, c[1] * tone, c[2] * tone)
+      }
+    }
+  const net = new Geometry()
+  net.setAttribute('position', new BufferAttribute(new Float32Array(position), 3))
+  net.setAttribute('color', new BufferAttribute(new Float32Array(color), 3))
+  wheel.add(new Mesh(net, new UnlitMaterial({ vertexColors: true })))
+  wheel.position.set(0, 2.02, 0.36)
+  g.add(wheel)
+  return { group: g, wheel }
+}
 export function snowScoop(snow: Material) {
   const g = new Group()
   const steel = new SurfaceMaterial({ color: '#8f3a22', roughness: 0.42, metalness: 0.35 }),
@@ -613,6 +680,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       locks,
       neck,
     )
+  if (look.crown) part(paperCrown(), foil(look.crown), neck)
   yield
   // Eyes: a wet ball that looks around, and lids that close over it.
   const iris = rgb(look.tint === '#241a16' || look.tint === '#4a3021' ? '#6a4526' : ['#6f8fa0', '#7d8f74', '#5f86a8'][seed % 3])
@@ -668,6 +736,11 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     push: [
       [[-0.62, 0.1, -0.03], -0.52],
       [[-0.62, -0.1, 0.03], -0.52],
+    ],
+    // Both fists around the pole of a star.
+    bear: [
+      [[-0.18, 0.66, -0.24], -1.1],
+      [[-0.18, -0.53, 0.2], -1.61],
     ],
     // One hand lies on the back of the other. The angles are worked out for
     // the arms of each build; the last one turns the forearm about itself.
@@ -725,7 +798,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     ease2 = pose === 'sit' ? 0.07 * ((seed % 11) / 5 - 1) : 0
   const lean = seed % 2 ? 1 : -1
   // Whoever waits in the cold puts the hands into the pockets.
-  const pockets = sleeve && pose !== 'push' && !look.sack && look.build !== 'child' && seed % 3 !== 0
+  const pockets = sleeve && pose !== 'push' && pose !== 'bear' && !look.sack && look.build !== 'child' && seed % 3 !== 0
   // Some look more sleepily into the world than others.
   const heavy = -0.42
   let glance = 0,
@@ -745,7 +818,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     const idle = 0.09 * sin(0.31 * t + phase) + 0.05 * sin(0.83 * t + 2 * phase)
     const seen = toward && abs(toward.yaw) < 1.9
     // Whoever stands turns to the visitor with the whole body, unhurried.
-    const whole = !sitting && stride === undefined && pose !== 'push' && !look.sack
+    const whole = !sitting && stride === undefined && pose !== 'push' && pose !== 'bear' && !look.sack
     const goal = whole && seen && (abs(toward.yaw - turned) > 0.42 || turning) ? toward.yaw : whole ? turned : 0
     turning = whole && abs(goal - turned) > 0.06
     turned += max(-1.5 * dt, min(1.5 * dt, (goal - turned) * k))
@@ -821,7 +894,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
         elbow.rotation.set(-1.52 * v + e * (1 - v), 0, 0)
         continue
       }
-      const tell = s > 0 && pose !== 'mug' && pose !== 'push' ? lively : 0
+      const tell = s > 0 && pose !== 'mug' && pose !== 'push' && pose !== 'bear' ? lively : 0
       const sip = pose === 'mug' && s > 0 ? ease((sin(0.23 * t + phase) - 0.86) / 0.1) : 0
       shoulder.rotation.set(
         a + s * ease2 + 0.012 * breath + (pose === 'push' ? 0.02 : 0.42) * walk * s - tell * (0.1 + 0.12 * sin(t * 2.7)) - 0.42 * sip,

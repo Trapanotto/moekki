@@ -137,6 +137,24 @@ export function stillNight(eighth = 0.36) {
   })
   return notes
 }
+// „Ihr Kinderlein, kommet“, Johann Abraham Peter Schulz, 1794. Pitches over
+// eighths of a quick two-four, with the second voice below the tune.
+export function littleOnes(eighth = 0.29) {
+  const tune: [number, number][] = [
+    [67, 1], [67, 2], [64, 1], [67, 1], [67, 2], [64, 1], [67, 1], [65, 2], [62, 1], [65, 1], [64, 3],
+    [67, 1], [67, 2], [64, 1], [67, 1], [67, 2], [64, 1], [67, 1], [65, 2], [62, 1], [65, 1], [64, 3],
+    [64, 1], [62, 2], [62, 1], [62, 1], [65, 2], [65, 1], [65, 1], [64, 2], [64, 1], [64, 1], [69, 3],
+    [69, 1], [67, 2], [67, 1], [67, 1], [72, 2], [67, 1], [64, 1], [67, 2], [65, 1], [62, 1], [60, 3],
+  ]
+  const under: Record<number, number> = { 60: 60, 62: 59, 64: 60, 65: 62, 67: 64, 69: 65, 72: 67 }
+  const notes: { at: number; long: number; pitch: number; low: number }[] = []
+  let beat = 0
+  for (const [pitch, n] of tune) {
+    notes.push({ at: beat * eighth, long: n * eighth, pitch: pitch + 3, low: under[pitch] + 3 })
+    beat += n
+  }
+  return notes
+}
 // The bell of Koskela, some 300 kg of bronze. Its partials follow the usual
 // tuning of a minor-third bell: hum, prime, tierce, quint and nominal. Two
 // slightly detuned modes per partial make it beat, the high ones die first.
@@ -756,6 +774,99 @@ export class Soundscape {
       }
     }
     this.pipes = { gain: out, end }
+  }
+  // Four children in the snow: a buzzing source for each throat, shaped by
+  // the resonances of small mouths that move from vowel to vowel.
+  private choir?: { gain: GainNode; pan: StereoPannerNode; dull: BiquadFilterNode; sources: OscillatorNode[] }
+  carollers(on: boolean) {
+    const c = this.ctx,
+      now = c.currentTime
+    if (this.choir) {
+      const { gain, sources } = this.choir
+      gain.gain.cancelScheduledValues(now)
+      gain.gain.setTargetAtTime(0, now, 0.2)
+      for (const s of sources) s.stop(now + 1.2)
+      this.choir = undefined
+    }
+    if (!on || this.muted) return
+    const gain = c.createGain(),
+      pan = c.createStereoPanner(),
+      dull = c.createBiquadFilter(),
+      throat = c.createGain()
+    gain.gain.value = 0
+    dull.frequency.value = 9000
+    const vowels = [
+      [370, 2700, 3500],
+      [560, 2300, 3300],
+      [950, 1500, 3200],
+      [590, 1050, 3300],
+    ]
+    const mouths = [0, 1, 2].map((k) => {
+      const f = c.createBiquadFilter(),
+        g = c.createGain()
+      f.type = 'bandpass'
+      f.Q.value = [4, 7, 9][k]
+      g.gain.value = [1, 0.42, 0.2][k]
+      throat.connect(f).connect(g).connect(dull)
+      return f
+    })
+    const chest = c.createBiquadFilter(),
+      body = c.createGain()
+    chest.frequency.value = 620
+    body.gain.value = 0.4
+    throat.connect(chest).connect(body).connect(dull)
+    dull.connect(pan).connect(gain).connect(this.effects)
+    const start = now + 1.1,
+      song = littleOnes(),
+      last = song[song.length - 1],
+      verse = last.at + last.long
+    const wave = c.createPeriodicWave(new Float32Array(25), Float32Array.from({ length: 25 }, (_, n) => (n ? n ** -1.15 : 0)))
+    const sources: OscillatorNode[] = []
+    for (const [i, off] of [-7, 5, 11, -3].entries()) {
+      const voice = c.createOscillator(),
+        breath = c.createGain(),
+        sway = c.createOscillator(),
+        deep = c.createGain()
+      voice.setPeriodicWave(wave)
+      voice.detune.value = off
+      sway.frequency.value = 5.1 + 0.27 * i
+      deep.gain.value = 11
+      sway.connect(deep).connect(voice.detune)
+      breath.gain.value = 0
+      voice.connect(breath).connect(throat)
+      for (const turn of [0, 1])
+        song.forEach(({ at, long, pitch, low }, k) => {
+          const from = start + turn * (verse + 0.29) + at + 0.012 * i,
+            hz = 440 * 2 ** (((i === 3 ? low : pitch) - 69) / 12)
+          voice.frequency.setTargetAtTime(hz, from - 0.02, 0.018)
+          // Every syllable starts anew, the ends of the lines take a breath.
+          breath.gain.setTargetAtTime(0.2, from, 0.035)
+          breath.gain.setTargetAtTime(long > 0.7 ? 0 : 0.07, from + long - (long > 0.7 ? 0.2 : 0.05), 0.025)
+          if (!i) mouths.forEach((f, m) => f.frequency.setTargetAtTime(vowels[(k * 5 + turn + (k >> 2)) % 4][m], from, 0.03))
+        })
+      const end = start + 2 * verse + 0.8
+      for (const s of [voice, sway]) {
+        s.start(now)
+        s.stop(end)
+        s.onended = () => {
+          s.disconnect()
+          this.pending.delete(s)
+          if (s === voice && i === 3) for (const n of [gain, pan, dull, throat, ...mouths, chest, body]) n.disconnect()
+        }
+        this.pending.add(s)
+        sources.push(s)
+      }
+    }
+    this.choir = { gain, pan, dull, sources }
+  }
+  // Distance and walls between the singers and the ear.
+  choirAt(far: number, side: number, indoors: boolean) {
+    if (!this.choir) return
+    const { gain, pan, dull } = this.choir,
+      now = this.ctx.currentTime
+    gain.gain.setTargetAtTime((0.55 * (indoors ? 0.22 : 1)) / (1 + (far / 6) ** 1.5), now, 0.12)
+    pan.pan.setTargetAtTime(clamp(side, -1, 1) * Math.min(0.7, far / 5), now, 0.1)
+    dull.frequency.setTargetAtTime(indoors ? 900 : 9000 / (1 + far / 18), now, 0.12)
   }
   // The wind runs out of the pipes.
   hush() {

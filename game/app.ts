@@ -11,9 +11,10 @@ import { boltAt, notchHeight, recall, type Cut } from './timber.ts'
 import { agenda, carried as errandsOut } from './errands.ts'
 import { places } from './graveyard.ts'
 import { refusal } from './snowball.ts'
-import { streetTargets } from './interiors.ts'
+import { street, streetTargets } from './interiors.ts'
+const singers = streetTargets[street.findIndex((p) => p.choir) + 1]
 import { nudge } from './world/himmeli.ts'
-import { Stay, bedside, dishes, idea, memories, passing } from './life.ts'
+import { Stay, bedside, dishes, idea, memories, passing, verses } from './life.ts'
 import { winter } from './almanac.ts'
 import { monitor, Resolution, FrameClock } from './budget.ts'
 import { factoryOptics, type Optics } from './camera.ts'
@@ -1044,6 +1045,12 @@ async function run() {
     const singing = stay.hymn > 0.1
     const moved = stay.doors(v.x, v.z, dt)
     if (singing && !stay.hymn) audio?.detail('organ', false)
+    if (stay.choir) {
+      const [sx, , sz] = singers.pos
+      const far = Math.hypot(sx - v.x, sz - v.z)
+      if (stay.listen(dt, far)) audio?.carollers(false)
+      else audio?.choirAt(far, ((sx - v.x) * Math.cos(v.yaw) - (sz - v.z) * Math.sin(v.yaw)) / Math.max(0.1, far), !!stay.inside)
+    }
     if (moved) audio?.detail('door', moved === 'shut' ? false : undefined)
     if (stay.digging > 0) {
       const prev = stay.digging
@@ -1236,6 +1243,7 @@ async function run() {
         else if (id === 'thing-rope') audio?.detail('bell')
         else if (id === 'thing-organ') audio?.detail('organ', stay.hymn > 0)
         else if (id === 'thing-candle') audio?.detail('candle')
+        else if (stay.choir === verses) audio?.carollers(true)
         else if (id === 'thing-sweets') audio?.detail('eat')
         toast(said.line)
         if (said.warm) {

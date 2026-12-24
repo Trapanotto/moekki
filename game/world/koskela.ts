@@ -32,7 +32,7 @@ import {
 } from '../village.ts'
 import type { Weather } from '../weather.ts'
 import { car, socketPost } from './car.ts'
-import { figure, rehearse, snowScoop, type Figure, type Pause } from './figure.ts'
+import { figure, rehearse, singersStar, snowScoop, type Figure, type Pause } from './figure.ts'
 import { parcels, shelves } from './freight.ts'
 import { vapor } from './hearth.ts'
 import { interiors, type Opening } from './interior.ts'
@@ -366,6 +366,8 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       storeys = h.h > 4.6 ? 2 : 1
     const openings: Opening[] = []
     const place = (w: number, tall: number, u: number, y: number, side: number, kind: number) => {
+      // Nobody sits in the dark at the café.
+      if (h.id === 'cafe' && kind === 3) kind = 1
       openings.push({ side, u, y, w, h: tall, kind })
       const home = h.kind === 'church' ? 0 : h.kind === 'shop' ? 1 : Math.floor(3 * Math.abs(Math.sin(h.x * 3.1 + u * 5.7 + y * 2.3 + side)))
       pane(part, w, tall, kind, h.kind === 'barn', home)
@@ -825,7 +827,13 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     opacity: 0.55,
     depthWrite: false,
   })
-  const passers = street.map((person, i) => ({ person, i, figure: undefined as Figure | undefined, x: person.path[0][0], z: person.path[0][1], leg: 1, yaw: person.yaw ?? 0, stride: 0, pace: 0, out: false, placed: false, shadow: undefined as Mesh | undefined, scoop: undefined as Group | undefined, box: person.box ? { x: 0, z: 0, w: 0, d: 0 } : undefined }))
+  const passers = street.map((person, i) => ({ person, i, figure: undefined as Figure | undefined, x: person.path[0][0], z: person.path[0][1], leg: 1, yaw: person.yaw ?? 0, stride: 0, pace: 0, out: false, placed: false, shadow: undefined as Mesh | undefined, scoop: undefined as Group | undefined, wheel: undefined as Group | undefined, box: person.box ? { x: 0, z: 0, w: 0, d: 0 } : undefined }))
+  // The star of the singers shines on their faces.
+  const bearer = street.find((s) => s.pose === 'bear')!.path[0]
+  const above = snow(...bearer) + 1.5
+  const starlight: (typeof bulbs)[number] = { x: bearer[0] + 0.25, y: above, z: bearer[1] - 0.75, halo: glow(scene, bearer[0], above, bearer[1] - 0.3, 1.3, 0.3, 0xffb060), power: 0 }
+  starlight.halo.visible = false
+  bulbs.push(starlight)
   for (const q of passers) {
     grounds.add(q.x, q.z, 0.4, 0.4)
     q.box = grounds.solids.at(-1)
@@ -928,6 +936,11 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
             q.shadow.renderOrder = 1
             f.root.add(q.shadow)
             if (q.person.pose === 'push') f.root.add((q.scoop = snowScoop(p.snow)))
+            if (q.person.pose === 'bear') {
+              const star = singersStar()
+              q.wheel = star.wheel
+              f.root.add(star.group)
+            }
             scene.add(f.root)
           }),
         })
@@ -946,6 +959,11 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       const due = !hours || (local >= hours[0] && local < hours[1])
       if (due !== q.out && (!q.placed || Math.hypot(q.x - x, q.z - z) > 45)) q.out = due
       q.placed = true
+      if (q.wheel) {
+        q.wheel.rotation.z = 0.5 * t
+        starlight.power = q.out ? 0.3 : 0
+        starlight.halo.visible = q.out
+      }
       if (!q.out) {
         q.figure.root.visible = false
         streetTargets[q.i].pos[1] = -50
@@ -996,7 +1014,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       pos[2] = q.z
       const turn = Math.atan2(x - q.x, z - q.z) - q.yaw
       const toward = near < 6 ? { yaw: Math.atan2(Math.sin(turn), Math.cos(turn)), pitch: Math.atan2(y - ground - tall, near) } : undefined
-      q.figure.update(t, dt, toward, chat.left > 0 && chat.id === `guest-street-${q.i}`, q.pace > 0.08 ? q.stride : undefined)
+      q.figure.update(t, dt, toward, q.person.choir ? (chat.choir ? 'song' : false) : chat.left > 0 && chat.id === `guest-street-${q.i}`, q.pace > 0.08 ? q.stride : undefined)
     }
     chat.left = Math.max(0, chat.left - dt)
     // Whoever is closest comes first. Two milliseconds of a frame are
