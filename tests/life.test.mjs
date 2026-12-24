@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { arrive } from '../game/evening.ts'
 import { Grounds, floor, eye } from '../game/grounds.ts'
 import { winter, until } from '../game/almanac.ts'
-import { Stay } from '../game/life.ts'
+import { Stay, helping, mealTime } from '../game/life.ts'
 import { Player } from '../game/player.ts'
 
 function visit(x = 0, z = 24) {
@@ -127,4 +127,19 @@ test('Invalid stay entries are skipped, valid gear and safe positions resume', (
   a.anchor.z = -46
   assert.equal(a.resume(p), false)
   assert.equal(p.view.z, 25)
+})
+
+test('a meal is three spoonfuls, one after the other, within the time set aside for it', () => {
+  assert.deepEqual(helping(0.3), { count: 0, share: 0 })
+  const seen = new Set()
+  let last = 0
+  for (let t = 0.65; t < mealTime; t += 0.05) {
+    const { count, share } = helping(t)
+    assert.ok(share >= 0 && share <= 1)
+    assert.ok(count + share >= last)
+    last = count + share
+    seen.add(count)
+  }
+  assert.deepEqual([...seen], [1, 2, 3])
+  assert.equal(last, 4)
 })

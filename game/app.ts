@@ -7,7 +7,7 @@ import { Course, allKinds, allStars, charted, guestbook, hutbook, landed, lapped
 import { figures, gazed } from './stars.ts'
 import { chapters } from './library.ts'
 import { forestCabin } from './region.ts'
-import { recall } from './timber.ts'
+import { notchHeight, recall } from './timber.ts'
 import { Stay, bedside, dishes, idea, memories } from './life.ts'
 import { winter } from './almanac.ts'
 import { monitor, Resolution, FrameClock } from './budget.ts'
@@ -323,7 +323,7 @@ async function run() {
     audio?.event('tree-' + kind, kind === 'thud' ? power : 1)
     const along = (d: number) => [x - Math.sin(cut.yaw) * d, z - Math.cos(cut.yaw) * d] as const
     if (kind === 'chop') {
-      world.burst('chips', x + Math.sin(v.yaw) * r, ground + 0.56, z + Math.cos(v.yaw) * r, 1, v.yaw)
+      world.burst('chips', x + Math.sin(v.yaw) * r, ground + notchHeight, z + Math.cos(v.yaw) * r, 1, v.yaw)
       if (cut.trunk.wood !== 'birch' || cut.hits < 3)
         world.burst('crown', x, ground + Math.min(h * 0.42, 3.6), z, cut.hits < 3 ? 1 : 0.45)
     } else if (kind === 'crack') world.burst('crown', x, ground + h * 0.45, z, 2.2)
@@ -1074,6 +1074,13 @@ async function run() {
       const aim = treeInReach()
       stay.chopping = 1
       stay.sideways = !aim?.cut || aim.cut.stage === 'notch'
+      stay.mark = undefined
+      if (aim && stay.sideways) {
+        const { x, z, r } = aim.trunk
+        const { view } = player
+        const a = Math.atan2(view.x - x, view.z - z)
+        stay.mark = [x + Math.sin(a) * r, floor(x, z) + notchHeight, z + Math.cos(a) * r]
+      }
       if (!aim) toast('Stell dich dicht vor einen Baum im Wald.')
       return
     }

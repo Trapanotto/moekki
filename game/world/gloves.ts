@@ -21,7 +21,7 @@ export const gloveTarget: Point = [5.738, top + 0.037, 2.334]
 // A nail lives on the distal phalanx itself, so follows every intermediate
 // finger pose. The rack prepares one layer at a time as the player
 // approaches the cottage, before the first interaction.
-function skin(digit: boolean) {
+export function skin(digit: boolean) {
   const random = sequence(digit ? 123 : 3487)
   const w = 512,
     h = 640

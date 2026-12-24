@@ -224,7 +224,7 @@ test('photo mode prevents accidentally using a station and action delay prevents
   p.interact()
   p.interact()
   assert.equal(p.s.wood, 0)
-  for (let i = 0; i < 40; i++) p.update(1 / 60, false)
+  for (let i = 0; i < 70; i++) p.update(1 / 60, false)
   assert.equal(p.s.wood, 2)
 })
 

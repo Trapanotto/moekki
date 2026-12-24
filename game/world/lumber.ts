@@ -11,7 +11,7 @@ import {
   type Scene,
 } from '../engine/index.ts'
 import { snow } from '../grounds.ts'
-import { boltAt, stumpHeight, strokes, type Cut, type Timber } from '../timber.ts'
+import { boltAt, notchHeight, stumpHeight, strokes, type Cut, type Timber } from '../timber.ts'
 import { cut as sawn } from './hearth.ts'
 import { half, type Palette } from './kit.ts'
 import { settledSnow } from './snowbanks.ts'
@@ -81,7 +81,7 @@ export function lumber(scene: Scene, p: Palette, timber: Timber) {
       if (wounds.count < 64) {
         m.rotation(q)
           .scale(size.set(t.r * (0.62 + 0.18 * deep), 0.018 + 0.05 * deep, t.r * 0.45))
-          .setPosition(t.x + sin * t.r * 0.49, ground + 0.56, t.z + cos * t.r * 0.49)
+          .setPosition(t.x + sin * t.r * 0.49, ground + notchHeight, t.z + cos * t.r * 0.49)
         wounds.setMatrixAt(wounds.count++, m)
       }
       return

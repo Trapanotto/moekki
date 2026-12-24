@@ -1,7 +1,12 @@
 import {
   CylinderGeometry,
+  DoubleSide,
+  Euler,
   Group,
+  InstancedMesh,
+  Matrix4,
   Mesh,
+  PlaneGeometry,
   SurfaceMaterial,
   Node3D,
   PerspectiveCamera,
@@ -10,7 +15,7 @@ import {
 } from '../engine/index.ts'
 import { durations, envelope, grasp, smooth, type Gesture } from '../gesture.ts'
 import type { Evening } from '../evening.ts'
-import { chopX, chopZ, pitX, pitZ, targets, clamp, type Point } from '../grounds.ts'
+import { chopX, chopZ, homes, pitX, pitZ, targets, clamp, type Point } from '../grounds.ts'
 import { Batch, glow, tau, type Palette } from './kit.ts'
 import { hands } from './hands.ts'
 import { alignGrip, approachGrip, contactPhase, lampRotation } from './grasp.ts'
@@ -18,6 +23,7 @@ import { coffeeKit } from './coffeeKit.ts'
 import { coffee, firewood, handGesture, handoff, lampScale, lampWrist } from './carry.ts'
 import { stormlight } from './stormlight.ts'
 import { logTransfer } from './steamroom.ts'
+import { supper } from './supper.ts'
 import type { lodge } from './lodge.ts'
 import type { shoreLife } from './shore.ts'
 import type { View } from './scene.ts'
@@ -51,6 +57,71 @@ function coffeeJet(parent: Group) {
   }
 }
 
+// Leaves that come off the birch whisk, tumble down and stay on the floor.
+function fallingLeaves(room: Node3D) {
+  const shape = new PlaneGeometry(1, 1, 2, 4)
+  const { position } = shape.attributes
+  for (let i = 0; i < position.count; i++) {
+    const v = position.getY(i) + 0.5,
+      u = position.getX(i)
+    position.setXYZ(i, u * 0.034 * Math.sin(v * Math.PI) ** 0.77, (v - 0.5) * 0.052, (v * v + Math.abs(u)) * 0.006)
+  }
+  const material = new SurfaceMaterial({ color: '#76843f', roughness: 0.8 })
+  material.side = DoubleSide
+  const mesh = new InstancedMesh(shape.computeVertexNormals(), material, 12)
+  mesh.frustumCulled = false
+  mesh.visible = false
+  mesh.layers.set(1)
+  room.add(mesh)
+  const leaves = Array.from({ length: 12 }, (_, i) => ({ x: 0, y: 0, z: 0, age: -1, seed: i * 2.4 }))
+  const ground = homes.sauna.floor + 0.012
+  const m = new Matrix4(),
+    turn = new Euler(0, 0, 0, 'YXZ'),
+    shrink = new Vector3()
+  let next = 0,
+    strokes = 0
+  const settle = (dt: number) => {
+    mesh.visible = false
+    const floor = ground - room.position.y
+    for (const [i, leaf] of leaves.entries()) {
+      if (leaf.age >= 0) leaf.age += dt
+      const { age, seed } = leaf
+      const landed = (leaf.y - floor) / 0.62
+      const t = Math.min(age, landed)
+      const size = age < 0 ? 0 : 1 - smooth(70, 80, age)
+      if (size) mesh.visible = true
+      else leaf.age = -1
+      const lie = smooth(landed - 0.25, landed, t)
+      turn.set(-1.57 * lie + (1 - lie) * 1.2 * Math.sin(t * 5.3 + seed), seed + 1.4 * Math.sin(t * 2.6), 0)
+      m.makeRotationFromEuler(turn).scale(shrink.set(size, size, size))
+      mesh.setMatrixAt(
+        i,
+        m.setPosition(
+          leaf.x + 0.11 * Math.sin(t * 4.1 + seed) + 0.09 * t * Math.cos(seed),
+          Math.max(floor, leaf.y - 0.62 * t),
+          leaf.z + 0.08 * Math.cos(t * 3.4 + seed) + 0.09 * t * Math.sin(seed),
+        ),
+      )
+    }
+    if (mesh.visible) mesh.instanceMatrix.needsUpdate = true
+  }
+  return {
+    settle,
+    shake(dt: number, beat: number, whisk: Node3D) {
+      const before = strokes
+      strokes = beat
+      // Two leaves let go at the end of every stroke.
+      if (before < 0.8 && beat >= 0.8)
+        for (let i = 0; i < 2; i++) {
+          const leaf = leaves[next++ % leaves.length]
+          const { x, y, z } = whisk.position
+          Object.assign(leaf, { x: x + 0.05 * i, y: y - 0.25, z: z + 0.04 * i, age: 0 })
+        }
+      settle(dt)
+    },
+  }
+}
+
 export function rituals(
   camera: PerspectiveCamera,
   p: Palette,
@@ -62,7 +133,9 @@ export function rituals(
   // Keep close-up props within the collision radius even when facing a wall.
   rig.scale.setScalar(lampScale)
   camera.add(rig)
-  const { left, right } = hands(rig, p)
+  const pair = hands(rig, p)
+  const { left, right } = pair
+  const dine = supper(rig, p, pair)
   const { cup, surface, steam, hold } = coffee(rig, p)
   const pour = coffeeJet(rig)
   const brewer = coffeeKit(rig, p)
@@ -82,6 +155,7 @@ export function rituals(
   const flare = spark.finish(match, false)
   glow(flare, 0, 0.009, 0, 0.152, 0.59)
   rig.traverse((n) => n.layers.set(1))
+  const shed = fallingLeaves(sauna.vihta.parent!)
   const tuningDial = new Node3D()
   tuningDial.position.set(4.245, 1.65, -2.107)
   const candleTip = new Node3D()
@@ -135,7 +209,15 @@ export function rituals(
     )
   }
   let settle = 0
-  return (s: Evening, t: number, dt: number, v?: View, action?: Gesture, photo = false) => {
+  return (
+    s: Evening,
+    t: number,
+    dt: number,
+    v?: View,
+    action?: Gesture,
+    photo = false,
+    meal?: { time: number; dish: number },
+  ) => {
     action = handGesture(action)
     const a = action?.id,
       u = action?.progress ?? 0
@@ -180,7 +262,8 @@ export function rituals(
       kettle.quaternion.slerpQuaternions(rest, rotation, pickup)
       kettle.scale.setScalar(1 + (0.573 * rig.scale.x - 1) * pickup)
     }
-    if (!rig.visible || !v) return
+    dine(t, meal && !a ? meal.time : 0, meal?.dish ?? 0, sway)
+    if (!rig.visible || !v || (meal && !a)) return
     // Until the previous object has cleared the frame, its rig still owns
     // the hands. An already lit lamp or a raised mug stays in the grip.
     if (
@@ -374,7 +457,23 @@ export function rituals(
       right.elbowOffset.set(0.073 * scoop, -0.085 * scoop, 0.047 * scoop)
       reach(right, sauna.ladle, [0.301, 0.349, 0.045], amount, -0.26, 1, [0.197, 0.308, 0.043])
     }
-    if (a === 'vihta') reach(right, sauna.vihta, [0, 0, 0], amount, -0.36, 1, [0, 1, 0])
+    if (a === 'vihta') {
+      // Taken off its peg only once the hand has closed around it, then
+      // brought into view and beaten against the own shoulder.
+      const taken = smooth(0.2, 0.36, u) * (1 - smooth(0.76, 0.93, u))
+      const beat = envelope((u - 0.34) / 0.42, 0.12, 0.88) * Math.sin((u * durations.vihta - 1.02) * 14.61)
+      const whisk = sauna.vihta
+      whisk.parent!.updateWorldMatrix(true, false)
+      point.set(0.24 - 0.06 * beat, 0.1 + 0.06 * beat, -0.98 + 0.13 * beat)
+      whisk.parent!.worldToLocal(rig.localToWorld(point))
+      whisk.position.lerp(point, taken)
+      rotation.setFromAxisAngle(back.set(0, 0, 1), -0.62 - 0.4 * beat)
+      rotation.premultiply(new Quaternion().setFromAxisAngle(back.set(1, 0, 0), 0.5 + 0.85 * beat))
+      rotation.premultiply(camera.quaternion)
+      whisk.quaternion.slerpQuaternions(rest, rotation, taken)
+      shed.shake(dt, beat * taken, whisk)
+      reach(right, whisk, [0, 0, 0], envelope(u, 0.2, 0.86) * start, -0.36, 1, [0, 1, 0])
+    } else shed.settle(dt)
     if (a === 'water') {
       const dip = envelope((u - 0.208) / 0.556, 0.39, 0.64)
       left.elbowOffset.set(-0.211, 0.092, 0.071)
@@ -391,29 +490,63 @@ export function rituals(
     }
     if (a === 'chop') {
       const angle = Math.atan2(chopZ - v.z, v.x - chopX) + 0.54
-      yard.handle.rotation.y = Math.atan2(Math.sin(angle), Math.cos(angle)) * envelope(u, 0.25, 0.61)
+      const time = u * durations.chop
+      const twist = Math.atan2(Math.sin(angle), Math.cos(angle))
+      yard.handle.rotation.y = twist * envelope(u, 0.26, 0.84)
+      yard.halves.rotation.y = twist
       yard.handle.rotation.z *= 0.74
-      yard.handle.position.y -= 0.195 * Math.sin(Math.min(1, u * 2) * Math.PI)
+      yard.handle.position.y -= 0.195 * Math.sin(Math.min(1, time) * Math.PI)
+      const aside = Number(yard.round.visible && time > 1) * smooth(1.42, 1.66, time) * (1 - smooth(2.05, 2.28, time))
+      yard.handle.position.x += 0.42 * aside * Math.cos(twist)
+      yard.handle.position.z -= 0.42 * aside * Math.sin(twist)
+      // The next round comes up from beside the left boot.
+      const carried = yard.round.visible && time > 1.5
+      if (carried) {
+        const f = smooth(1.5, 2.02, time),
+          sin = Math.sin(v.yaw),
+          cos = Math.cos(v.yaw)
+        const fromX = v.x - 0.42 * sin - 0.5 * cos,
+          fromZ = v.z - 0.42 * cos + 0.5 * sin
+        const { position } = yard.round
+        position.x = fromX + (position.x - fromX) * f
+        position.z = fromZ + (position.z - fromZ) * f
+        position.y += (f - 1) * 0.75 + 0.2 * Math.sin(Math.PI * f)
+      }
       left.elbowOffset.set(-0.087, -0.025, 0)
       right.elbowOffset.set(0.062, 0.027, 0)
       reach(
         right,
         yard.handle,
         [0.723, 0.167, 0],
-        start * envelope(u, 0.115, 0.731),
+        start * (1 - smooth(0.92, 1, u)),
         1.41,
         1,
         [0.789, 0.09, 0],
       )
-      reach(
-        left,
-        yard.handle,
-        [0.474, 0.138, 0],
-        start * envelope(u, 0.161, 0.707),
-        -1.48,
-        -1,
-        [0.789, 0.09, 0],
-      )
+      if (time < 1.46)
+        reach(
+          left,
+          yard.handle,
+          [0.474, 0.138, 0],
+          start * (1 - smooth(1.2, 1.45, time)),
+          -1.48,
+          -1,
+          [0.789, 0.09, 0],
+        )
+      else if (carried) {
+        const dx = v.x - yard.round.position.x,
+          dz = v.z - yard.round.position.z,
+          d = Math.max(0.2, Math.hypot(dx, dz))
+        reach(
+          left,
+          yard.round,
+          [(dx / d) * 0.15, 0.27, (dz / d) * 0.15],
+          smooth(1.5, 1.66, time) * (1 - smooth(2.04, 2.3, time)),
+          -0.4,
+          -1,
+          [0, 1, 0],
+        )
+      }
     }
     if (variant === 'ignite') {
       const [x, y, z] = targets[a!]!

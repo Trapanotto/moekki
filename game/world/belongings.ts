@@ -9,7 +9,7 @@ import {
 } from '../engine/index.ts'
 import type { Evening } from '../evening.ts'
 import type { View } from './scene.ts'
-import { type FocusTarget, type Grounds, floor, deckHeight, clamp } from '../grounds.ts'
+import { type FocusTarget, type Grounds, floor, deckHeight, clamp , type Point } from '../grounds.ts'
 import { Stay, points } from '../life.ts'
 import { Batch, type Palette, plain, light, sequence } from './kit.ts'
 import { coffee, bucket, firewood } from './carry.ts'
@@ -325,7 +325,35 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     lift: [0.17, 0.13, -0.42, 0.95, 0.06, -0.12],
     drop: [0.05, -0.3, -0.62, -1.15, 0.05, 0.06],
   }
-  function swingAxe(u: number, busy: boolean, sideways: boolean) {
+  const ray = new Vector3(),
+    shaft = new Vector3(),
+    edge = new Vector3(),
+    flat = new Vector3()
+  // Blade first into the bark: the handle comes in from the right and the
+  // edge points into the trunk. The whole axe is then pushed out along the
+  // view until the blade is where the wood is, which hides the buried edge.
+  function strike([x, y, z]: Point) {
+    camera.updateWorldMatrix(true, false)
+    rig.updateWorldMatrix(false, false)
+    rig.worldToLocal(ray.set(x, y, z))
+    const depth = ray.length()
+    ray.multiplyScalar(1 / Math.max(0.01, depth))
+    if (ray.z > -0.3) return
+    const near = 0.78
+    shaft.set(-0.8, 0.34, -0.42).normalize()
+    edge.copy(ray)
+    edge.sub(flat.copy(shaft).multiplyScalar(edge.dot(shaft))).normalize()
+    flat.set(-edge.x, -edge.y, -edge.z).cross(shaft)
+    const pitch = Math.asin(clamp(-flat.y, -1, 1))
+    ray.multiplyScalar(near)
+    // From the middle of the edge back to the grip.
+    ray.sub(point.copy(shaft).multiplyScalar(0.47)).sub(point.copy(edge).multiplyScalar(0.086))
+    return {
+      pose: [ray.x, ray.y, ray.z, pitch, Math.atan2(flat.x, flat.z), Math.atan2(-edge.y, shaft.y)],
+      reach: (depth + 0.07) / near,
+    }
+  }
+  function swingAxe(u: number, busy: boolean, sideways: boolean, mark?: Point) {
     const ease = (a: number, b: number) => {
       const t = clamp((u - a) / (b - a), 0, 1)
       return t * t * (3 - 2 * t)
@@ -334,8 +362,9 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       cut = busy ? clamp((u - 0.38) / 0.12, 0, 1) ** 2 : 0,
       home = busy ? ease(0.62, 1) : 1
     slide = back * (1 - cut)
+    const hit = busy && sideways && mark ? strike(mark) : undefined
     const high = sideways ? poses.side : poses.lift,
-      low = sideways ? poses.bite : poses.drop
+      low = hit?.pose ?? (sideways ? poses.bite : poses.drop)
     const v = poses.rest.map((r, i) => {
       const a = r + (high[i] - r) * back
       const b = a + (low[i] - a) * cut
@@ -343,6 +372,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     })
     axe.position.set(v[0], v[1], v[2])
     axe.rotation.set(v[3], v[4], v[5], 'YXZ')
+    return 1 + ((hit?.reach ?? 1) - 1) * cut * (1 - home) ** 2
   }
   return (
     stay: Stay,
@@ -560,7 +590,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     tool.visible = stay.shovel
     axe.visible = !stay.shovel
     if (axe.visible) {
-      swingAxe(1 - stay.chopping, stay.chopping > 0, stay.sideways)
+      const reach = swingAxe(1 - stay.chopping, stay.chopping > 0, stay.sideways, stay.mark)
       for (const [i, hand] of [grip.right, grip.left].entries()) {
         point
           .set(0, i ? -0.29 : -0.03 - 0.12 * slide, 0)
@@ -569,6 +599,8 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         const { x, y, z } = axe.rotation
         hand.hold(point.toArray(), [x, y, z], 0)
       }
+      axe.scale.setScalar(reach)
+      axe.position.multiplyScalar(reach)
       return places
     }
     const u = stay.digging,

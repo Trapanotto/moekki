@@ -339,6 +339,36 @@ export function dressHands(p: Palette, maps?: HandMaps) {
   pattern.wearing = !maps
   for (const apply of pattern.switches) apply()
 }
+// The same hands without a sweater, for the lake.
+export function bareArms(p: Palette): Palette {
+  const dressed = patternFor(p)
+  const palette = { ...p }
+  const arm = new CylinderGeometry(1, 1, 1, 40, 40, true)
+  const { position } = arm.attributes
+  for (let i = 0; i < position.count; i++) {
+    const h = position.getY(i) + 0.5
+    const a = Math.atan2(position.getX(i), position.getZ(i))
+    // Narrow at the wrist, fullest a third of the way down, then the elbow.
+    const r =
+      0.0245 +
+      0.016 * smoothstep(h, 0.1, 0.46) -
+      0.006 * smoothstep(h, 0.5, 0.86) +
+      0.008 * smoothstep(h, 0.86, 1) +
+      0.0022 * Math.cos(2 * a) * (1 - smoothstep(h, 0.05, 0.4))
+    const radius = h < 0.005 ? 0.02 : r
+    position.setXYZ(i, radius * Math.sin(a), h - 0.008, radius * Math.cos(a))
+  }
+  const flesh = new SurfaceMaterial({ color: '#b97b66', roughness: 0.46 })
+  flesh.map = flesh.bumpMap = null
+  patterns.set(palette, {
+    ...dressed,
+    wearing: false,
+    switches: [],
+    sleeve: arm.computeVertexNormals(),
+    yarn: flesh,
+  })
+  return palette
+}
 export function hands(parent: Group, p: Palette) {
   const pattern = patternFor(p)
   function build(sign: number) {

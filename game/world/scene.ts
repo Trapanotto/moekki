@@ -11,7 +11,7 @@ import { parting } from './woodlight.ts'
 import { clamp, Grounds, inHome, start, floor, eye, type Point } from '../grounds.ts'
 import type { Evening, Held, Mode } from '../evening.ts'
 import type { Weather } from '../weather.ts'
-import type { Stay } from '../life.ts'
+import { mealTime, type Stay } from '../life.ts'
 import type { Grip } from '../grasp.ts'
 import { propLights } from './propLight.ts'
 import { belongings } from './belongings.ts'
@@ -29,6 +29,7 @@ import { motes } from './motes.ts'
 import { film } from './film.ts'
 import { understory } from './understory.ts'
 import { wildlife } from './wildlife.ts'
+import { swimmer } from './swimmer.ts'
 import { terrainLoad } from './terrainLoad.ts'
 import { grove, snowAtlas } from './grove.ts'
 import { factoryOptics, sensorFov, shoulderCamera } from '../camera.ts'
@@ -53,6 +54,7 @@ export type View = {
   boat: Point
   speed: number
   stride?: number
+  stroke?: number
   sprint?: number
   vx?: number
   vz?: number
@@ -161,6 +163,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
   lamp.radius = 0.48
   const exhale = breath(scene, camera)
   const dust = motes(scene)
+  const bathe = swimmer(camera, materials)
   const animate = rituals(camera, materials, yard, house, steamHouse)
   const receiver = cabinRadio(scene, materials)
   const herd = reindeer(scene, materials, grounds)
@@ -251,6 +254,12 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
         camera.rotation.x += follow * tilt
         camera.rotation.y += follow * offset
       }
+    }
+    // Look down to the notch while the axe is on its way.
+    if (view && stay.chopping > 0 && stay.mark && !photo && optics.movement > 0) {
+      const [x, y, z] = stay.mark
+      const down = Math.atan2(y - pos.y, Math.hypot(pos.x - x, pos.z - z)) + 0.2
+      camera.rotation.x += Math.min(0, down - pos.pitch) * envelope(1 - stay.chopping, 0.36, 0.6) * optics.movement * 0.01
     }
     if (view && grip && !photo && optics.movement > 0) {
       const u = grip.progress
@@ -352,7 +361,8 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
       action?.id === 'water' && action.progress > 0.35 && action.progress < 0.65,
     )
     bounce(t, s.fuel.pit, s.fuel.kiuas, s.fuel.hearth, fine, optics.bounce, s.steam, stay.door, s.candle)
-    animate(s, t, dt, view, action, riding || photo || fishing.active || !!grip)
+    const eating = stay.meal > 0 ? { time: mealTime - stay.meal, dish: stay.served } : undefined
+    animate(s, t, dt, view, action, riding || photo || fishing.active || !!grip, eating)
     carry(
       view,
       t,
@@ -364,11 +374,13 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
         photo ||
         riding ||
         !!stay.tool ||
+        !!eating ||
         fishing.active ||
         view.mode === 'dip' ||
         view.mode === 'float',
       action,
     )
+    bathe(view, t, dt, photo)
     cast(stay, home(stay, s, t, dt, view, photo, grip, alpha))
     dust(t, pos.x, pos.z, lens.available && optics.shafts)
     exhale(view, dt, weather.wind, photo || (indoor && !(s.warmth < 9 && inHome(pos.x, pos.z, 'cabin'))) || fishing.active || !!action || !fine, s.lamp)

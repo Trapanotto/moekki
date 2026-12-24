@@ -625,15 +625,9 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
           fallingWater.instanceMatrix.needsUpdate = true
         }
         steam?.(t, Math.min(0.79, s.steam * 0.187) * smooth(0, 0.27, impact), 0, impact)
-        const u = action?.id === 'vihta' ? action.progress : 0
-        const lift = envelope(u, 0.29, 0.77)
-        const beat = envelope(u, 0.37, 0.718) * Math.sin((u * durations.vihta - 1.12) * 14.61)
-        vihta.position.set(
-          1.912 - 1.002 * lift - 0.068 * beat,
-          1.749 + 0.107 * Math.sin(Math.PI * lift) - 0.151 * lift + 0.088 * beat,
-          -1.518 + 0.932 * lift + 0.13 * beat,
-        )
-        vihta.rotation.set(-0.63 * lift - 0.51 * beat, 0.46 * lift, -1.023 * lift + 0.48 * beat)
+        // On its peg. The hands take it from there.
+        vihta.position.set(1.912, 1.749, -1.518)
+        vihta.quaternion.identity()
       }
     },
     { base, hinge, ladle, vihta, hatch: doorStove.hinge, split: doorStove.split },

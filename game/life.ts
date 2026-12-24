@@ -38,6 +38,13 @@ const titles: Record<Slot, string> = {
   water: 'Wassereimer',
   lamp: 'Laterne',
 }
+export const mealTime = 4.7
+// Which of the three spoonfuls is on its way, and how far it has come.
+export function helping(time: number) {
+  const t = Math.max(0, time - 0.65) / 1.15
+  const count = Math.min(3, Math.floor(t) + 1)
+  return time < 0.65 ? { count: 0, share: 0 } : { count, share: Math.min(1, t - count + 1) }
+}
 export const dishes = ['Kaurapuuro · Haferbrei', 'Kalakeitto · Fischsuppe']
 const valid = (v: unknown, limit: number): v is number =>
   typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= limit
@@ -117,6 +124,7 @@ export class Stay {
   records = freshRecords()
   // Seconds left of the current meal. Hands are busy with the spoon.
   meal = 0
+  served = 0
   walk = 0
   // The constellation in view, or -1.
   gaze = -1
@@ -137,6 +145,8 @@ export class Stay {
   // The stroke of the axe runs from 1 to 0. Felling cuts sideways.
   chopping = 0
   sideways = true
+  // The spot on the bark a felling stroke is aimed at.
+  mark?: Point
   black = 0
   wake = false
   readonly targets: FocusTarget[] = []
@@ -391,9 +401,11 @@ export class Stay {
   eat(s: Evening) {
     if (this.simmer < 22) return s.fuel.hearth ? 'Lass es noch etwas köcheln.' : 'Lege Holz im Kamin nach.'
     this.remember(this.dish === 1 ? 'dinner' : 'porridge')
+    const served = this.dish
     this.dish = -1
     this.simmer = 0
-    this.meal = 1.8
+    this.meal = mealTime
+    this.served = served
     return 'Hyvää ruokahalua · Guten Appetit'
   }
   advance(s: Evening, dt: number, clockRate = 1) {

@@ -529,9 +529,12 @@ export class Soundscape {
         play('cup', 0.101, 0.744, 0.76)
         break
       case 'eat':
-        play('cup', 0.184, 0.052, 1.21, 8100)
-        play('swirl', 0.139, 0.2, 1.26, 2450, 0.44)
-        play('puff', 0.075, 0.74, 0.81, 2900)
+        play('cup', 0.12, 0.3, 1.21, 6100)
+        for (const start of [0.65, 1.8, 2.95]) {
+          play('cup', 0.07, start + 0.2, 1.62, 5200, 0.4)
+          play('swirl', 0.1, start + 0.24, 1.36, 2450, 0.3)
+          play('puff', 0.06, start + 0.72, 0.81, 2900)
+        }
         break
       case 'drop':
       case 'pickup': {
@@ -693,9 +696,14 @@ export class Soundscape {
       this.play(cue, gain, rate * variation(), delay, pan, cutoff, part)
     switch (key) {
       case 'chop':
-        play('chop', 0.645, 0.478)
-        play('split', 0.52, 0.515, 0.92)
-        play('logs', 0.3, 0.748, 0.95)
+        play('chop', 0.645, 0.985)
+        play('split', 0.52, 1.02, 0.92)
+        play('logs', 0.3, 1.36, 0.95)
+        // The next round comes down on the block, then the axe on top of it.
+        if (s.rounds > 1) {
+          play('logs', 0.24, 1.98, 0.8, 9000, 0.4)
+          play('chop', 0.16, 2.28, 1.3)
+        }
         break
       case 'ladle':
         play('wet', 0.26, grasp)

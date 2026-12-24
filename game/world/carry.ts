@@ -227,7 +227,7 @@ export function bucket(parent: Group, p: Palette) {
 }
 
 let grain: SurfaceMaterial
-function cleavedPine() {
+export function cleavedPine() {
   const rnd = sequence(7423)
   const map = painted(768, 256, (ctx) => {
     const gradient = ctx.createLinearGradient(0, 0, 0, 256)

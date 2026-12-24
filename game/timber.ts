@@ -44,7 +44,9 @@ export function recall(felled: unknown) {
     if (Array.isArray(row) && Number.isFinite(row[0]) && Number.isFinite(row[1]))
       remembered.push({ x: row[0], z: row[1] })
 }
-export const stumpHeight = 0.44
+export const stumpHeight = 0.56
+// Where the axe meets the trunk.
+export const notchHeight = 0.68
 const reach = 2.25
 export const strokes = (t: Trunk) => Math.max(3, Math.min(7, Math.round(1.6 + 0.42 * t.h + 5 * t.r)))
 export const limbing = 3

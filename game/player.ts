@@ -172,6 +172,7 @@ export class Player {
   chill = 0
   // The stroke runs from the glide (0) through the pull to the recovery (1).
   stroke = 0
+  private lastStroke = 0
   private wading = false
   private drop = 0
   private previous = {
@@ -322,7 +323,7 @@ export class Player {
       this.drop = 0
     }
     // A breaststroke surges with the kick, then glides.
-    const before = this.stroke
+    const before = this.lastStroke = this.stroke
     if (len) this.stroke += dt * (fast ? 0.86 : 0.61) * (1 - 0.25 * this.chill)
     else if (this.stroke % 1 > 0.02) this.stroke += dt * 0.7
     if (Math.floor(before + 0.62) !== Math.floor(this.stroke + 0.62)) this.cue('stroke', fast ? 1.4 : 1)
@@ -480,6 +481,10 @@ export class Player {
         Math.hypot(this.stick.x, this.stick.y) > 0.84
           ? clamp((view.speed / strideSpeed[this.travel] - cruising) / (runSpeed - cruising), 0, 1)
           : 0
+    }
+    if (v.mode === 'dip') {
+      const step = this.stroke - this.lastStroke
+      view.stroke = (this.stroke - (step < -0.5 ? step + 1 : step) * (1 - alpha) + 1) % 1
     }
     if (v.mode === 'float') {
       const [x, z, yaw] = this.oldBoat
@@ -853,6 +858,13 @@ export class Player {
     return true
   }
   // Hot coffee works from the inside.
+  // Birch twigs drive the cold out and leave the skin glowing for a while.
+  private glow() {
+    this.chill = 0
+    if (this.fed > 150) return
+    this.fed = 150
+    this.comfort = Math.max(this.comfort, 0.25)
+  }
   savour(message?: string) {
     if (this.s.stale) return message
     if (this.chill > 0.12) message = 'Die Wärme kommt zurück'
@@ -880,6 +892,7 @@ export class Player {
         this.pending = undefined
         this.notice = commit(this.s, a).message
         if (a.id === 'sip') this.notice = this.savour(this.notice)
+        if (a.id === 'vihta') this.glow()
         this.onCommit()
       }
     }

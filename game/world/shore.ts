@@ -19,13 +19,31 @@ import {
   Vector2,
   Vector3,
 } from '../engine/index.ts'
-import { Batch, half, sequence, random, tau, type Palette } from './kit.ts'
+import { Batch, half, plain, sequence, random, tau, type Palette } from './kit.ts'
 import { drift } from './porch.ts'
 import { mineral } from './mineral.ts'
 import { flames, lantern, vapor, billet, cut } from './hearth.ts'
 import { homes, chopX, chopZ, dockX, pitX, pitZ, snow, type Grounds } from '../grounds.ts'
-import { envelope, type Gesture } from '../gesture.ts'
+import { durations, envelope, smooth, type Gesture } from '../gesture.ts'
+import { cleavedPine } from './carry.ts'
 import type { Evening } from '../evening.ts'
+
+// Half of a round: its bark, bulging towards +z, and its two saw cuts.
+function rind() {
+  const g = new PlaneGeometry(1, 0.41, 24, 1)
+  const { position } = g.attributes
+  for (let i = 0; i < position.count; i++) {
+    const a = position.getX(i) * Math.PI
+    position.setXYZ(i, 0.15 * Math.sin(a), position.getY(i), 0.15 * Math.cos(a))
+  }
+  return g.computeVertexNormals()
+}
+function crescent(top: boolean) {
+  const g = new CircleGeometry(0.15, 48).rotateX(top ? -half : half)
+  const { position } = g.attributes
+  for (let i = 0; i < position.count; i++) position.setZ(i, Math.max(0, position.getZ(i)))
+  return g
+}
 
 function skiff(scene: Scene, p: Palette) {
   const root = new Group()
@@ -354,6 +372,23 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
   wood.pole(cut(), 0, 0.413, 0, 0.133, 0.013)
   const round = wood.finish(scene)
   round.position.set(chopX, bottom + 0.572, chopZ)
+  // The same round once it has been split. Each half tips over its rim,
+  // leaves the block and comes to rest in the snow beside it.
+  const halves = new Group()
+  halves.position.set(chopX, bottom + 0.572, chopZ)
+  scene.add(halves)
+  const cleft = cleavedPine()
+  const falling = [-1, 1].map((sign) => {
+    const half = new Batch()
+    half.add(rind(), p.bark, 0, 0.206, 0)
+    half.add(new PlaneGeometry(0.3, 0.41, 10, 14).rotateY(Math.PI), cleft, 0, 0.206, 0)
+    for (const y of [0, 0.411])
+      half.add(crescent(y > 0), cut(), 0, y, 0)
+    const body = half.finish(halves, false)
+    body.rotation.order = 'YXZ'
+    body.rotation.y = sign > 0 ? 0 : Math.PI
+    return { body, sign }
+  })
   const tool = new Batch()
   tool.stick(p.light, [0.051, 0.09, 0], [0.84, 0.18, 0], 0.029, 0.033)
   tool.box(p.iron, 0, 0.074, 0, 0.192, 0.136, 0.078)
@@ -361,7 +396,7 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
   const handle = tool.finish(scene)
   handle.position.set(chopX, bottom + 0.97, chopZ)
   const chipMatrix = new Matrix4()
-  const splinters = new InstancedMesh(new BoxGeometry(0.042, 0.021, 0.034), p.light, 29)
+  const splinters = new InstancedMesh(new BoxGeometry(0.05, 0.005, 0.016), plain('#d9b684'), 29)
   scene.add(splinters)
   splinters.frustumCulled = false
   const wall = homes.cabin.x + homes.cabin.w / 2
@@ -495,9 +530,11 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
     bail,
     spoutTip,
     handle,
+    round,
+    halves,
     bucket,
     update(s: Evening, t: number, wind: number, gesture?: Gesture) {
-      const chop = gesture?.id === 'chop' ? 1 - gesture.progress : 0
+      const chop = gesture?.id === 'chop' ? gesture.progress * durations.chop : -1
       const filling = gesture?.id === 'water' ? gesture.progress : 0
       const reach = envelope(filling, 0.287, 0.688)
       const submerge = envelope((filling - 0.208) / 0.556, 0.39, 0.64)
@@ -515,15 +552,36 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
       pit(t, amount, wind)
       plume(t, 0.27 * amount, wind)
       pot(t, amount * 0.75 * Math.min(1, s.brew / 7))
-      const phase = 1 - chop
-      // The axe rests until both hands have closed around it.
-      const swing = Math.sin(Math.min(1, Math.max(0, (phase - 0.17) / 0.33)) * Math.PI)
-      handle.rotation.z = chop > 0 ? -swing * 1.19 : 0
-      handle.position.y = bottom + 0.97 + (chop > 0 ? swing * 0.84 : 0)
-      round.scale.y = phase > 0.5 && chop > 0 ? Math.max(0.001, 1 - 2 * chop * 2) : 1
-      splinters.visible = phase > 0.47 && chop > 0
+      const struck = chop >= 1 && gesture?.committed !== false
+      // The axe rests until both hands have closed around it. It is raised
+      // with care and comes down in a sixth of a second.
+      const swing = chop < 0.86 ? smooth(0.3, 0.82, chop) : Math.max(0, 1 - ((chop - 0.86) / 0.14) ** 2)
+      const next = s.rounds > 0
+      // Through the round and into the block. It stays there on an empty
+      // block and is set aside while the next round is put up.
+      const sunk = chop < 0 || !struck ? Number(chop < 0 && !next) : smooth(1, 1.04, chop) * (next ? 1 - smooth(1.42, 1.62, chop) : 1)
+      const aside = struck && next ? smooth(1.42, 1.66, chop) * (1 - smooth(2.05, 2.28, chop)) : 0
+      handle.rotation.z = -swing * 1.19 - 0.2 * aside
+      handle.position.set(chopX, bottom + 0.97 - 0.395 * sunk + swing * 0.84 + 0.3 * aside, chopZ)
+      round.visible = struck ? next && chop > 1.5 : next || chop >= 0
+      round.position.set(chopX, bottom + 0.572, chopZ)
+      halves.visible = struck
+      if (struck) {
+        const f = chop - 1
+        for (const { body, sign } of falling) {
+          // Tip over the rim first, then fall free.
+          const tip = Math.min(1, (f / (sign > 0 ? 0.3 : 0.34)) ** 1.6)
+          const free = Math.max(0, f - 0.2)
+          const ground = -0.572 + 0.03
+          const drop = Math.max(ground, -4.9 * free * free)
+          const slide = 0.02 + 0.32 * Math.min(1, f / 0.52)
+          body.position.set(sign * 0.04 * tip, drop + 0.03 * tip, sign * slide)
+          body.rotation.x = 1.5 * tip
+        }
+      }
+      splinters.visible = struck && chop < 1.75
       if (splinters.visible) {
-        const f = phase - 0.47
+        const f = (chop - 1) * 0.95
         for (let i = 0; i < 29; i++) {
           const r = f * (1.3 + Math.sin(i) * 0.69)
           splinters.setMatrixAt(

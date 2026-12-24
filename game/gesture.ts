@@ -10,7 +10,7 @@ export const durations = {
   ladle: 1.68 + grasp,
   vihta: 2.8,
   water: 1.84,
-  chop: 1.05,
+  chop: 2.5,
   pit: 1.02,
   hearth: 1.02,
   kiuas: 1.02,
@@ -33,7 +33,7 @@ export const durations = {
 // When the physical interaction has taken place. Before this point the
 // player may walk away without spending supplies or receiving a reward.
 const contacts: Partial<Record<Target, number>> = {
-  chop: 0.493,
+  chop: 1,
   water: 1,
   ladle: 0.8 + grasp,
   vihta: 1.25,
