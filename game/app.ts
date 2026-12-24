@@ -1134,6 +1134,17 @@ async function run() {
         const message = player.mount()
         if (player.view.mode === 'ride') stay.shovel = false
         toast(message)
+      } else if (id === 'tahti') {
+        if (stay.pass) return
+        if (player.sleigh.feed()) {
+          stay.pass = { thing: 'lichen', give: true, time: 0 }
+          audio?.detail('straw')
+          toast('Weiche Nüstern, ein Rupfen, und die Flechte ist weg. Jetzt läuft sie noch lieber.')
+        } else {
+          audio?.detail('press')
+          toast(stay.scratch())
+        }
+        return
       } else if (id === 'sleigh') {
         const message = player.board()
         if (player.view.mode === 'sleigh') {
@@ -1895,6 +1906,7 @@ async function run() {
               save()
             }
           } else course.reset()
+          stay.lichen = player.sleigh.fed
           if (player.arrived) {
             player.arrived = false
             stay.remember('sleigh')

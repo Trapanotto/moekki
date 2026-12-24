@@ -1,7 +1,7 @@
 // People, modelled as signed distances and turned into one smooth skin per
 // limb. The limbs overlap inside sleeves and trousers, so every pose keeps
 // its joints closed without weights.
-import { BoxGeometry, BufferAttribute, Geometry, Group, Mesh, RepeatWrapping, SurfaceMaterial, coarse, standIn, within } from '../engine/index.ts'
+import { BoxGeometry, BufferAttribute, Geometry, Group, Mesh, RepeatWrapping, SurfaceMaterial, coarser, standIn, within } from '../engine/index.ts'
 import { painted } from './kit.ts'
 import type { Look, Pose } from '../interiors.ts'
 import { ease } from '../region.ts'
@@ -70,7 +70,7 @@ const cloth = new SurfaceMaterial({ vertexColors: true, roughness: 0.86 })
 const wool = new Map<string, SurfaceMaterial>()
 // One turn around the body by 80 cm of height, stitch by stitch.
 type Knit = 'yoke' | 'sleeve' | 'plain' | 'stripes' | 'cardigan'
-function knitted(top: string, accent: string, style: Knit) {
+function* knitted(top: string, accent: string, style: Knit): Generator<void, SurfaceMaterial> {
   const yoke = style === 'yoke'
   const key = top + accent + style
   let m = wool.get(key)
@@ -81,10 +81,13 @@ function knitted(top: string, accent: string, style: Knit) {
     ch = 1024 / rows
   // A chart of eight stitches: small trees, crosses and dots.
   const chart = ['........', '#...#...', '........', '########', '........', '...#....', '..###...', '.#####..', '...#....', '..###...', '.#####..', '#######.', '...#....', '........', '########', '........', '#.#.#.#.', '.#.#.#.#', '........', '..#...#.']
-  const map = painted(1024, 1024, (c) => {
+  let c!: CanvasRenderingContext2D
+  const map = painted(1024, 1024, (ctx) => (c = ctx))
+  {
     c.fillStyle = top
     c.fillRect(0, 0, 1024, 1024)
-    for (let j = 0; j < rows; j++)
+    for (let j = 0; j < rows; j++) {
+      if (j % 4 === 3) yield
       for (let i = 0; i < cols; i++) {
         // Rows are counted from the collar down.
         const row = j - 7
@@ -121,8 +124,10 @@ function knitted(top: string, accent: string, style: Knit) {
         c.lineTo(x + cw - 0.3, y + ch * 0.1)
         c.stroke()
       }
-    if (style !== 'cardigan') return
-    // Collar points of the shirt, and buttons of horn.
+    }
+  }
+  // Collar points of the shirt, and buttons of horn.
+  if (style === 'cardigan') {
     c.strokeStyle = 'rgba(60,60,70,.5)'
     c.lineWidth = 2
     c.beginPath()
@@ -135,7 +140,7 @@ function knitted(top: string, accent: string, style: Knit) {
       c.arc(512, 345 + j * 105, 7, 0, 7)
       c.fill()
     }
-  })
+  }
   map.wrapS = map.wrapT = RepeatWrapping
   m = new SurfaceMaterial({ map, bumpMap: map, bumpScale: 0.0016, vertexColors: true, roughness: 0.95 })
   wool.set(key, m)
@@ -225,8 +230,8 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
   const chest = new Group()
   body.add(chest)
   const style: Knit = look.build === 'child' ? (seed % 2 ? 'yoke' : 'stripes') : (['yoke', 'cardigan', 'plain', 'cardigan', 'stripes'] as const)[seed % 5]
-  const knit = knitted(look.top, look.accent, style),
-    sleeves = knitted(look.top, look.accent, style === 'cardigan' ? 'plain' : style === 'yoke' ? 'sleeve' : style)
+  const knit = yield* knitted(look.top, look.accent, style),
+    sleeves = yield* knitted(look.top, look.accent, style === 'cardigan' ? 'plain' : style === 'yoke' ? 'sleeve' : style)
   if (jumper) {
     const hem = look.wear === 'skirt' ? 0.075 : -0.055
     part(yield* dress(cut(trunk, (y) => y >= hem), () => plain), knit, chest)
@@ -524,7 +529,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       if (part.geometry.bounds ? part.geometry.bounds.radius < 0.05 : part.geometry.computeBoundingSphere().radius < 0.05) within(part, 16)
       continue
     }
-    const twin = standIn(part, coarse(part.geometry, 0.021), 8.5)
+    const twin = standIn(part, yield* coarser(part.geometry, 0.021), 8.5)
     twin.castShadow = false
     part.add(twin)
     yield

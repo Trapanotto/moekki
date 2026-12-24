@@ -5,6 +5,14 @@ import { InstancedMesh, Mesh, type Node3D } from './scene.ts'
 // size move to the one closest to their middle; thin twigs collapse and
 // disappear. Points that `keep` names stay, for seams with a neighbour.
 export function coarse(g: Geometry, size: number, keep?: (i: number) => boolean) {
+  const work = coarser(g, size, keep)
+  for (;;) {
+    const step = work.next()
+    if (step.done) return step.value
+  }
+}
+// The same in small portions, for shapes made during play.
+export function* coarser(g: Geometry, size: number, keep?: (i: number) => boolean): Generator<void, Geometry> {
   const p = g.attributes.position.array,
     count = g.attributes.position.count
   const from = g.index?.array ?? Uint32Array.from({ length: count }, (_, i) => i)
@@ -30,7 +38,9 @@ export function coarse(g: Geometry, size: number, keep?: (i: number) => boolean)
     sums[4 * c + 1] += p[3 * i + 1]
     sums[4 * c + 2] += p[3 * i + 2]
     sums[4 * c + 3]++
+    if (i % 3000 === 2999) yield
   }
+  yield
   const best = new Float32Array(cells.size).fill(Infinity),
     head = new Uint32Array(cells.size)
   for (let i = 0; i < count; i++) {
@@ -46,6 +56,7 @@ export function coarse(g: Geometry, size: number, keep?: (i: number) => boolean)
       head[c] = i
     }
   }
+  yield
   const at = (i: number) => (keep?.(i) ? i : head[cell[i]])
   const index: number[] = []
   for (let i = 0; i < from.length; i += 3) {

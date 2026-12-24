@@ -74,3 +74,20 @@ test('she never walks into somebody on her track', () => {
   assert.equal(s.speed, 0)
   assert.ok(s.distance > 14 && s.distance < 19)
 })
+test('a handful of lichen makes the next round a quicker one', () => {
+  const s = new Sleigh()
+  assert.ok(s.muzzle.pos[1] > 0)
+  assert.equal(s.feed(), true)
+  assert.equal(s.feed(), false)
+  s.board()
+  let fastest = 0,
+    out = false
+  for (let i = 0; i < 60 * 60 && s.update(1 / 60, 1, () => false) !== 'home'; i++) {
+    fastest = Math.max(fastest, s.speed)
+    out ||= s.muzzle.pos[1] < 0
+  }
+  assert.ok(fastest > trot + 0.8)
+  assert.ok(out && s.home && !s.fed)
+  s.update(1 / 60, undefined, () => false)
+  assert.ok(s.muzzle.pos[1] > 0, 'she can be fed again at the sign')
+})

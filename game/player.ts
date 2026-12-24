@@ -245,7 +245,7 @@ export class Player {
       Object.assign(this.view, exit, { y: floor(exit.x, exit.z) + eye })
       this.stop()
     })
-    world.sleigh = this.sleigh.target
+    world.sleigh = [this.sleigh.target, this.sleigh.muzzle]
     this.sled.cue = (kind, power) => this.cue(kind, power)
     this.view.sled = this.sled.pose
     this.step = step
@@ -530,6 +530,7 @@ export class Player {
       view.yaw += view.boat[2] - v.boat[2]
     }
     view.sleigh = this.sleigh.at(alpha)
+    view.treat = this.sleigh.treat
     if (v.mode === 'sleigh') {
       const seat = this.sleigh.eye(view.sleigh)
       view.yaw += seat.yaw - this.sleigh.eye().yaw

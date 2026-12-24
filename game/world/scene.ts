@@ -59,6 +59,7 @@ export type View = {
   boat: Point
   // How far the reindeer has come on her round.
   sleigh?: number
+  treat?: number
   speed: number
   stride?: number
   stroke?: number
@@ -336,7 +337,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     animals(t, dt, camera.position, weather, tracks.markAnimal, view?.speed ?? 0)
     const nearby = herd(t, dt, camera.position, weather.wind, weather, tracks.markAnimal, view?.speed ?? 0)
     receiver(s.radio, t, dt)
-    sleigh(t, dt, camera.position, weather, view?.sleigh ?? 0, view?.mode === 'sleigh', photo, tracks.markAnimal)
+    sleigh(t, dt, camera.position, weather, view?.sleigh ?? 0, view?.mode === 'sleigh', photo, tracks.markAnimal, view?.treat)
     const riding = view?.mode === 'ride'
     machine(view?.sled ?? parked, t, dt, riding, photo)
     // A round in the arms is not on the load yet.

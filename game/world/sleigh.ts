@@ -319,7 +319,7 @@ export function sleighRide(scene: Scene, p: Palette, grounds: Grounds) {
     pause = 40,
     seated = 0,
     along = 0
-  return (t: number, dt: number, viewer: Vector3, weather: Weather, distance: number, riding: boolean, photo: boolean, mark?: MarkAnimal) => {
+  return (t: number, dt: number, viewer: Vector3, weather: Weather, distance: number, riding: boolean, photo: boolean, mark?: MarkAnimal, treat = 0) => {
     const speed = dt > 0 ? Math.min(6, Math.max(0, distance - last) / dt) : 0
     last = distance
     along += (speed - along) * (1 - Math.exp(-dt * 9))
@@ -339,9 +339,11 @@ export function sleighRide(scene: Scene, p: Palette, grounds: Grounds) {
       animals: [front, back],
       distance,
       speed: along,
-      pause: along > 0.05 || riding ? 0 : pause,
-      attention: riding ? 0 : 0.7 * (1 - smoothstep(range, 3, 6)),
+      pause: along > 0.05 || riding || treat ? 0 : pause,
+      attention: riding ? 0 : treat ? 1 : 0.7 * (1 - smoothstep(range, 3, 6)),
       resting: 0,
+      // She bends down to the hand and chews for a while.
+      offer: smooth(0, 0.7, treat) * smooth(0, 0.9, 6 - treat) * (0.55 + 0.45 * smooth(3.4, 4.6, treat)),
       run: smoothstep(along, 1.4, 2.8),
       at: course,
     }, mark)

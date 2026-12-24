@@ -71,7 +71,7 @@ const titles: Record<Slot, string> = {
   lamp: 'Laterne',
 }
 export const mealTime = 4.7
-export type Pass = { thing: Errand['thing'] | 'candle'; give: boolean; time: number }
+export type Pass = { thing: Errand['thing'] | 'candle' | 'lichen'; give: boolean; time: number }
 export const passing = 1.5
 // Which of the three spoonfuls is on its way, and how far it has come.
 export function helping(time: number) {
@@ -331,6 +331,8 @@ export class Stay {
         return this.vigil < places.length ? 'Eine Kerze anzünden' : 'Innehalten'
       case 'sleigh':
         return 'In den Rentierschlitten steigen'
+      case 'tahti':
+        return this.pass ? '' : this.lichen ? 'Tähti kraulen' : 'Tähti eine Handvoll Flechte geben'
       case 'himmeli':
         return this.errands.gift === 3 ? 'Das Himmeli anstoßen' : ''
       case 'logbook':
@@ -420,6 +422,16 @@ export class Stay {
     if (next > 1) this.pass = { thing: errand.thing, give: next === 3, time: 0 }
     if (done && errand.note) this.remember(errand.note as Note)
     return { line, sound: next === 1 ? '' : errand.sound, warm: done && next === 3 ? errand.warm : undefined }
+  }
+  // Tähti has had her lichen for this round.
+  lichen = false
+  private scratches = 0
+  scratch() {
+    return [
+      'Ihr Winterfell ist so dicht, dass der Handschuh darin verschwindet.',
+      'Sie schnaubt dir warm in den Kragen.',
+      'Tähti stupst gegen deine Tasche. Da war doch noch etwas?',
+    ][this.scratches++ % 3]
   }
   // Something changes hands: what, which way, and for how long already.
   pass?: Pass

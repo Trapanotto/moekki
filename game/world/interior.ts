@@ -129,7 +129,8 @@ export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial,
 
   // One face of a room, laid out board by board. Position runs along s and
   // t from a corner. Holes leave out windows and doors.
-  function boarding(
+  // Pauses after every board, as each point of it looks at every lamp.
+  function* boarding(
     into: { position: number[]; normal: number[]; uv: number[]; color: number[]; index: number[] },
     origin: V3,
     s: V3,
@@ -141,7 +142,7 @@ export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial,
     holes: Hole[],
     light: (at: V3, n: V3) => number,
     seed: number,
-  ) {
+  ): Generator<void, void> {
     const rnd = sequence(seed)
     const point = (a: number, b: number): V3 => [0, 1, 2].map((i) => origin[i] + s[i] * a + t[i] * b) as V3
     const count = Math.max(1, Math.round(ls / width)),
@@ -192,12 +193,13 @@ export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial,
               else into.index.push(o, o + 1, o + 4, o + 1, o + 5, o + 4)
             })
           }
+          yield
         }
       }
     }
   }
 
-  function build(parent: Node3D, plan: Plan, openings: Opening[]) {
+  function* build(parent: Node3D, plan: Plan, openings: Opening[]) {
     const { house: h, rooms, pieces, lights, door, style, side: m } = plan
     const group = new Group()
     const seed = Math.round(h.x * 13 + h.z * 7) + 4000
@@ -241,9 +243,9 @@ export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial,
         }
         return v * (0.5 + (0.5 * sum) / all)
       }
-      const mesh = (mat: Mat, draw: (into: Parameters<typeof boarding>[0]) => void) => {
+      const mesh = function* (mat: Mat, draw: (into: Parameters<typeof boarding>[0]) => Generator<void, void>): Generator<void, void> {
         const into = { position: [], normal: [], uv: [], color: [], index: [] } as Parameters<typeof boarding>[0]
-        draw(into)
+        yield* draw(into)
         const g = new Geometry()
         g.setAttribute('position', new BufferAttribute(new Float32Array(into.position), 3))
         g.setAttribute('normal', new BufferAttribute(new Float32Array(into.normal), 3))
@@ -257,12 +259,12 @@ export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial,
       const w = u1 - u0,
         d = v1 - v0
       const stone = style === 'church' ? 0.34 : 0.145
-      mesh(style === 'church' ? lined(p.pine) : style === 'sauna' ? pale : floorwood, (g) => boarding(g, [u0, 0, v0], [1, 0, 0], [0, 0, 1], [0, 1, 0], w, d, stone, [], glow, seed + index))
-      mesh(style === 'church' ? timber : style === 'sauna' ? pale : h.id === 'heikki' ? timber : white, (g) =>
+      yield* mesh(style === 'church' ? lined(p.pine) : style === 'sauna' ? pale : floorwood, (g) => boarding(g, [u0, 0, v0], [1, 0, 0], [0, 0, 1], [0, 1, 0], w, d, stone, [], glow, seed + index))
+      yield* mesh(style === 'church' ? timber : style === 'sauna' ? pale : h.id === 'heikki' ? timber : white, (g) =>
         boarding(g, [u0, top, v0], [0, 0, 1], [1, 0, 0], [0, -1, 0], d, w, 0.17, [], glow, seed + 9 + index),
       )
       const y = (o: number) => o - sill
-      mesh(wall, (g) => {
+      yield* mesh(wall, function* (g) {
         for (let q = 0; q < 4; q++) {
           const flat = q % 2 === 0
           const length = flat ? w : d
@@ -281,7 +283,7 @@ export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial,
           if (q === 0 && (style !== 'church' || index === 1)) gate(door.u, door.wide, 2.08)
           if (style === 'church' && ((q === 0 && index === 0) || (q === 2 && index === 1))) gate(0, 1.6, 2.4)
           const origin: V3 = flat ? [u0, 0, at] : [at, 0, v0]
-          boarding(g, origin, flat ? [1, 0, 0] : [0, 0, 1], [0, 1, 0], n, length, top, h.id === 'niemela' || h.id === 'aho' ? 0.19 : 0.12, holes, glow, seed + 20 + q + 4 * index)
+          yield* boarding(g, origin, flat ? [1, 0, 0] : [0, 0, 1], [0, 1, 0], n, length, top, h.id === 'niemela' || h.id === 'aho' ? 0.19 : 0.12, holes, glow, seed + 20 + q + 4 * index)
           // The reveals of windows and doors show how thick the wall is.
           const deep = thick + 0.02
           for (const o of holes) {
@@ -358,6 +360,7 @@ export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial,
       const turn = s === 0 ? Math.PI : s === 2 ? 0 : s === 1 ? -half : half
       const at: V3 = s === 0 ? [o.u, y, z] : s === 2 ? [-o.u, y, -z] : s === 1 ? [x, y, o.u] : [-x, y, o.u]
       move(b, w, at, turn)
+      yield
     }
     // Casing of the front door.
     {
@@ -378,6 +381,7 @@ export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial,
       const f = new Batch()
       furnish(f, piece)
       move(b, f, [piece.u, piece.y ?? 0, piece.v], (piece.r ?? 0) * half)
+      yield
     }
     if (style === 'church') {
       // The rope of the bell with its woollen grip.

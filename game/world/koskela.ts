@@ -762,9 +762,10 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
           x: h.x,
           z: h.z,
           work: (function* () {
-            const made = furnish(r.base, r.plan, r.openings)
+            const made = yield* furnish(r.base, r.plan, r.openings)
             r.room = made.group
             r.fire = made.fire
+            yield
             r.stock = shelves(r.room, r.plan, make)
             r.room.position.y = sill
             r.room.visible = false

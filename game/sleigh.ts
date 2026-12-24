@@ -71,6 +71,8 @@ export function trailDistance(x: number, z: number) {
 // From her shoulders back to the middle of the sleigh.
 export const hitch = 2.75
 export const trot = 3.7
+// With a handful of lichen inside she is in a hurry to be back for more.
+export const brisk = 4.7
 const amble = 1.15
 export const seatHeight = 1.13
 const turned = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
@@ -84,13 +86,22 @@ export class Sleigh {
   ridden = 0
   private before = 0
   private idle = 0
+  // Fed for this round, and the seconds she still chews.
+  fed = false
+  treat = 0
   readonly target: FocusTarget = { id: 'sleigh', pos: [0, 0, 0], half: [0.62, 0.45, 0.62], range: 3 }
+  readonly muzzle: FocusTarget = { id: 'tahti', pos: [0, 0, 0], half: [0.3, 0.42, 0.3], range: 2.4 }
   constructor() {
     this.place()
   }
   private place() {
     const { x, z } = this.body()
     Object.assign(this.target.pos, [x, floor(x, z) + 0.5, z])
+    const head = course(this.distance),
+      hx = head.x + 0.95 * Math.cos(head.yaw),
+      hz = head.z - 0.95 * Math.sin(head.yaw)
+    // Nobody pats a reindeer at a trot.
+    Object.assign(this.muzzle.pos, [hx, this.speed ? -50 : floor(hx, hz) + 1.22, hz])
   }
   snapshot() {
     this.before = this.distance
@@ -116,6 +127,13 @@ export class Sleigh {
     const d = ((this.distance % lap) + lap) % lap
     return d < 0.5 || d > lap - 0.05
   }
+  // Returns whether she was still hungry.
+  feed() {
+    if (this.fed) return false
+    this.fed = true
+    this.treat = 6
+    return true
+  }
   board() {
     this.ridden = 0
     this.going = false
@@ -125,14 +143,15 @@ export class Sleigh {
   // Returns 'home' when a round with a passenger is over.
   update(dt: number, wish: number | undefined, blocked: (x: number, z: number) => boolean): 'home' | undefined {
     this.snapshot()
+    this.treat = Math.max(0, this.treat - dt)
     if (wish === undefined) {
       // Left alone somewhere out there, she walks back to her sign.
       this.idle += dt
       this.going = !this.home && this.idle > 4
     } else if (wish) this.going = wish > 0
-    const pace = wish === undefined ? amble : trot
+    const pace = wish === undefined ? amble : this.fed ? brisk : trot
     const rest = lap - (((this.distance % lap) + lap) % lap)
-    const arriving = (wish === undefined || this.ridden > lap * 0.5) && rest < 7
+    const arriving = (wish === undefined || this.ridden > lap * 0.5) && rest < 9
     let goal = this.going ? pace : 0
     if (this.going && arriving) goal = Math.min(goal, 0.35 + rest * 0.55)
     if (goal || this.speed > 0.05)
@@ -149,11 +168,15 @@ export class Sleigh {
       this.speed = 0
       this.going = false
       const full = wish !== undefined
+      if (full) this.fed = false
       this.ridden = 0
       this.place()
       return full ? 'home' : undefined
     }
-    if (!step) return
+    if (!step) {
+      if (this.muzzle.pos[1] < 0) this.place()
+      return
+    }
     this.distance += step
     if (wish !== undefined) this.ridden += step
     this.place()

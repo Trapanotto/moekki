@@ -231,7 +231,7 @@ export class Grounds {
   timber?: { lifts: { age: number }[] }
   vehicle?: { target: FocusTarget; yaw: number; contains: (x: number, z: number) => boolean }
   // Where one gets into the sleigh. It moves with the reindeer.
-  sleigh?: FocusTarget
+  sleigh: FocusTarget[] = []
   private trees = new Map<number, Box[]>()
   // Partition distant trunks and boulders. The cottage tests stay local.
   scatter(x: number, z: number, w: number, d = w, low = false): Box {
@@ -417,7 +417,7 @@ export class Grounds {
       vy = Math.sin(pitch) || 1e-9,
       vz = -Math.cos(yaw) * Math.cos(pitch) || 1e-9
     const extra = this.focusExtra?.(s)
-    const movers = [this.vehicle?.target, this.sleigh].filter((m) => !!m)
+    const movers = [this.vehicle?.target, ...this.sleigh].filter((m) => !!m)
     const near = stations.length + (extra?.length ?? 0)
     const count = near + movers.length
     for (let i = 0; i < count; i++) {

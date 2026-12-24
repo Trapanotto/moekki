@@ -314,7 +314,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   const grip = hands(rig, p)
   // Whatever is handed over is seen between both palms.
   const parcel = new Map<string, Group>()
-  const wide: Record<Pass['thing'], number> = { parcel: 0.3, crate: 0.52, gift: 0.2, bone: 0.2, socks: 0.17, pair: 0.17, letter: 0.17, candle: 0.066 }
+  const wide: Record<Pass['thing'], number> = { parcel: 0.3, crate: 0.52, gift: 0.2, bone: 0.2, socks: 0.17, pair: 0.17, letter: 0.17, candle: 0.066, lichen: 0.13 }
   for (const thing of Object.keys(wide) as Pass['thing'][]) {
     let g: Group
     if (thing === 'candle') {
@@ -322,6 +322,22 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       cup.pole(new SurfaceMaterial({ color: '#f3e3c0', roughness: 0.4, emissive: new Color(0.5, 0.17, 0.035) }), 0, 0.045, 0, 0.03, 0.09, 0, 0, 0.033, 24)
       cup.pole(p.brass, 0, 0.093, 0, 0.034, 0.008, 0, 0, 0.034, 24)
       g = cup.finish(new Group())
+    } else if (thing === 'lichen') {
+      // Reindeer lichen: a cushion of pale, forking twigs.
+      const moss = new Batch(),
+        pale = new SurfaceMaterial({ color: '#b9c4a4', roughness: 1 }),
+        rand = sequence(4021)
+      const fork = (x: number, y: number, z: number, a: number, up: number, long: number, depth: number) => {
+        const to: Point = [x + long * Math.cos(up) * Math.cos(a), y + long * Math.sin(up), z + long * Math.cos(up) * Math.sin(a)]
+        moss.stick(pale, [x, y, z], to, 0.0011 + 0.0007 * depth, 0.0009 + 0.0005 * depth, 5)
+        if (depth) for (let i = 0; i < 3; i++) fork(...to, a + 2.6 * (rand() - 0.5), up + 1.3 * (rand() - 0.45), long * (0.6 + 0.2 * rand()), depth - 1)
+      }
+      for (let i = 0; i < 34; i++) {
+        const a = 6.28 * rand(),
+          out = 0.05 * Math.sqrt(rand())
+        fork(out * Math.cos(a), 0.05, 0.8 * out * Math.sin(a), a, 1.4 - 16 * out * rand(), 0.03, 2)
+      }
+      g = moss.finish(new Group())
     } else g = wrap(thing)
     g.visible = false
     rig.add(g)
@@ -756,7 +772,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         out = smooth(0.4, 0.66, way),
         leave = smooth(0.72, 1, way)
       const broad = Math.max(0, wide[pass.thing] - 0.2)
-      const low = pass.thing === 'candle' ? 0.14 : 0.4 * broad
+      const low = pass.thing === 'candle' ? 0.14 : pass.thing === 'lichen' ? 0.02 : 0.4 * broad
       const y = -0.72 + 0.44 * raise - low * out,
         z = -0.5 - 0.16 * raise - 0.2 * out - 1.1 * broad
       const g = parcel.get(pass.thing)!

@@ -801,7 +801,7 @@ export function animal(scene: Scene, grounds: Grounds, calf: boolean, born = { .
     dt: number,
     viewer: Vector3,
     wind: number,
-    state: ReturnType<ReturnType<typeof herd>>,
+    state: ReturnType<ReturnType<typeof herd>> & { offer?: number },
     mark?: MarkAnimal,
   ) => {
     const time = t + (calf ? 3.75 : 0)
@@ -865,6 +865,7 @@ export function animal(scene: Scene, grounds: Grounds, calf: boolean, born = { .
     const pitch =
       0.788 +
       attention * 0.145 -
+      0.62 * (state.offer ?? 0) -
       1.67 * graze -
       0.43 * resting +
       0.043 * rise +
@@ -885,7 +886,7 @@ export function animal(scene: Scene, grounds: Grounds, calf: boolean, born = { .
       neck.rotation.z += lift
       head.rotation.z -= lift * 0.44
     }
-    jaw.rotation.z = -0.005 - 0.043 * Math.max(graze, 0.36) * (0.5 + 0.5 * Math.sin(time * 8.16))
+    jaw.rotation.z = -0.005 - 0.043 * Math.max(graze, 0.36, 2.4 * (state.offer ?? 0)) * (0.5 + 0.5 * Math.sin(time * 8.16))
     for (const { ear, s } of ears) {
       const flick = Math.max(0, Math.sin(time * (s === 1 ? 1.83 : 1.53) + s)) ** 32
       const fold = smoothstep(wind, 0.91, 2.45) * (0.86 + 0.14 * s)
