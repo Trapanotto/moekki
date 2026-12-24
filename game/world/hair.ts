@@ -45,7 +45,7 @@ export function volume(look: Look, seed: number): Field {
     if (cut === 'short') return d - 0.0052 - flat * (0.0125 * step(0.13, 0.2, y) + 0.004 * step(0.0, 0.05, z) * step(0.15, 0.19, y))
     if (cut === 'bob') {
       d -= 0.007 + 0.009 * flat * step(0.1, 0.2, y)
-      const fall = egg(x, y - 0.052, z + 0.028, 0.0905, 0.1, 0.076)
+      const fall = egg(x, y - 0.052, z + 0.024, 0.0885, 0.1, 0.086)
       return mixed(d, max(fall, -y - 0.03), 0.035)
     }
     d -= 0.0055
@@ -65,7 +65,7 @@ export function mass(look: Look, seed: number): Field {
     let d = shape(x, y, z) + 0.001
     let keep = line(x, y, z)
     // Hair that falls past the ears covers them.
-    if (bob && z < 0.022) keep = max(keep, min(0.012 - z, 0.12 - y, y + 0.03, abs(x) - 0.05))
+    if (bob && z < 0.045) keep = max(keep, min(0.034 - z - 0.12 * max(0, 0.09 - y), 0.125 - y, y + 0.03, abs(x) - 0.05))
     d = carved(d, keep - 0.013, 0.008)
     if (cutOf(look) === 'wreath') d = max(d, y - 0.125)
     if (covered(look)) d = max(d, y - 0.158)
@@ -207,7 +207,7 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
       if (cut === 'bun' && !covered(look) && hypot(q[0] - knot[0], q[1] - knot[1], q[2] - knot[2]) < 0.03) break
     }
     // Nobody wears a strand across the eye.
-    if (points.some(([x, y, z]) => z > 0.05 && abs(x) < 0.05 && y < 0.121 && y > 0.05)) continue
+    if (points.some(([x, y, z]) => z > 0.046 && abs(x) < 0.047 && y < 0.121 && y > 0.05)) continue
     if (points.length > 2) ribbon(points, outs, fuzz ? 0.0024 : wide * (0.75 + 0.5 * dice()), fuzz ? 6 : Math.floor(dice() * 6), 0.72 + 0.5 * dice(), cut === 'bun' ? 0.9 : 0.6)
   }
   // Brows and lashes.

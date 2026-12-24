@@ -88,10 +88,10 @@ export function head(t: Traits): Field {
     d = mixed(d, limb(m, y, z, gonion, front, 0.0145, 0.0135), 0.034)
     d = mixed(d, limb(s, y, z, [0.0525 - 0.004 * f, 0.075, -0.01], gonion, 0.0125, 0.0135), 0.036)
     d = mixed(d, hypot(x * 0.82, y + 0.0015 - 0.003 * f, z - 0.0715 + 0.0035 * f + 0.006 * c) - 0.0155 * t.chin, 0.018)
-    d = mixed(d, egg(s - 0.0385, y - 0.058, z - 0.022, 0.0215, 0.03, 0.03), 0.024)
+    d = mixed(d, egg(s - 0.0365, y - 0.058, z - 0.022, 0.0195, 0.03, 0.03), 0.024)
     // Cheekbone and the flesh below it.
-    d = mixed(d, limb(s, y, z, [0.0435, 0.0755, 0.0555], [0.0675, 0.084, 0.004], 0.01 + 0.0012 * f, 0.0075), 0.022)
-    d = mixed(d, egg(s - 0.036, y - 0.059, z - 0.048, 0.0205 * t.cheek, 0.0235 * t.cheek, 0.0225 * t.cheek), 0.026)
+    d = mixed(d, limb(s, y, z, [0.0435, 0.0755, 0.0555], [0.0655, 0.084, 0.004], 0.0098 + 0.0008 * f, 0.007), 0.022)
+    d = mixed(d, egg(s - 0.0345, y - 0.06, z - 0.048, 0.0195 * t.cheek, 0.0235 * t.cheek, 0.0225 * t.cheek), 0.026)
     if (old > 0.5) d = mixed(d, egg(s - 0.042, y - 0.02, z - 0.043, 0.012, 0.015, 0.016), 0.022)
     // The temple runs smoothly from the cheekbone to the forehead.
     d = mixed(d, egg(s - 0.05, y - 0.112, z - 0.022, 0.0185, 0.026, 0.028), 0.024)
@@ -127,7 +127,7 @@ export function head(t: Traits): Field {
     d = carved(d, limb(q, y - rim, z - depth, [0, 0, 0.004], [0.0262, 0.0014, 0.001], 0.0005), 0.003)
     d = carved(d, hypot(q - 0.0275, y - 0.0302, z - 0.077) - 0.0005, 0.0045)
     // The fold under the lower lip.
-    d = carved(d, limb(m, y, z, [0, 0.0118, 0.0922], [0.013, 0.013, 0.0882], 0.0012), 0.0085)
+    d = carved(d, limb(m, y, z, [0, 0.0118, 0.0922], [0.013, 0.013, 0.0882], 0.0002), 0.007)
     // From the nose to the corner of the mouth.
     const fold = 0.0002 + 0.0007 * old - 0.0002 * c
     d = carved(d, limb(s, y, z, [0.0195, 0.0575, 0.083], [0.0305, 0.0335, 0.0785], fold), 0.0055 + 0.003 * old - 0.002 * c)

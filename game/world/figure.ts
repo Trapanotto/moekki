@@ -277,7 +277,7 @@ function materials() {
   })
   strands = new SurfaceMaterial({ map: lock, vertexColors: true, roughness: 0.64, side: DoubleSide, alphaTest: 0.38 })
   strands.customize = alive(1)
-  flesh = new SurfaceMaterial({ vertexColors: true, roughness: 0.52, bumpMap: skin, bumpScale: 0.0005 })
+  flesh = new SurfaceMaterial({ vertexColors: true, roughness: 0.58, bumpMap: skin, bumpScale: 0.0005 })
   flesh.customize = alive(0)
   const map = painted(1024, 256, (c) => {
     c.fillStyle = '#b4b4b4'
@@ -345,7 +345,7 @@ const alive =
           }`,
         )
         .replace('lightSum.directDiffuse+=flux*(.3183099*nl)*albedo;', 'lightSum.directDiffuse+=flux*.3183099*albedo*(nl+(1.-nl)*(1.-strandy)*vec3(.16,.045,.022)*smoothstep(0.,.12,nl));')
-        .replace('/*response*/', 'lightSum.indirectDiffuse*=mix(vec3(1.12,1.,.95),vec3(1.55),strandy);\n float strong=max(lightSum.directDiffuse.r,max(lightSum.directDiffuse.g,lightSum.directDiffuse.b));\n lightSum.directDiffuse*=inversesqrt(1.+strong*strong*mix(3.8,1.2,strandy));\n /*response*/')
+        .replace('/*response*/', 'lightSum.indirectDiffuse*=mix(vec3(1.12,1.,.95),vec3(1.55),strandy);\n lightSum.directSpecular*=mix(.5,1.,strandy);\n float strong=max(lightSum.directDiffuse.r,max(lightSum.directDiffuse.g,lightSum.directDiffuse.b));\n lightSum.directDiffuse*=inversesqrt(1.+strong*strong*mix(3.8,1.2,strandy));\n /*response*/')
   }
 // The shader of skin and hair is linked behind the loading bar. Otherwise the
 // first person in sight would hold up the picture.
@@ -518,7 +518,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       button.scale.set(1, 1, 0.42)
     }
   }
-  if (plan.collar) part(yield* dress(yield* skinOf('collar'), () => [0.43, 0.445, 0.46]), cloth, chest)
+  if (plan.collar) part(yield* dress(yield* skinOf('collar'), () => [0.4, 0.41, 0.42]), cloth, chest)
   if (look.sack) {
     const burlap = rgb('#8a6a42')
     const load = yield* skinOf('sack')
@@ -659,7 +659,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     top.rotation.set(-a, s * 0.12, 0, 'YXZ')
     knee.rotation.x = a + (look.build === 'child' ? 0.1 : -0.05)
   }
-  const rest: Record<Pose, [V, number][]> = {
+  const rest: Record<Pose, [V, number, number?][]> = {
     stand: [
       [[0.07, 0.22, -0.075], -0.3],
       [[0.03, -0.25, 0.07], -0.38],
@@ -669,10 +669,22 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       [[-0.62, 0.1, -0.03], -0.52],
       [[-0.62, -0.1, 0.03], -0.52],
     ],
-    clasp: [
-      [[0.06, 0.72, -0.12], -1.44],
-      [[0.0, -0.64, 0.12], -1.4],
-    ],
+    // One hand lies on the back of the other. The angles are worked out for
+    // the arms of each build; the last one turns the forearm about itself.
+    clasp: {
+      man: [
+        [[0.39, 1.9, -0.56], -1.11, -0.85],
+        [[0.35, -1.87, 0.59], -0.99, 0.84],
+      ],
+      woman: [
+        [[0.33, 1.89, -0.51], -0.96, -0.78],
+        [[0.25, -1.8, 0.53], -0.81, 0.69],
+      ],
+      child: [
+        [[0.32, 1.88, -0.5], -0.91, -0.74],
+        [[0.23, -1.79, 0.52], -0.75, 0.65],
+      ],
+    }[look.build] as [V, number, number][],
     sit: [
       [[-0.42, 0.22, -0.05], -0.78],
       [[-0.46, -0.26, 0.05], -0.74],
@@ -782,7 +794,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       book.visible = risen > 0.74
     }
     for (const { shoulder, elbow, s } of arms) {
-      const [[a, b, c], e] = rest[pose][s < 0 ? 0 : 1]
+      const [[a, b, c], e, twist = 0] = rest[pose][s < 0 ? 0 : 1]
       if (pockets && stride === undefined && !(s > 0 && lively > 0.3)) {
         shoulder.rotation.set(0.64 + 0.01 * breath, -s * 0.62, s * 0.1, 'YXZ')
         elbow.rotation.set(-1.36, 0, 0)
@@ -809,7 +821,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
         c + 0.04 * tell + (look.sack ? 0.2 * s : 0),
         'YXZ',
       )
-      elbow.rotation.set(e - 1.6 * s * ease2 - tell * (0.2 + 0.24 * sin(t * 3.4 + 1)) - 0.62 * sip - (pose === 'push' ? 0.02 : 0.2) * abs(walk), 0, 0)
+      elbow.rotation.set(e - 1.6 * s * ease2 - tell * (0.2 + 0.24 * sin(t * 3.4 + 1)) - 0.62 * sip - (pose === 'push' ? 0.02 : 0.2) * abs(walk), twist * (1 - 0.6 * tell), 0)
       if (cup && s > 0) cup.rotation.x = -shoulder.rotation.x - elbow.rotation.x - 0.75 * sip
     }
     blink -= dt
@@ -851,8 +863,8 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
 // Blood shows at the knuckles and tips, the palm is paler, nails are smooth.
 function handPaint(skin: V, key: string, seed: number) {
   const all = fingers(key.slice(5) as Parameters<typeof fingers>[0])
-  const red = blend(skin, [0.6, 0.17, 0.11], 0.34),
-    pale = blend(skin, [0.86, 0.6, 0.48], 0.3),
+  const red = blend(skin, [0.56, 0.17, 0.11], 0.42),
+    pale = blend(skin, [0.78, 0.46, 0.35], 0.3),
     nail = blend(skin, [0.86, 0.52, 0.45], 0.55)
   return (x: number, y: number, z: number): V => {
     let c = blend(skin, pale, ease((-x - 0.004) / 0.012) * ease((y + 0.33) / 0.02))

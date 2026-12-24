@@ -984,8 +984,10 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       // The tray glides on the snow in front of the feet.
       if (q.scoop) {
         const ahead = snow(q.x + s, q.z + c) - ground
-        q.scoop.rotation.x = -Math.atan(ahead)
-        q.scoop.position.y = 0.045
+        // It turns about the bar, which stays in the hands.
+        const tip = Math.max(-0.26, Math.min(0.26, -1.5 * ahead))
+        q.scoop.rotation.x = tip
+        q.scoop.position.set(0, 1.04 - Math.cos(tip) + 0.47 * Math.sin(tip), 0.45 - Math.sin(tip) - 0.47 * Math.cos(tip))
       }
       const pos = streetTargets[q.i].pos
       const tall = 1.62 * q.figure.root.scale.x
