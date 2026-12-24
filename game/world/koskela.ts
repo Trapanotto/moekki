@@ -808,7 +808,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     // It looks towards the street.
     for (const s of [-1, 1]) {
       b.oval(p.black, x + s * 0.075, y + 1.49, z - 0.2, 0.023, 0.026, 0.017, 7)
-      b.stick(p.bark, [x + s * 0.3, y + 1.06, z], [x + s * 0.72, y + 1.27 + 0.06 * s, z - 0.12], 0.016, 0.009, 6)
+      b.stick(p.bark, [x + s * 0.2, y + 1.0, z], [x + s * 0.72, y + 1.27 + 0.06 * s, z - 0.12], 0.016, 0.009, 6)
       b.stick(p.bark, [x + s * 0.6, y + 1.21 + 0.04 * s, z - 0.085], [x + s * 0.68, y + 1.38, z - 0.05], 0.009, 0.005, 5)
     }
     for (let i = 0; i < 5; i++) {

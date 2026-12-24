@@ -164,7 +164,7 @@ type Frame = { shoulder: number; chest: V; waist: V; hips: V; bust: number; arm:
 export const frames: Record<Look['build'], Frame> = {
   man: { shoulder: 0.172, chest: [0.163, 0.17, 0.116], waist: [0.15, 0.16, 0.118], hips: [0.152, 0.12, 0.116], bust: 0, arm: 1, leg: 1, head: 1, scale: 1.02 },
   woman: { shoulder: 0.15, chest: [0.142, 0.16, 0.1], waist: [0.126, 0.15, 0.1], hips: [0.158, 0.125, 0.12], bust: 0.052, arm: 0.94, leg: 0.97, head: 0.97, scale: 0.95 },
-  child: { shoulder: 0.147, chest: [0.142, 0.15, 0.11], waist: [0.146, 0.15, 0.116], hips: [0.146, 0.115, 0.115], bust: 0, arm: 0.88, leg: 0.83, head: 1.46, scale: 0.72 },
+  child: { shoulder: 0.147, chest: [0.142, 0.15, 0.11], waist: [0.146, 0.15, 0.116], hips: [0.146, 0.115, 0.115], bust: 0, arm: 0.88, leg: 0.83, head: 1.33, scale: 0.72 },
 }
 // Creases come and go. Rings at an even distance would look like a quilt.
 const folds = (x: number, y: number, z: number) =>
@@ -373,15 +373,16 @@ function scarf(f: Frame, wear: Look['wear']): Field {
     d = mixed(d, egg(x - 0.018, y - 0.434, z - 0.108, 0.034, 0.03, 0.026), 0.014)
     // No gap opens between the two turns.
     d = min(d, hypot((r - 0.076) * 0.9, y - 0.505) - 0.0225)
-    if (z < 0.05 || y > 0.47 || abs(x) > 0.12) return d
+    if (z < 0.05 || y > 0.482 || abs(x) > 0.12) return d
     const cover = under(x, y, z)
     for (const [c, lean, end, lift] of [[0.034, 0.12, 0.155, 0.019], [-0.022, -0.2, 0.225, 0.009]]) {
       const across = x - c - lean * (0.43 - y)
       const hem = end + 0.004 * sin(x * 40)
       // Tassels at the hem.
       const cutout = y < hem + 0.026 ? 0.007 * (0.4 + sin(across * 420)) : 0
-      const strip = max(abs(across) - 0.036, abs(cover - lift) - 0.0062 + cutout, y - 0.45, hem - y)
-      d = min(d, strip * 0.8 + 0.0009 * sin(across * 330))
+      const strip = max(abs(across) - 0.036, abs(cover - lift) - 0.0062 + cutout, y - 0.468, hem - y)
+      // The tails grow out of the loop without a notch.
+      d = mixed(d, strip * 0.8 + 0.0009 * sin(across * 330), 0.012)
     }
     return d
   }

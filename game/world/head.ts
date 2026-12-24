@@ -119,7 +119,7 @@ export function head(t: Traits): Field {
     d = mixed(d, limb(x, y, z, [0, 0.103, 0.0755 - 0.002 * c], [0, 0.066, 0.0915 * (1 - 0.05 * (1 - n))], 0.0065 - 0.0014 * c, 0.0072 * n), 0.017)
     d = mixed(d, limb(s, y, z, [0.005, 0.086, 0.074], [0.0095 * n, 0.063, 0.0805], 0.0052, 0.0074 * n), 0.016)
     const tz = 0.0962 - 0.02 * (1 - n)
-    d = mixed(d, egg(x, y - 0.0575 - 0.002 * f, z - tz, 0.0094 * t.tip, 0.0084 * t.tip, 0.0098), 0.0085)
+    d = mixed(d, egg(x, y - 0.0575 - 0.002 * f, z - tz, 0.0088 * t.tip, 0.008 * t.tip, 0.0098), 0.0085)
     d = mixed(d, egg(s - 0.0118 * n, y - 0.0548, z - tz + 0.0095, 0.0066 * n, 0.0062, 0.0088), 0.0052)
     d = mixed(d, limb(x, y, z, [0, 0.0528, tz - 0.001], [0, 0.0488, tz - 0.0105], 0.0036, 0.0045), 0.005)
     d = carved(d, limb(s, y, z, [0.0056 * n, 0.0492, tz - 0.0015], [0.0072 * n, 0.054, tz - 0.0075], 0.0021 * n, 0.0026 * n), 0.0032)
@@ -237,7 +237,7 @@ export function complexion(t: Traits, skin: V, hair: V, cold: number, seed: numb
     // The forehead is paler and yellower.
     c = blend(c, [skin[0] * 1.02, skin[1] * 1.02, skin[2] * 0.93], 0.4 * step(0.128, 0.15, y))
     // Less light finds its way beside the nose, under it and under the lip.
-    const shy = 0.3 * bell(s - 0.0165, 0.0055) * bell(y - 0.094, 0.011) + 0.3 * bell(x, 0.013) * bell(y - 0.0462, 0.0042) + 0.24 * bell(x, 0.0135) * bell(y - 0.0125, 0.004) + 0.2 * bell(s - 0.0205, 0.0035) * bell(y - 0.0565, 0.008) + 0.16 * step(0.05, 0.07, s) * step(0.09, 0.03, y)
+    const shy = 0.3 * bell(s - 0.0165, 0.0055) * bell(y - 0.094, 0.011) + 0.2 * bell(x, 0.013) * bell(y - 0.0462, 0.0042) + 0.24 * bell(x, 0.0135) * bell(y - 0.0125, 0.004) + 0.2 * bell(s - 0.0205, 0.0035) * bell(y - 0.0565, 0.008) + 0.16 * step(0.05, 0.07, s) * step(0.09, 0.03, y)
     c = [c[0] * (1 - 0.72 * shy), c[1] * (1 - shy), c[2] * (1 - shy)]
     // The jaw is cooler, most of all where a beard would grow.
     c = blend(c, [skin[0] * 0.86, skin[1] * 0.93, skin[2] * 0.99], (0.34 - 0.2 * f) * step(0.042, 0.012, y))
@@ -279,7 +279,7 @@ export function complexion(t: Traits, skin: V, hair: V, cold: number, seed: numb
     c = blend(c, blend(rose, [0.36, 0.13, 0.12], 0.5 * grain(x * 900, y * 160 + seed)), lip * (0.58 + 0.2 * f - 0.14 * old))
     // The line between the lips, darkest at the corners.
     c = blend(c, [0.11, 0.032, 0.028], 0.72 * bell(ly - 0.0284 - 0.0008 * cos(q * 210) - 0.0014 * (q / 0.0262) ** 2, 0.001) * step(0.0285, 0.0245, q))
-    c = blend(c, [0.16, 0.06, 0.05], 0.8 * bell(s - 0.0062 * t.nose, 0.0026) * bell(y - 0.0505, 0.0016))
+    c = blend(c, [0.2, 0.085, 0.07], 0.6 * bell(s - 0.0062 * t.nose, 0.0026) * bell(y - 0.0505, 0.0016))
     // Freckles and the spots of old age.
     const dots = grain(x * 340 + 3 * seed, y * 340)
     c = blend(c, [skin[0] * 0.62, skin[1] * 0.42, skin[2] * 0.33], (0.2 + 0.3 * old) * step(0.06, 0.05, s) * step(0.78, 1, dots) * step(0.03, 0.06, y))
