@@ -658,8 +658,12 @@ export function rituals(
         flare.visible = u > 0.17 && u < 0.796
         flare.scale.y = 0.93 + 0.135 * Math.sin(46 * t)
         hand.add(back.set(0.091, -0.021, 0.07))
-      } else hand.add(back.set(0.054, 0.029, 0.03))
-      right.hold(hand.toArray(), [0.72, -0.73, -0.67], s.candle ? 0.23 : light)
+        right.hold(hand.toArray(), [0.72, -0.73, -0.67], 0.23)
+      } else {
+        // Thumb and index finger close over the wick from above.
+        hand.add(back.set(0.005, 0.01, 0.05))
+        right.hold(hand.toArray(), [1.1, -0.2, -0.3], 0.14 + 0.5 * (1 - light), 0, 0, 1, 'knob')
+      }
     }
     if (a === 'boat') {
       right.hold(

@@ -57,7 +57,7 @@ function vihta(b: Batch, p: Palette, x: number, y: number, z: number) {
       )
     }
   }
-  for (let j = 0; j < 6; j++) b.pole(p.ash, x, y - 0.016 - j * 0.018, z + 0.014, 0.026, 0.01, 0, 0, 0.025)
+  for (let j = 0; j < 6; j++) b.pole(p.ash, x, y - 0.016 - j * 0.018, z + 0.014, 0.0205, 0.01, 0, 0, 0.02)
 }
 
 function candles(b: Batch, p: Palette, root: Group, x: number, y: number, z: number) {

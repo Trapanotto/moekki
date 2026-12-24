@@ -175,6 +175,8 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
   const angling = fishingGear(scene, camera, materials)
   const machine = snowmobile(scene, materials, camera)
   const stores = firewoodStores(scene, materials, grounds, machine.body)
+  grounds.timber = tracks.timber
+  tracks.timber.eyes = camera
   const home = belongings(scene, camera, materials, grounds)
   scene.add(camera)
   handled(scene, materials.iron.bumpMap!)
@@ -323,7 +325,9 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     receiver(s.radio, t, dt)
     const riding = view?.mode === 'ride'
     machine(view?.sled ?? parked, t, dt, riding, photo)
-    const lights = stores(s)
+    // A round in the arms is not on the load yet.
+    const lifts = tracks.timber.lifts.length
+    const lights = stores(lifts ? { rack: s.rack, rounds: s.rounds, load: s.load - lifts } : s)
     if (lights) relight(lights)
     // Whoever stands before a trunk with the axe has the low boughs aside.
     const cutting = !photo && stay.tool === 'axe' && !!view && (!!tracks.timber.aim(view.x, view.z, view.yaw) || tracks.timber.busy(view.x, view.z))

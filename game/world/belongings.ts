@@ -1,7 +1,6 @@
 import { smooth } from '../gesture.ts'
 import {
   DoubleSide,
-  Euler,
   Group,
   PlaneGeometry,
   Quaternion,
@@ -23,6 +22,7 @@ import { trackedSnow } from './thaw.ts'
 import { spills } from './spills.ts'
 import { Liquid } from '../liquid.ts'
 import type { Grip } from '../grasp.ts'
+import { alignGrip } from './grasp.ts'
 import { forestCabin } from '../region.ts'
 import { restPose, restScale, restRotation } from './carry.ts'
 import { hands, knit, reachingHand } from './hands.ts'
@@ -30,6 +30,7 @@ import { wilderness, cabinBedTarget, cabinBookTarget, cabinDoorTarget, cabinPotT
 import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
 import { lumilyhty } from './lumilyhty.ts'
 import { settledSnow } from './snowbanks.ts'
+import { carried, lifting } from '../timber.ts'
 import { track } from './snowfield.ts'
 
 // Where the snow under a ski is measured, from tail to tip.
@@ -363,10 +364,6 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   hatchet.box(forged, 0.034, 0.418, 0, 0.006, 0.06, 0.039)
   hatchet.finish(axe, false)
   const point = new Vector3()
-  const wrist = new Quaternion(),
-    upset = new Quaternion(),
-    grasped = new Quaternion(),
-    turned = new Euler()
   // Draw back over the right shoulder, cut, rest in the wood, pull free.
   let slide = 0
   const poses = {
@@ -653,6 +650,22 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     for (const hand of [grip.right, grip.left]) hand.elbowOffset.set(0, 0, 0)
     tool.visible = stay.shovel
     axe.visible = !stay.shovel
+    const lift = stay.shovel ? undefined : world.timber?.lifts[0]
+    if (lift && lift.age < 0.8) {
+      // The axe leans on the stem while both arms take the weight.
+      const { up, over } = lifting(lift.age)
+      const drop = smooth(0.62, 0.8, lift.age)
+      axe.visible = false
+      for (const [i, hand] of [grip.right, grip.left].entries()) {
+        const d = i ? -1 : 1
+        hand.hold(
+          [d * 0.125, carried[1] - 0.125 - 0.4 * (1 - up) + 0.1 * over - 0.55 * drop, carried[2] - 0.005 - 0.3 * over],
+          [0.235, 0.17 * d, -d * 1.32],
+          0.34 + 0.3 * over,
+        )
+      }
+      return places
+    }
     if (axe.visible) {
       const reach = swingAxe(1 - stay.chopping, stay.chopping > 0, stay.sideways, stay.mark)
       for (const [i, hand] of [grip.right, grip.left].entries()) {
@@ -684,13 +697,9 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         .set(0, i ? -0.114 : 0.157, i ? -0.283 : 0.076)
         .applyQuaternion(tool.quaternion)
         .add(tool.position)
-      // The grips belong to the shaft and turn with it.
-      wrist.fromEuler(turned.set(-0.52, 0.2, i ? 1.5 : -1.45, 'YXZ'))
-      upset.fromEuler(turned.set(0.301, -0.08, 0.19, 'XYZ'))
-      upset.set(-upset.x, -upset.y, -upset.z, upset.w)
-      grasped.product(upset, wrist)
-      wrist.product(tool.quaternion, grasped)
-      hand.hold([point.x + (i ? -0.03 : 0.033) * (1 - rest), point.y, point.z], wrist, 0.07)
+      // Both fists close around the shaft and turn with it.
+      shaft.set(0, 0.597, 0.802).applyQuaternion(tool.quaternion)
+      hand.hold(point.toArray(), alignGrip(shaft, i ? 1.4 : -1.4), 0.03)
     }
     return places
   }

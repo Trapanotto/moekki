@@ -673,7 +673,7 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
     const lower = smooth(0.54, 0.83, take)
     const lift = phase === 'reel' ? smooth(0.56, 0.84, take) : Number(carrying)
     // The fish breaks the surface below the seat and swings up into the hands.
-    const landed = phase === 'reel' ? smooth(0.5, 0.77, take) : Number(carrying)
+    const landed = phase === 'reel' ? smooth(0.5, 0.84, take) : Number(carrying)
     const distance = Math.min(0.21, 0.21 * camera.aspect)
     base.visible = tackleGroup.visible = !carrying
     drops.visible = false
@@ -787,7 +787,7 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
       // Hands and fish meet at the end of the swing.
       pos.y += 0.35 * (1 - lift)
       pos.lerp(target.set(landing.x + 0.05, -0.12, landing.z + 0.3), 1 - landed)
-      pos.y += 0.22 * Math.sin(Math.PI * landed)
+      pos.y += 0.2 * Math.sin(Math.PI * landed) * (1 - 0.6 * landed)
     }
     pos.lerp(landing, slip)
     pos.y -= 0.35 * Math.max(0, release - 1)

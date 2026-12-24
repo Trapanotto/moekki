@@ -1,4 +1,5 @@
-import type { Matrix4 } from './engine/math.ts'
+import { smoothstep, type Matrix4 } from './engine/math.ts'
+import type { Node3D } from './engine/scene.ts'
 import { shore, snow, type Box, type Grounds } from './grounds.ts'
 import { forestCabin } from './region.ts'
 
@@ -28,10 +29,12 @@ export type Cut = {
   rate: number
   rest: number
   bolts: number
+  // Which of the sawn lengths still lie there, counted from the stump.
+  lying: number[]
   shake: number
   boxes: Box[]
 }
-export type TimberEvent = 'chop' | 'crack' | 'thud' | 'limb' | 'split'
+export type TimberEvent = 'chop' | 'crack' | 'thud' | 'limb' | 'split' | 'lift'
 // Places of the trees that an earlier evening has cut. The forest may be
 // thinned out later, but never there, or their wood would disappear.
 export const remembered: { x: number; z: number }[] = []
@@ -55,11 +58,20 @@ export const boltCount = (t: Trunk) => Math.max(2, Math.min(5, Math.round(0.42 *
 export const boltAt = (i: number) => 0.72 + 1.12 * i
 const cell = (x: number, z: number) => Math.floor(x / 8) + Math.floor(z / 8) * 128
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
-export type Aim = { trunk: Trunk; cut?: Cut }
+export type Aim = { trunk: Trunk; cut?: Cut; piece?: number }
+// A length on its way through the air to the snowmobile.
+export type Lift = { trunk: Trunk; yaw: number; piece: number; age: number; goal: [number, number, number] }
+export const liftTime = 1.45
+// Where both gloves carry it, seen from the eyes.
+export const carried = [0, -0.27, -0.74] as const
+export const lifting = (age: number) => ({ up: smoothstep(age, 0.04, 0.36), over: smoothstep(age, 0.56, 0.98) })
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i)
 
 export class Timber {
   trunks: Trunk[] = []
   cuts: Cut[] = []
+  lifts: Lift[] = []
+  eyes?: Node3D
   onEvent: (kind: TimberEvent, cut: Cut, power: number) => void = () => {}
   private bins = new Map<number, Trunk[]>()
   private world: Grounds
@@ -108,9 +120,15 @@ export class Timber {
       if (Math.hypot(trunk.x - x, trunk.z - z) > trunk.h + 3) continue
       if (stage === 'notch') test(trunk.x, trunk.z, trunk.r + 0.1, { trunk, cut })
       else {
-        const length = stage === 'down' ? trunk.h * 0.8 : boltAt(cut.bolts - 1) + 0.4
-        for (let d = 0.6; d <= length; d += 0.35)
-          test(trunk.x - Math.sin(way) * d, trunk.z - Math.cos(way) * d, 0.3, { trunk, cut })
+        const length = stage === 'down' ? trunk.h * 0.8 : boltAt(Math.max(...cut.lying)) + 0.4
+        for (let d = 0.6; d <= length; d += 0.35) {
+          // The length under the eyes, or the closest one that is left.
+          const piece =
+            stage === 'bolts'
+              ? cut.lying.reduce((a, b) => (Math.abs(boltAt(b) - d) < Math.abs(boltAt(a) - d) ? b : a))
+              : undefined
+          test(trunk.x - Math.sin(way) * d, trunk.z - Math.cos(way) * d, 0.3, { trunk, cut, piece })
+        }
       }
     }
     return best
@@ -154,11 +172,11 @@ export class Timber {
     }
     return wrap(best)
   }
-  strike(a: Aim, yaw: number, room = true): 'chop' | 'fall' | 'limb' | 'wood' | 'full' {
+  strike(a: Aim, yaw: number, room = true, goal?: Lift['goal']): 'chop' | 'fall' | 'limb' | 'wood' | 'full' {
     let { cut } = a
     const { trunk } = a
     if (!cut) {
-      cut = { trunk, stage: 'notch', hits: 0, yaw, angle: 0, rate: 0, rest: 0, bolts: 0, shake: 0, boxes: [] }
+      cut = { trunk, stage: 'notch', hits: 0, yaw, angle: 0, rate: 0, rest: 0, bolts: 0, lying: [], shake: 0, boxes: [] }
       this.cuts.push(cut)
     }
     if (cut.stage === 'bolts' && !room) return 'full'
@@ -182,12 +200,16 @@ export class Timber {
       if (cut.hits < strokes(trunk) + limbing) return 'chop'
       cut.stage = 'bolts'
       cut.bolts = boltCount(trunk)
+      cut.lying = upTo(cut.bolts)
       trunk.pose(null)
       this.settle(cut)
       return 'limb'
     }
-    cut.bolts--
-    this.onEvent('split', cut, 1)
+    const piece = a.piece ?? Math.max(...cut.lying)
+    cut.lying = cut.lying.filter((i) => i !== piece)
+    cut.bolts = cut.lying.length
+    if (goal) this.lifts.push({ trunk, yaw: cut.yaw, piece, age: 0, goal })
+    this.onEvent(goal ? 'lift' : 'split', cut, 1)
     if (!cut.bolts) cut.stage = 'gone'
     this.settle(cut)
     return 'wood'
@@ -201,23 +223,27 @@ export class Timber {
   }
   // Swap the collision of an upright tree for its stump and fallen stem.
   private settle(cut: Cut) {
-    const { trunk: t, yaw, stage, bolts } = cut
+    const { trunk: t, yaw, stage, lying } = cut
     for (const b of cut.boxes) this.world.clear(b)
     cut.boxes.length = 0
     if (stage === 'notch') return
     this.world.clear(t.box)
     cut.boxes.push(this.world.scatter(t.x, t.z, t.box.w, t.box.d, true))
     if (stage === 'fall' || stage === 'gone') return
-    const length = stage === 'down' ? t.h * 0.7 : boltAt(bolts - 1) + 0.5
-    for (let d = 0.7; d < length; d += 0.5)
+    const length = stage === 'down' ? t.h * 0.7 : boltAt(Math.max(...lying)) + 0.5
+    for (let d = 0.7; d < length; d += 0.5) {
+      if (stage === 'bolts' && !lying.some((i) => Math.abs(boltAt(i) - d) < 0.6)) continue
       cut.boxes.push(
         this.world.scatter(t.x - Math.sin(yaw) * d, t.z - Math.cos(yaw) * d, 0.36, 0.36, true),
       )
+    }
   }
   get moving() {
     return this.cuts.some((c) => c.stage === 'fall')
   }
   update(dt: number) {
+    for (const l of this.lifts) l.age += dt / liftTime
+    if (this.lifts.some((l) => l.age >= 1)) this.lifts = this.lifts.filter((l) => l.age < 1)
     for (const c of this.cuts) {
       c.shake = Math.max(0, c.shake - dt * 2.6)
       if (c.stage !== 'fall') continue
@@ -267,6 +293,7 @@ export class Timber {
     }
     const restored = this.cuts.map((c) => c.trunk)
     this.cuts = []
+    this.lifts = []
     return restored
   }
   restore(raw: unknown) {
@@ -292,8 +319,10 @@ export class Timber {
         rest: 0,
         shake: 0,
         bolts: stage === 'bolts' ? Math.max(1, Math.min(boltCount(trunk), Math.round(bolts))) : 0,
+        lying: [],
         boxes: [],
       }
+      cut.lying = upTo(cut.bolts)
       if (stage !== 'notch') cut.angle = cut.rest = this.lie(trunk, yaw)
       this.cuts.push(cut)
       this.settle(cut)

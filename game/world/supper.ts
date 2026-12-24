@@ -91,7 +91,8 @@ export function supper(rig: Group, p: Palette, { left, right }: Hands) {
     spoon.rotation.set(-0.12 * dip + 0.42 * lift, 0.5 + 0.35 * lift, 0)
     spoon.updateWorldMatrix(true, false)
     left.elbowOffset.set(-0.08, -0.03, 0.02)
-    left.hold([bowl.position.x - 0.066, bowl.position.y - 0.046, bowl.position.z + 0.022], [0.5, -0.35, 1.05], 0.62, 0.2)
+    // The bowl rests in the open palm, thumb and little finger at its sides.
+    left.hold([bowl.position.x, bowl.position.y - 0.012, bowl.position.z + 0.03], [0.235, -0.17, 1.45], 0.45)
     right.elbowOffset.set(0.09, 0.02 * lift, 0)
     const grip = spoon.localToWorld(pinch.set(0.029, 0.052, 0.104))
     rig.worldToLocal(grip)

@@ -17,7 +17,7 @@ import {
   type Scene,
 } from '../engine/index.ts'
 import { snow } from '../grounds.ts'
-import { boltAt, notchHeight, stumpHeight, strokes, type Cut, type Timber } from '../timber.ts'
+import { boltAt, carried, lifting, notchHeight, stumpHeight, strokes, type Cut, type Lift, type Timber, type Trunk } from '../timber.ts'
 import { cut as sawn } from './hearth.ts'
 import { half, type Palette } from './kit.ts'
 import { settledSnow } from './snowbanks.ts'
@@ -83,7 +83,9 @@ export function lumber(scene: Scene, p: Palette, timber: Timber, needles: Textur
     q = new Quaternion(),
     turn = new Quaternion(),
     axis = new Vector3(),
-    dir = new Vector3()
+    dir = new Vector3(),
+    aim = new Vector3(),
+    across = new Vector3()
   function place(mesh: InstancedMesh, x: number, y: number, z: number, w: number, h: number, flip = 1) {
     if (mesh.count >= mesh.instanceMatrix.count) return
     m.rotation(q)
@@ -151,9 +153,16 @@ export function lumber(scene: Scene, p: Palette, timber: Timber, needles: Textur
       }
     }
     if (c.stage !== 'bolts') return
-    for (let i = 0; i < c.bolts; i++) {
-      const d = boltAt(i),
-        r = Math.max(0.075, t.r * (1 - 0.11 * i))
+    for (const i of c.lying) length(t, yaw, i)
+  }
+  // One sawn length, in the snow or on its way to the snowmobile.
+  function length(t: Trunk, yaw: number, i: number, lift?: Lift) {
+    const sin = Math.sin(yaw),
+      cos = Math.cos(yaw)
+    const shell = t.wood === 'birch' ? birch : bark
+    {
+      const d = boltAt(i)
+      let r = Math.max(0.075, t.r * (1 - 0.11 * i))
       const wiggle = 0.11 * Math.sin(i * 2.7 + t.x)
       const a = [d - 0.48, d + 0.48].map((k) => {
         const x = t.x - sin * k + cos * wiggle * (k - d),
@@ -161,9 +170,28 @@ export function lumber(scene: Scene, p: Palette, timber: Timber, needles: Textur
         return new Vector3(x, snow(x, z) + r * 0.55, z)
       })
       dir.copy(a[1]).sub(a[0])
-      const length = dir.length()
-      q.setFromUnitVectors(up, dir.multiplyScalar(1 / length))
+      let length = dir.length()
       const mid = a[0].lerp(a[1], 0.5)
+      dir.multiplyScalar(1 / length)
+      if (lift) {
+        // Picked up into both arms, then swung over onto the load.
+        const { up: rise, over } = lifting(lift.age)
+        const right = across.set(1, 0, 0)
+        if (timber.eyes) {
+          timber.eyes.localToWorld(aim.set(...carried))
+          timber.eyes.localToWorld(right.set(1, 0, 0)).sub(timber.eyes.position)
+        } else aim.copy(mid)
+        if (dir.dot(right) < 0) right.multiplyScalar(-1)
+        mid.lerp(aim, rise)
+        dir.lerp(right, rise).normalize()
+        const [x, y, z] = lift.goal
+        const span = Math.hypot(x - mid.x, z - mid.z)
+        mid.lerp(aim.set(x, y, z), over)
+        mid.y += (0.25 + 0.1 * span) * Math.sin(Math.PI * over)
+        r += (0.105 - r) * rise
+        length += (0.56 - length) * rise
+      }
+      q.setFromUnitVectors(up, dir)
       place(shell, mid.x, mid.y, mid.z, r, length)
       place(ends, mid.x, mid.y, mid.z, r, length + 0.004)
       place(ends, mid.x, mid.y, mid.z, r * 1.05, length + 0.004, -1)
@@ -191,7 +219,7 @@ export function lumber(scene: Scene, p: Palette, timber: Timber, needles: Textur
   return {
     // Returns true while a tree in the yard's shadow map is moving.
     update(time: number) {
-      const now = timber.cuts.map((c) => c.stage[0] + c.hits + c.bolts).join()
+      const now = timber.cuts.map((c) => c.stage[0] + c.hits + c.lying.join('')).join() + (timber.lifts.length ? time : '')
       const changed = now !== key
       let shadow = false
       const next = new Set<Cut>()
@@ -212,6 +240,7 @@ export function lumber(scene: Scene, p: Palette, timber: Timber, needles: Textur
         key = now
         for (const mesh of all) mesh.count = 0
         for (const c of timber.cuts) stage(c)
+        for (const l of timber.lifts) length(l.trunk, l.yaw, l.piece, l)
         for (const mesh of all) mesh.instanceMatrix.needsUpdate = true
       }
       return shadow

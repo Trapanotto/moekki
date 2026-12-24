@@ -7,7 +7,7 @@ import { Course, allKinds, allStars, charted, guestbook, hutlines, landed, lappe
 import { figures, gazed } from './stars.ts'
 import { chapters } from './library.ts'
 import { forestCabin } from './region.ts'
-import { notchHeight, recall } from './timber.ts'
+import { boltAt, notchHeight, recall, type Cut } from './timber.ts'
 import { Stay, bedside, dishes, idea, memories } from './life.ts'
 import { winter } from './almanac.ts'
 import { monitor, Resolution, FrameClock } from './budget.ts'
@@ -316,14 +316,23 @@ async function run() {
     }
   }
   wire()
+  const liftedFrom = (cut: Cut): [number, number, number] => {
+    const { trunk, yaw, piece } = world.timber.lifts.at(-1)!
+    const d = boltAt(piece)
+    const x = cut.trunk.x - Math.sin(yaw) * d,
+      z = trunk.z - Math.cos(yaw) * d
+    return [x, floor(x, z), z]
+  }
   world.timber.onEvent = (kind, cut, power) => {
     const { x, z, h, r } = cut.trunk
     const v = player.view
     const ground = floor(x, z)
     const range = Math.hypot(v.x - x, v.z - z)
-    audio?.event('tree-' + kind, kind === 'thud' ? power : 1)
+    if (kind === 'lift') audio?.handle('wood')
+    else audio?.event('tree-' + kind, kind === 'thud' ? power : 1)
     const along = (d: number) => [x - Math.sin(cut.yaw) * d, z - Math.cos(cut.yaw) * d] as const
-    if (kind === 'chop') {
+    if (kind === 'lift') world.burst('powder', ...liftedFrom(cut), 0.7)
+    else if (kind === 'chop') {
       world.burst('chips', x + Math.sin(v.yaw) * r, ground + notchHeight, z + Math.cos(v.yaw) * r, 1, v.yaw)
       if (cut.trunk.wood !== 'birch' || cut.hits < 3)
         world.burst('crown', x, ground + Math.min(h * 0.42, 3.6), z, cut.hits < 3 ? 1 : 0.45)
@@ -365,6 +374,10 @@ async function run() {
   const sledNear = () =>
     player.s.load < sledSize &&
     Math.hypot(player.sled.pose.x - player.view.x, player.sled.pose.z - player.view.z) < 11
+  const cargo = (): [number, number, number] => {
+    const { x, y, z, yaw } = player.sled.pose
+    return [x + Math.sin(yaw) * 1.06, y + 0.8, z + Math.cos(yaw) * 1.06]
+  }
   function dismounted() {
     const { x, z } = player.sled.pose
     if (!player.s.load || Math.hypot(x - yardX, z - yardZ) > 15) return
@@ -379,9 +392,9 @@ async function run() {
   }
   function chop() {
     const aim = treeInReach()
-    if (!aim) return
+    if (!aim || world.timber.lifts.length) return
     const hauling = aim.cut?.stage === 'bolts' && sledNear()
-    const result = world.timber.strike(aim, player.view.yaw, hauling || player.s.wood <= maxWood - 2)
+    const result = world.timber.strike(aim, player.view.yaw, hauling || player.s.wood <= maxWood - 2, hauling ? cargo() : undefined)
     if (result === 'full')
       toast(
         player.s.load >= sledSize

@@ -108,3 +108,22 @@ test('stumps and logs survive a save, while damaged entries are ignored', () => 
   assert.deepEqual(b.timber.serialize(), [])
   assert.equal(b.world.blocked(24, 24, b.s, false, true), true)
 })
+
+test('the length under the eyes is lifted, and the others stay', () => {
+  const { timber, settle } = forest()
+  while (!timber.moving) timber.strike(aimAt(timber), 0)
+  settle()
+  const [cut] = timber.cuts
+  const at = (d) => timber.aim(24 - Math.sin(cut.yaw) * d, 24 - Math.cos(cut.yaw) * d + 0.9, 0)
+  for (let i = 0; i < limbing; i++) timber.strike(at(2.2), 0)
+  const { piece } = at(1.84)
+  assert.equal(piece, 1)
+  timber.strike(at(1.84), 0, true, [20, 1, 20])
+  assert.ok(!cut.lying.includes(1) && cut.lying.includes(0))
+  assert.equal(cut.lying.length, cut.bolts)
+  assert.equal(timber.lifts.length, 1)
+  for (let i = 0; i < 40; i++) timber.update(0.05)
+  assert.equal(timber.lifts.length, 0)
+  // Looking at the gap picks the closest one that is left.
+  assert.notEqual(at(1.84).piece, 1)
+})

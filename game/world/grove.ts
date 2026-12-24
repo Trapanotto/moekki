@@ -745,16 +745,17 @@ export async function grove(
         // The lip holds most at the far edge. Deterministic clumps never
         // dance when an overlapping footprint is updated or a save reopens.
         ctx.fillStyle = '#ff351ad9'
-        for (let i = 0; i <= 16; i++) {
-          const f = i / 16
-          const k = Math.sin(74 * f + pt.x * 3 + pt.z * 6)
+        for (let i = 0; i <= 40; i++) {
+          const f = i / 40
+          // Long swells with a little grit instead of even teeth.
+          const k = 0.62 * Math.sin(8.3 * f + pt.x * 3 + pt.z * 6) + 0.38 * Math.sin(21 * f + pt.z * 5)
           for (const side of [-1, 1]) {
             ctx.beginPath()
             ctx.ellipse(
               side * (width + 0.61 + k * 0.46),
               start + (finish - start) * f,
               1.29 + 0.67 * k,
-              2.4,
+              1.5,
               0,
               0,
               2 * Math.PI,
@@ -762,7 +763,7 @@ export async function grove(
             ctx.fill()
           }
           ctx.beginPath()
-          ctx.ellipse(width * (f * 2 - 1), start - 0.7 + k * 0.54, 2.54, 1.73 + 0.86 * k, 0, 0, 2 * Math.PI)
+          ctx.ellipse(width * (f * 2 - 1), start - 0.7 + k * 0.54, 1.6, 1.73 + 0.86 * k, 0, 0, 2 * Math.PI)
           ctx.fill()
         }
         ctx.restore()

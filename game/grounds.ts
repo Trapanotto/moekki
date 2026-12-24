@@ -216,6 +216,7 @@ function firstHit(
 export class Grounds {
   solids: Box[] = []
   focusExtra?: (s: Evening) => readonly FocusTarget[]
+  timber?: { lifts: { age: number }[] }
   vehicle?: { target: FocusTarget; yaw: number; contains: (x: number, z: number) => boolean }
   private trees = new Map<number, Box[]>()
   // Partition distant trunks and boulders. The cottage tests stay local.
