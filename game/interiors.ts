@@ -39,7 +39,7 @@ export type Look = {
   size?: number
   glasses?: boolean
 }
-export type Pose = 'stand' | 'clasp' | 'sit' | 'mug' | 'table'
+export type Pose = 'stand' | 'push' | 'clasp' | 'sit' | 'mug' | 'table'
 export type Person = { name: string; look: Look; u: number; v: number; yaw: number; pose: Pose; seat?: number; lines?: string[] }
 export type Thing = { id: string; label: string; u: number; v: number; y: number; half: Point }
 export type Plan = {
@@ -439,7 +439,7 @@ for (const { house: h, people, things } of plans.values()) {
 }
 export const within = (id: string | undefined) => inner.get(id ?? '') ?? []
 // Out in the street: a family at the tree and somebody on the way home.
-type Passer = { name: string; look: Look; path: XZ[]; yaw?: number; box?: boolean; hours?: [number, number]; lines: string[] }
+type Passer = { name: string; look: Look; pose?: Pose; path: XZ[]; yaw?: number; box?: boolean; hours?: [number, number]; lines: string[] }
 export const street: Passer[] = [
   {
     name: 'Matti',
@@ -497,6 +497,22 @@ export const street: Passer[] = [
     lines: [
       'Oona · „Ich habe alle Kerzen gezählt! Es sind ' + lights + '. Mummo sagt, das stimmt.“',
       'Oona · „Man muss leise sein. Aber traurig muss man nicht sein, sagt Mummo.“',
+    ],
+  },
+  {
+    name: 'Reino',
+    look: { build: 'man', hair: 'hat', tint: '#bcb4a6', ...wool('#4a4f45', '#c98a2c', '#24262b'), wear: 'coat' },
+    pose: 'push',
+    path: [
+      [231.5, 43.2],
+      [216, 43.2],
+      [216, 44.3],
+      [231.5, 44.3],
+    ],
+    lines: [
+      'Reino · „Der Vorplatz muss frei sein, bevor die Glocken läuten. Es schneit schneller, als ich schiebe.“',
+      'Reino · „Mit der Lumikola trägt man nichts, man schiebt nur. Der Rücken dankt es.“',
+      'Reino · „Seit neunzehnhundertachtundsiebzig bin ich hier der Küster. Schnee lag jedes Jahr.“',
     ],
   },
 ]

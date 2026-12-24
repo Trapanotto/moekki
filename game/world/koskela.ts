@@ -32,7 +32,7 @@ import {
 } from '../village.ts'
 import type { Weather } from '../weather.ts'
 import { car, socketPost } from './car.ts'
-import { figure, rehearse, type Figure, type Pause } from './figure.ts'
+import { figure, rehearse, snowScoop, type Figure, type Pause } from './figure.ts'
 import { parcels, shelves } from './freight.ts'
 import { vapor } from './hearth.ts'
 import { interiors, type Opening } from './interior.ts'
@@ -345,6 +345,8 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
           const z = (ice() - 0.5) * (long + 0.8)
           const wet = Math.max(0, Math.sin(z * 2.1 + h.x + s) * 0.6 + Math.sin(z * 0.8 + h.z) * 0.55)
           const length = 0.04 + (0.1 + 0.78 * wet) * ice() ** 1.5
+          // None in front of the door, where the canopy catches the drops.
+          if (!front && Math.abs(Math.abs(z) - Math.abs(h.door)) < 1.5) continue
           if (length > 0.06) icicle(b, p, s * (span / 2 + over - 0.02 + 0.02 * ice()), top - over * Math.tan(pitch) - 0.06, z, length, 1.7)
         }
       }
@@ -749,6 +751,34 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     glow(scene, x, y + h * 0.45, z, 7, 0.2, 0xffa64a)
     bulbs.push({ x: x, y: y + 2.4, z: z - 2.6, halo: glow(scene, x, y + h * 1.03, z, 1.6, 0.5, 0xffd07a) })
   }
+  // Niilo and Oona built a snowman beside the tree.
+  {
+    const x = 210.7,
+      z = 44.9,
+      y = snow(x, z),
+      b = quarter(x, z)
+    b.oval(p.snow, x, y + 0.36, z, 0.5, 0.46, 0.49, 22)
+    b.oval(p.snow, x + 0.01, y + 0.98, z, 0.355, 0.34, 0.35, 20)
+    b.oval(p.snow, x, y + 1.43, z, 0.225, 0.222, 0.222, 18)
+    // It looks towards the street.
+    for (const s of [-1, 1]) {
+      b.oval(p.black, x + s * 0.075, y + 1.49, z - 0.2, 0.023, 0.026, 0.017, 7)
+      b.stick(p.bark, [x + s * 0.3, y + 1.06, z], [x + s * 0.72, y + 1.27 + 0.06 * s, z - 0.12], 0.016, 0.009, 6)
+      b.stick(p.bark, [x + s * 0.6, y + 1.21 + 0.04 * s, z - 0.085], [x + s * 0.68, y + 1.38, z - 0.05], 0.009, 0.005, 5)
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 4 - 0.5) * 1.5
+      b.oval(p.black, x + 0.105 * Math.sin(a), y + 1.375 - 0.035 * Math.cos(a), z - 0.205 + 0.02 * Math.abs(a), 0.013, 0.013, 0.01, 6)
+    }
+    for (const [i, h] of [1.16, 1.03, 0.9].entries()) b.oval(p.black, x + 0.012 * (i - 1), y + h, z - 0.33 - 0.012 * (i % 2), 0.024, 0.024, 0.017, 7)
+    const carrot = new SurfaceMaterial({ color: '#c8591c', roughness: 0.7 })
+    const nose = new ConeGeometry(0.028, 0.23, 9)
+    nose.rotateX(-half - 0.08)
+    b.add(nose, carrot, x, y + 1.43, z - 0.32)
+    // Somebody gave away a bucket for a hat.
+    b.pole(p.iron, x + 0.02, y + 1.71, z + 0.02, 0.165, 0.24, 0.07, -0.1, 0.125, 18)
+    grounds.solids.push({ x, z, w: 0.8, d: 0.8 } as (typeof grounds.solids)[0])
+  }
   settleGraves(grounds)
   const candles = graveyard(scene, p, set)
   // One real light among the offerings, the rest is painted on the snow.
@@ -795,7 +825,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     opacity: 0.55,
     depthWrite: false,
   })
-  const passers = street.map((person, i) => ({ person, i, figure: undefined as Figure | undefined, x: person.path[0][0], z: person.path[0][1], leg: 1, yaw: person.yaw ?? 0, stride: 0, pace: 0, out: false, placed: false, shadow: undefined as Mesh | undefined, box: person.box ? { x: 0, z: 0, w: 0, d: 0 } : undefined }))
+  const passers = street.map((person, i) => ({ person, i, figure: undefined as Figure | undefined, x: person.path[0][0], z: person.path[0][1], leg: 1, yaw: person.yaw ?? 0, stride: 0, pace: 0, out: false, placed: false, shadow: undefined as Mesh | undefined, scoop: undefined as Group | undefined, box: person.box ? { x: 0, z: 0, w: 0, d: 0 } : undefined }))
   for (const q of passers) {
     grounds.add(q.x, q.z, 0.4, 0.4)
     q.box = grounds.solids.at(-1)
@@ -890,11 +920,12 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
           x: q.x,
           z: q.z,
           first: q.person.look.sack,
-          work: settle(q.person.look, 'stand', 0, (f) => {
+          work: settle(q.person.look, q.person.pose ?? 'stand', 0, (f) => {
             q.figure = f
             q.shadow = new Mesh(underfoot, dusk)
             q.shadow.renderOrder = 1
             f.root.add(q.shadow)
+            if (q.person.pose === 'push') f.root.add((q.scoop = snowScoop(p.snow)))
             scene.add(f.root)
           }),
         })
@@ -948,6 +979,12 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
         c = Math.cos(q.yaw)
       q.shadow!.rotation.set(-Math.atan(ex * s + ez * c), 0, Math.atan(ex * c - ez * s))
       q.shadow!.position.y = 0.035
+      // The tray glides on the snow in front of the feet.
+      if (q.scoop) {
+        const ahead = snow(q.x + s, q.z + c) - ground
+        q.scoop.rotation.x = -Math.atan(ahead)
+        q.scoop.position.y = 0.045
+      }
       const pos = streetTargets[q.i].pos
       const tall = 1.62 * q.figure.root.scale.x
       pos[0] = q.x

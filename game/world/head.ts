@@ -49,7 +49,7 @@ export const eye = { x: 0.0315, y: 0.098, z: 0.0655, r: 0.0121 }
 const squeeze = (y: number, long: number) => (y < 0.098 ? 0.098 - (0.098 - y) / long : y)
 
 // Lips reach out to below the pupils' inner edge, those of children less far.
-const mouth = (t: Traits) => 1.13 - 0.17 * t.child
+export const mouth = (t: Traits) => 1.13 - 0.17 * t.child
 // Half height of the open eye above and below its middle line.
 const slit = (u: number, t: Traits): [number, number] => {
   // u runs from the inner to the outer corner.

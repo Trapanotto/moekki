@@ -1,12 +1,12 @@
 // People, modelled as signed distances and turned into one smooth skin per
 // limb. The limbs overlap inside sleeves and trousers, so every pose keeps
 // its joints closed without weights.
-import { BoxGeometry, BufferAttribute, CanvasTexture, DoubleSide, Geometry, Group, Mesh, RepeatWrapping, SurfaceMaterial, coarser, standIn, within } from '../engine/index.ts'
+import { BoxGeometry, CylinderGeometry, BufferAttribute, CanvasTexture, DoubleSide, Geometry, Group, Material, Mesh, RepeatWrapping, SurfaceMaterial, Vector3, Vector4, coarser, standIn, within } from '../engine/index.ts'
 import { painted } from './kit.ts'
 import type { Look, Pose } from '../interiors.ts'
 import { ease } from '../region.ts'
-import { aged, frames, fingers, knitOf, linear as rgb, pictured, portraitSize, seedOf, shapes, skinned, type Knit, type Skin, type Slot } from './anatomy.ts'
-import { eye, type V } from './head.ts'
+import { aged, frames, fingers, knitOf, traits, linear as rgb, pictured, portraitSize, seedOf, shapes, skinned, type Knit, type Skin, type Slot } from './anatomy.ts'
+import { eye, mouth, type V } from './head.ts'
 import WorkerThread from './figureWorker.ts?worker&inline'
 
 const { hypot, max, min, sin, cos, abs, atan2, exp } = Math
@@ -300,17 +300,50 @@ function materials() {
   locks = new SurfaceMaterial({ map, bumpMap: map, bumpScale: 0.0022, vertexColors: true, roughness: 0.55 })
 }
 
-const portraits = new Map<string, SurfaceMaterial>()
+type Voice = { value: Vector4 }
+const voices = new Map<string, Voice>()
+const silent: Voice = { value: new Vector4(0, 1, 0, 1) }
 // Light enters the skin and leaves it a little further on, mostly red. The
 // edge of a shadow gets warm and thin parts never turn grey.
 // Hair shares the shader: there it passes between the strands.
 const alive =
-  (hair: number): SurfaceMaterial['customize'] =>
+  (hair: number, voice = silent): SurfaceMaterial['customize'] =>
   (s) => {
     s.uniforms.strandy = { value: hair }
+    // How far the mouth is open, its half width, the height of the line
+    // between the lips and how much shorter than an adult the face is.
+    s.uniforms.voice = voice
+    s.vertexShader =
+      'uniform vec4 voice;\n' +
+      s.vertexShader.replace(
+        '/*deform*/',
+        `/*deform*/
+        if(voice.x>0.&&transformed.z>-.02){
+          float q=min(1.,abs(transformed.x)/voice.y);
+          float below=voice.z+voice.w*(.0008*cos(q*5.5)+.0014*q*q)-transformed.y;
+          if(below>.0004){
+            float gap=(1.-q*q)*smoothstep(.045,.06,transformed.z)*.0085;
+            float jaw=.006*smoothstep(-.02,.06,transformed.z)*smoothstep(-.035,-.008,transformed.y);
+            transformed.y-=voice.x*mix(gap,jaw,smoothstep(.002,.02,below));
+          }
+        }`,
+      )
     s.fragmentShader =
-      'uniform float strandy;\n' +
+      'uniform float strandy;uniform vec4 voice;\n' +
       s.fragmentShader
+        .replace(
+          '/*pigment*/',
+          `/*pigment*/
+          if(voice.x>0.){
+            // The stretched skin between the lips is the dark of the mouth.
+            vec2 at=vec2(abs(st.x-.5)*.2,st.y*.25-.05);
+            float q=at.x/voice.y;
+            float below=voice.z+voice.w*(.0008*cos(q*5.5)+.0014*q*q)-at.y;
+            float inside=smoothstep(.0001,.0005,below)*smoothstep(.0021,.0015,below)*smoothstep(1.,.8,q)*smoothstep(0.,.18,voice.x);
+            float teeth=smoothstep(.0009,.0006,below)*smoothstep(.72,.5,q)*smoothstep(.25,.6,voice.x);
+            diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.028,.008,.007),vec3(.34,.31,.27),teeth),inside);
+          }`,
+        )
         .replace('lightSum.directDiffuse+=flux*(.3183099*nl)*albedo;', 'lightSum.directDiffuse+=flux*.3183099*albedo*(nl+(1.-nl)*(1.-strandy)*vec3(.16,.045,.022)*smoothstep(0.,.12,nl));')
         .replace('/*response*/', 'lightSum.indirectDiffuse*=mix(vec3(1.12,1.,.95),vec3(1.55),strandy);\n lightSum.directDiffuse/=1.+mix(.95,.35,strandy)*lightSum.directDiffuse;\n /*response*/')
   }
@@ -327,18 +360,80 @@ export function rehearse(scene: Group) {
     scene.add(o)
   }
 }
-function complexionOf(key: string, image: Uint8ClampedArray) {
-  let m = portraits.get(key)
-  if (m) return m
+const portraits = new Map<string, SurfaceMaterial>()
+// Whoever is built a second time gets the same skin and the same voice back.
+function complexionOf(key: string, image: Uint8ClampedArray, voice: Voice) {
+  const known = portraits.get(key)
+  if (known) return known
   const map = painted(portraitSize, portraitSize, (c) => {
     const d = c.createImageData(portraitSize, portraitSize)
     d.data.set(image)
     c.putImageData(d, 0, 0)
   })
-  m = new SurfaceMaterial({ map, vertexColors: true, roughness: 0.47, bumpMap: pore, bumpScale: 0.0003 })
-  m.customize = alive(0)
+  const m = new SurfaceMaterial({ map, vertexColors: true, roughness: 0.47, bumpMap: pore, bumpScale: 0.0003 })
+  m.customize = alive(0, voice)
   portraits.set(key, m)
   return m
+}
+
+// A lumikola: a wide tray of sheet metal that slides on the snow, pushed at
+// a bar of steel tube. The feet stand at the origin, +z is ahead.
+export function snowScoop(snow: Material) {
+  const g = new Group()
+  const steel = new SurfaceMaterial({ color: '#8f3a22', roughness: 0.42, metalness: 0.35 }),
+    tube = new SurfaceMaterial({ color: '#2b2f33', roughness: 0.38, metalness: 0.7 })
+  const plate = (w: number, h: number, d: number, x: number, y: number, z: number, rx: number, m = steel) => {
+    const o = new Mesh(new BoxGeometry(w, h, d), m)
+    o.position.set(x, y, z)
+    o.rotation.x = rx
+    o.castShadow = o.receiveShadow = true
+    g.add(o)
+  }
+  const rod = (a: V, b: V, r = 0.0135) => {
+    const l = hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    const o = new Mesh(new CylinderGeometry(r, r, l, 10), tube)
+    o.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+    o.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3((b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l))
+    o.castShadow = true
+    g.add(o)
+  }
+  // The tray turns up at the back in five steps.
+  let y = 0.035,
+    z = 1.24
+  for (const [l, rise] of [[0.36, 0], [0.12, 0.35], [0.11, 0.75], [0.11, 1.1], [0.13, 1.3]]) {
+    plate(0.74, 0.008, l + 0.008, 0, y + (l / 2) * sin(rise), z - (l / 2) * cos(rise), rise)
+    y += l * sin(rise)
+    z -= l * cos(rise)
+  }
+  for (const s of [-1, 1]) {
+    plate(0.007, 0.1, 0.46, s * 0.37, 0.085, 0.99, 0)
+    plate(0.007, 0.2, 0.22, s * 0.37, 0.2, 0.78, 0.12)
+    rod([s * 0.3, 0.12, 0.76], [s * 0.3, 0.5, 0.6])
+    rod([s * 0.3, 0.5, 0.6], [s * 0.27, 1.0, 0.47])
+  }
+  rod([-0.27, 1.0, 0.47], [0.27, 1.0, 0.47], 0.0165)
+  rod([-0.3, 0.5, 0.6], [0.3, 0.5, 0.6], 0.011)
+  // The snow it has gathered.
+  const heap = new BoxGeometry(0.71, 0.3, 0.56, 34, 5, 28)
+  const { position, uv } = heap.attributes
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      z = position.getZ(i),
+      u = x / 0.355,
+      v = z / 0.28
+    // Lumps lie on a mound that leans against the back of the tray.
+    const mound = (1 - u ** 4) ** 0.5 * max(0, 1 - max(0, v) ** 3) ** 0.7
+    const lumps = 0.028 * sin(x * 23 + 2 * sin(z * 19)) * sin(z * 27 + 1.7) + 0.013 * sin(x * 61 + z * 13) * sin(z * 57 - x * 21) + 0.006 * sin(x * 127) * sin(z * 119)
+    const up = (position.getY(i) + 0.15) / 0.3
+    position.setXYZ(i, x, up * max(0, mound * (0.15 - 0.075 * v + lumps)), z)
+    uv.setXY(i, x * 0.63 + 0.3 * up, z * 0.63 + 0.3 * up)
+  }
+  heap.computeVertexNormals()
+  const o = new Mesh(heap, snow)
+  o.position.set(0, 0.045, 0.94)
+  o.castShadow = o.receiveShadow = true
+  g.add(o)
+  return g
 }
 
 export type Figure = {
@@ -474,6 +569,9 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
   neck.scale.setScalar(f.head)
   const visage = yield* skinOf('face')
   const picture = yield* skinOf('tint')
+  const who = traits(look)
+  const voice: Voice = voices.get(plan.tint!.key) ?? { value: new Vector4(0, 0.0262 * mouth(who), 0.098 - 0.0696 * who.long, who.long) }
+  voices.set(plan.tint!.key, voice)
   {
     const g = yield* dress(visage, () => plain)
     const uv = g.attributes.uv
@@ -483,7 +581,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       const behind = ease((-0.008 - z) / 0.022)
       uv.setXY(i, ...pictured(x, y + (0.15 + 0.12 * (y - 0.05) - y) * behind))
     }
-    part(g, complexionOf(plan.tint!.key, picture.image!), neck)
+    part(g, complexionOf(plan.tint!.key, picture.image!, voice), neck)
   }
   yield
   const hairy = (s: Skin, dark: number): Geometry => {
@@ -566,6 +664,11 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       [[0.07, 0.22, -0.075], -0.3],
       [[0.03, -0.25, 0.07], -0.38],
     ],
+    // Both hands at the bar of the snow scoop.
+    push: [
+      [[-0.62, 0.1, -0.03], -0.52],
+      [[-0.62, -0.1, 0.03], -0.52],
+    ],
     clasp: [
       [[0.06, 0.72, -0.12], -1.44],
       [[0.0, -0.64, 0.12], -1.4],
@@ -610,7 +713,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     ease2 = pose === 'sit' ? 0.07 * ((seed % 11) / 5 - 1) : 0
   const lean = seed % 2 ? 1 : -1
   // Whoever waits in the cold puts the hands into the pockets.
-  const pockets = sleeve && !look.sack && look.build !== 'child' && seed % 3 !== 0
+  const pockets = sleeve && pose !== 'push' && !look.sack && look.build !== 'child' && seed % 3 !== 0
   // Some look more sleepily into the world than others.
   const heavy = -0.42
   let glance = 0,
@@ -631,6 +734,9 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     pitch += ((seen ? max(-0.5, min(0.42, toward.pitch)) : 0.05) - pitch) * k
     lively += (Number(talking === true) - lively) * k
     song += (Number(talking === 'song') - song) * k
+    // Syllables of different length. Singers hold the vowels.
+    const talk = max(0, 0.18 + 0.55 * sin(12.7 * t + 2.2 * sin(3.1 * t + phase)) + 0.35 * sin(7.1 * t + phase))
+    voice.value.x = min(1, lively * talk + song * (0.4 + 0.3 * sin((t * Math.PI) / 0.54) ** 2)) * (look.beard ? 0.7 : 1)
     const nod = lively * 0.045 * sin(t * 5.3)
     // Singers lift the chin and sway with the bars, all of them together.
     const bar = sin((t * Math.PI) / 2.16)
@@ -695,15 +801,15 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
         elbow.rotation.set(-1.52 * v + e * (1 - v), 0, 0)
         continue
       }
-      const tell = s > 0 && pose !== 'mug' ? lively : 0
+      const tell = s > 0 && pose !== 'mug' && pose !== 'push' ? lively : 0
       const sip = pose === 'mug' && s > 0 ? ease((sin(0.23 * t + phase) - 0.86) / 0.1) : 0
       shoulder.rotation.set(
-        a + s * ease2 + 0.012 * breath + 0.42 * walk * s - tell * (0.1 + 0.12 * sin(t * 2.7)) - 0.42 * sip,
+        a + s * ease2 + 0.012 * breath + (pose === 'push' ? 0.02 : 0.42) * walk * s - tell * (0.1 + 0.12 * sin(t * 2.7)) - 0.42 * sip,
         b + tell * 0.35,
         c + 0.04 * tell + (look.sack ? 0.2 * s : 0),
         'YXZ',
       )
-      elbow.rotation.set(e - 1.6 * s * ease2 - tell * (0.2 + 0.24 * sin(t * 3.4 + 1)) - 0.62 * sip - 0.2 * abs(walk), 0, 0)
+      elbow.rotation.set(e - 1.6 * s * ease2 - tell * (0.2 + 0.24 * sin(t * 3.4 + 1)) - 0.62 * sip - (pose === 'push' ? 0.02 : 0.2) * abs(walk), 0, 0)
       if (cup && s > 0) cup.rotation.x = -shoulder.rotation.x - elbow.rotation.x - 0.75 * sip
     }
     blink -= dt
