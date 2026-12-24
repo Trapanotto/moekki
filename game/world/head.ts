@@ -48,12 +48,14 @@ export const eye = { x: 0.0315, y: 0.098, z: 0.0655, r: 0.0121 }
 // Children keep the skull of an adult over a small, short face.
 const squeeze = (y: number, long: number) => (y < 0.098 ? 0.098 - (0.098 - y) / long : y)
 
+// Lips reach out to below the pupils' inner edge, those of children less far.
+const mouth = (t: Traits) => 1.13 - 0.17 * t.child
 // Half height of the open eye above and below its middle line.
 const slit = (u: number, t: Traits): [number, number] => {
   // u runs from the inner to the outer corner.
   if (u <= 0 || u >= 1) return [0, 0]
-  const up = 0.0049 * t.open * (4 * u * (1 - u)) ** 0.62 * (1.06 - 0.2 * u),
-    down = 0.0044 * (4 * u * (1 - u)) ** 0.8 * (0.86 + 0.26 * u)
+  const up = 0.0044 * t.open * (4 * u * (1 - u)) ** 0.62 * (1.06 - 0.2 * u),
+    down = 0.0043 * (4 * u * (1 - u)) ** 0.8 * (0.86 + 0.26 * u)
   return [up, down]
 }
 const corners = [-0.0134, 0.0142] as const
@@ -90,7 +92,7 @@ export function head(t: Traits): Field {
     // Cheekbone and the flesh below it.
     d = mixed(d, limb(s, y, z, [0.0435, 0.0755, 0.0555], [0.0675, 0.084, 0.004], 0.01 + 0.0012 * f, 0.0075), 0.022)
     d = mixed(d, egg(s - 0.036, y - 0.059, z - 0.048, 0.0205 * t.cheek, 0.0235 * t.cheek, 0.0225 * t.cheek), 0.026)
-    if (old > 0.5) d = mixed(d, egg(s - 0.042, y - 0.02, z - 0.043, 0.014, 0.016, 0.018), 0.02)
+    if (old > 0.5) d = mixed(d, egg(s - 0.042, y - 0.02, z - 0.043, 0.012, 0.015, 0.016), 0.022)
     // The temple runs smoothly from the cheekbone to the forehead.
     d = mixed(d, egg(s - 0.05, y - 0.112, z - 0.022, 0.0185, 0.026, 0.028), 0.024)
     // Everything finer sits in front. The back of the head skips it.
@@ -114,19 +116,21 @@ export function head(t: Traits): Field {
     // Philtrum.
     d = carved(d, limb(x, y, z, [0, 0.0475, 0.092], [0, 0.0378, 0.0945], 0.0016), 0.006)
     // Lips. The upper one has a bow, the lower one two soft pads.
-    const l = t.lips
-    d = mixed(d, limb(m, y, z, [0.0062, 0.0335, 0.0834], [0.0242, 0.0303, 0.0738], 0.0036 * l, 0.0011), 0.006)
+    const l = t.lips,
+      q = s / mouth(t),
+      mq = m / mouth(t)
+    d = mixed(d, limb(mq, y, z, [0.0062, 0.0335, 0.0834], [0.0242, 0.0303, 0.0738], 0.0036 * l, 0.0011), 0.006)
     d = mixed(d, egg(x, y - 0.032, z - 0.0846, 0.0052, 0.0034 * l, 0.0044), 0.004)
-    d = mixed(d, limb(m, y, z, [0.0075, 0.0228, 0.0816], [0.0222, 0.0287, 0.074], 0.0044 * l, 0.0011), 0.006)
-    const rim = 0.0284 + 0.0008 * cos(s * 210) - 6 * (0.0002 - s * s * 0.12) * (1 - f) * 0.15
+    d = mixed(d, limb(mq, y, z, [0.0075, 0.0226, 0.0816], [0.0222, 0.0287, 0.074], 0.005 * l, 0.0011), 0.006)
+    const rim = 0.0284 + 0.0008 * cos(q * 210) - 6 * (0.0002 - q * q * 0.12) * (1 - f) * 0.15
     const depth = 0.09 - 17 * s * s
-    d = carved(d, limb(s, y - rim, z - depth, [0, 0, 0.004], [0.0262, 0.0014, 0.001], 0.0005), 0.003)
-    d = carved(d, hypot(s - 0.0278, y - 0.0302, z - 0.077) - 0.0014, 0.007)
+    d = carved(d, limb(q, y - rim, z - depth, [0, 0, 0.004], [0.0262, 0.0014, 0.001], 0.0005), 0.003)
+    d = carved(d, hypot(q - 0.0275, y - 0.0302, z - 0.077) - 0.0005, 0.0045)
     // The fold under the lower lip.
-    d = carved(d, limb(m, y, z, [0, 0.0125, 0.0898], [0.013, 0.0138, 0.0858], 0.0022), 0.012)
+    d = carved(d, limb(m, y, z, [0, 0.0125, 0.0898], [0.013, 0.0138, 0.0858], 0.0018), 0.009)
     // From the nose to the corner of the mouth.
-    const fold = 0.0004 + 0.0016 * old
-    d = carved(d, limb(s, y, z, [0.0195, 0.0575, 0.083], [0.0305, 0.0335, 0.0785], fold), 0.0075 + 0.004 * old)
+    const fold = 0.0002 + 0.0007 * old - 0.0002 * c
+    d = carved(d, limb(s, y, z, [0.0195, 0.0575, 0.083], [0.0305, 0.0335, 0.0785], fold), 0.0055 + 0.003 * old - 0.002 * c)
     if (old > 0.3) d = carved(d, limb(s, y, z, [0.024, 0.0835, 0.0772], [0.04, 0.0825, 0.0705], 0.0001, 0.0002), 0.0045)
 
     }
@@ -198,7 +202,7 @@ const blend = (a: V, b: V, t: number): V => [a[0] + (b[0] - a[0]) * t, a[1] + (b
 const bell = (v: number, w: number) => exp(-((v / w) ** 2))
 
 // Colour of the skin at a point of the face, in linear light.
-export function complexion(t: Traits, skin: V, hair: V, cold: number, seed: number, beard = 0) {
+export function complexion(t: Traits, skin: V, hair: V, cold: number, seed: number, beard = 0, scalp?: (s: number) => number) {
   const f = t.female,
     old = t.age
   return (x: number, y0: number): V => {
@@ -228,6 +232,11 @@ export function complexion(t: Traits, skin: V, hair: V, cold: number, seed: numb
       c = blend(c, blend(hair, [0.012, 0.008, 0.007], 0.75), lash)
       c = blend(c, blend(hair, [0.05, 0.03, 0.025], 0.6), 0.35 * inside * bell(y - line.bottom + 0.0009, 0.0007))
     }
+    // Roots of the hair darken the skin before the first locks begin.
+    if (scalp) {
+      const over = y - scalp(s) + 0.006 * (grain(x * 420 + seed, y * 90) - 0.5)
+      c = blend(c, blend(skin, hair, 0.86), 0.92 * step(-0.004, 0.011, over))
+    }
     // Roots of a beard under the skin, and the shadow below the brows.
     if (beard) {
       const jaw = step(0.034 + 1.25 * max(0, s - 0.03), 0.022 + 1.25 * max(0, s - 0.03), y) * step(-0.035, -0.018, y),
@@ -236,20 +245,23 @@ export function complexion(t: Traits, skin: V, hair: V, cold: number, seed: numb
     }
     const arch = 0.1148 + 0.005 * sin(min(1, max(0, (s - 0.0115) / 0.0385) * 1.25) * 2.1) - 0.0045 * step(0.62, 1, (s - 0.0115) / 0.0385)
     c = blend(c, blend(skin, hair, 0.75), 0.42 * step(0.009, 0.015, s) * step(0.052, 0.044, s) * bell(y - arch, 0.003 * (f > 0.5 ? 0.75 : 1.1)))
+    const q = s / mouth(t)
     // Lips, with a soft edge and fine lines across.
-    const bow = 0.0386 + 0.0011 * cos(min(1, s / 0.0075) * 3.1416 + 3.1416) * 1 - 0.009 * (s / 0.0265) ** 2.1
-    const pad = 0.0172 + 0.0124 * (s / 0.0265) ** 2.4
+    const bow = 0.0386 + 0.0011 * cos(min(1, q / 0.0075) * 3.1416 + 3.1416) - 0.009 * (q / 0.0265) ** 2.1
+    const pad = 0.0172 + 0.0124 * (q / 0.0265) ** 2.4
     const lipTop = (0.0287 + (bow - 0.0287) * (0.55 + 0.45 * t.lips)),
       lipLow = 0.0287 - (0.0287 - pad) * (0.6 + 0.4 * t.lips)
-    const lip = step(-0.0009, 0.0011, min(lipTop - y, y - lipLow)) * step(0.0272, 0.0245, s)
+    const lip = step(-0.0009, 0.0011, min(lipTop - y, y - lipLow)) * step(0.0272, 0.0245, q)
     const rose: V = f > 0.5 ? [0.47, 0.17, 0.15] : [0.44, 0.19, 0.155]
-    c = blend(c, blend(rose, [0.36, 0.13, 0.12], 0.5 * grain(x * 900, y * 160 + seed)), lip * (0.44 + 0.12 * f - 0.14 * old))
+    c = blend(c, blend(rose, [0.36, 0.13, 0.12], 0.5 * grain(x * 900, y * 160 + seed)), lip * (0.5 + 0.16 * f - 0.14 * old))
     // The line between the lips, darkest at the corners.
-    c = blend(c, [0.09, 0.025, 0.022], 0.85 * bell(y - 0.0284 - 0.0008 * cos(s * 210) - 0.0014 * (s / 0.0262) ** 2, 0.0009) * step(0.0285, 0.0245, s))
+    c = blend(c, [0.09, 0.025, 0.022], 0.85 * bell(y - 0.0284 - 0.0008 * cos(q * 210) - 0.0014 * (q / 0.0262) ** 2, 0.001) * step(0.0285, 0.0245, q))
     c = blend(c, [0.16, 0.06, 0.05], 0.8 * bell(s - 0.0062 * t.nose, 0.0026) * bell(y - 0.0505, 0.0016))
     // Freckles and the spots of old age.
     const dots = grain(x * 340 + 3 * seed, y * 340)
     c = blend(c, [skin[0] * 0.62, skin[1] * 0.42, skin[2] * 0.33], (0.2 + 0.3 * old) * step(0.06, 0.05, s) * step(0.78, 1, dots) * step(0.03, 0.06, y))
-    return c
+    // The chin keeps light from the throat.
+    const throat = 1 - 0.34 * step(0.002, -0.026, y0)
+    return [c[0] * throat, c[1] * throat * (0.94 + 0.06 * throat), c[2] * throat]
   }
 }

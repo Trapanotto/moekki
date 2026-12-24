@@ -5,7 +5,7 @@ import { BoxGeometry, BufferAttribute, CanvasTexture, DoubleSide, Geometry, Grou
 import { painted } from './kit.ts'
 import type { Look, Pose } from '../interiors.ts'
 import { ease } from '../region.ts'
-import { aged, frames, linear as rgb, pictured, portraitSize, seedOf, shapes, skinned, type Skin, type Slot } from './anatomy.ts'
+import { aged, frames, fingers, knitOf, linear as rgb, pictured, portraitSize, seedOf, shapes, skinned, type Knit, type Skin, type Slot } from './anatomy.ts'
 import { eye, type V } from './head.ts'
 import WorkerThread from './figureWorker.ts?worker&inline'
 
@@ -123,7 +123,6 @@ function felt() {
   return (loden = new SurfaceMaterial({ map, bumpMap: map, bumpScale: 0.0011, vertexColors: true, roughness: 0.97 }))
 }
 // One turn around the body by 80 cm of height, stitch by stitch.
-type Knit = 'yoke' | 'sleeve' | 'plain' | 'stripes' | 'cardigan'
 function* knitted(top: string, accent: string, style: Knit): Generator<void, SurfaceMaterial> {
   const yoke = style === 'yoke'
   const key = top + accent + style
@@ -313,7 +312,7 @@ const alive =
       'uniform float strandy;\n' +
       s.fragmentShader
         .replace('lightSum.directDiffuse+=flux*(.3183099*nl)*albedo;', 'lightSum.directDiffuse+=flux*.3183099*albedo*(nl+(1.-nl)*(1.-strandy)*vec3(.16,.045,.022)*smoothstep(0.,.12,nl));')
-        .replace('/*response*/', 'lightSum.indirectDiffuse*=mix(vec3(1.24,1.12,1.07),vec3(1.55),strandy);\n lightSum.directDiffuse/=1.+mix(.5,.35,strandy)*lightSum.directDiffuse;\n /*response*/')
+        .replace('/*response*/', 'lightSum.indirectDiffuse*=mix(vec3(1.12,1.,.95),vec3(1.55),strandy);\n lightSum.directDiffuse/=1.+mix(.95,.35,strandy)*lightSum.directDiffuse;\n /*response*/')
   }
 // The shader of skin and hair is linked behind the loading bar. Otherwise the
 // first person in sight would hold up the picture.
@@ -384,7 +383,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
   }
   const chest = new Group()
   body.add(chest)
-  const style: Knit = look.build === 'child' ? (seed % 2 ? 'yoke' : 'stripes') : (['yoke', 'cardigan', 'plain', 'cardigan', 'stripes'] as const)[seed % 5]
+  const style = knitOf(look)
   const knit = yield* knitted(look.top, look.accent, style),
     sleeves = yield* knitted(look.top, look.accent, style === 'cardigan' ? 'plain' : style === 'yoke' ? 'sleeve' : style)
   if (jumper) {
@@ -397,7 +396,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
         // Edges run softly between two corners of the net.
         const edge = (d: number) => ease(0.5 + d / 0.009)
         const collar = min(y - 0.45, 0.104 - hypot(x, z + 0.01))
-        if (look.wear === 'robe') return blend(top, accent, edge(collar - 0.014))
+        if (look.wear === 'robe') return blend(top, [0.42, 0.42, 0.42], edge(collar - 0.014))
         if (look.sack) {
           // White fur along the opening and the hem, a broad belt.
           if (y > 0.028 && y < 0.082) return z > 0 && abs(x) < 0.032 ? [0.62, 0.42, 0.14] : [0.02, 0.016, 0.014]
@@ -424,6 +423,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       button.scale.set(1, 1, 0.42)
     }
   }
+  if (plan.collar) part(yield* dress(yield* skinOf('collar'), () => [0.43, 0.445, 0.46]), cloth, chest)
   if (look.sack) {
     const burlap = rgb('#8a6a42')
     const load = yield* skinOf('sack')
@@ -448,11 +448,11 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     a.scale.set(1, f.arm, 1)
     const wrist = -0.237
     for (const b of [
-      part(yield* dress(cut(lower, (y) => y >= wrist), () => (jumper ? plain : top), sleeve ? 1 : 1 / 4), jumper ? sleeves : sleeve && !look.sack ? felt() : cloth, elbow),
+      part(yield* dress(sleeve ? cut(lower, (y) => y >= wrist) : lower, () => (jumper ? plain : top), sleeve ? 1 : 1 / 4), jumper ? sleeves : sleeve && !look.sack ? felt() : cloth, elbow),
       // Nobody goes out without mittens.
       sleeve
         ? part(yield* dress(cut(lower, (y) => y < wrist), (_x, y) => (look.sack ? [0.05, 0.035, 0.025] : y > -0.265 ? accent : blend(accent, legs, 0.35))), look.sack ? cloth : felt(), elbow)
-        : part(yield* dress(cut(lower, (y) => y < wrist), (_x, y) => blend(skin, [0.62, 0.2, 0.13], y < -0.32 ? 0.28 : 0.1)), flesh, elbow),
+        : part(yield* dress(yield* skinOf(s > 0 ? 'handRight' : 'handLeft'), handPaint(skin, plan[s > 0 ? 'handRight' : 'handLeft']!.key, seed)), flesh, elbow),
     ])
       b.scale.set(s * f.arm, f.arm, f.arm)
     arms.push({ shoulder, elbow, s })
@@ -498,7 +498,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     g.index = new BufferAttribute(s.index, 1)
     return g
   }
-  part(hairy(yield* skinOf('hair'), 0.95), under, neck)
+  part(hairy(yield* skinOf('hair'), 0.62), under, neck)
   within(part(hairy(yield* skinOf('locks'), 1.75), strands, neck), look.beard === 'long' ? 45 : 15)
   yield
   if (plan.hat)
@@ -522,9 +522,9 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     const ball = joint(neck, s * eye.x, eye.y, eye.z)
     part(sphere(eye.r, 56, 44, (a, b) => {
       if (a < 0.19) return [0.004, 0.004, 0.005]
-      if (a < 0.485) {
+      if (a < 0.53) {
         const spoke = 0.72 + 0.34 * sin(b * 23 + 3 * sin(b * 7)) * sin(b * 41 + a * 9)
-        const light = blend(blend(iris, [0.24, 0.13, 0.05], 0.35 * (1 - ease((a - 0.2) / 0.1))), [0.008, 0.01, 0.014], ease((a - 0.42) / 0.06))
+        const light = blend(blend(iris, [0.24, 0.13, 0.05], 0.35 * (1 - ease((a - 0.2) / 0.1))), [0.008, 0.01, 0.014], ease((a - 0.465) / 0.06))
         return [light[0] * spoke, light[1] * spoke, light[2] * spoke]
       }
       const vein = 0.06 * max(0, sin(b * 9 + 4 * sin(a * 7)))
@@ -604,6 +604,10 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
   }
   book.visible = false
   let risen = 0
+  // Nobody sits or holds the head quite like the neighbour.
+  const slouch = sitting ? 0.03 + 0.025 * (seed % 5) : 0,
+    tilt = 0.035 * ((seed % 7) / 3 - 1),
+    ease2 = pose === 'sit' ? 0.07 * ((seed % 11) / 5 - 1) : 0
   const lean = seed % 2 ? 1 : -1
   // Whoever waits in the cold puts the hands into the pockets.
   const pockets = sleeve && !look.sack && look.build !== 'child' && seed % 3 !== 0
@@ -632,7 +636,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     const bar = sin((t * Math.PI) / 2.16)
     // Shoulders tilt against the hips.
     chest.rotation.z = sitting || stride !== undefined ? 0 : 0.03 * lean
-    neck.rotation.set(-pitch * (1 - 0.7 * song) + nod - song * (0.1 + 0.04 * sin((t * Math.PI) / 1.08)), yaw * (1 - 0.6 * song), idle * 0.25 + lively * 0.04 * sin(t * 2.1) + song * 0.07 * bar, 'YXZ')
+    neck.rotation.set(-pitch * (1 - 0.7 * song) - 0.85 * slouch * (1 - risen) + nod - song * (0.1 + 0.04 * sin((t * Math.PI) / 1.08)), yaw * (1 - 0.6 * song), tilt + idle * 0.25 + lively * 0.04 * sin(t * 2.1) + song * 0.07 * bar, 'YXZ')
     // Breath lifts the chest and the shoulders a little.
     const breath = sin(t * 1.45 + phase)
     const stout = look.sack ? 1.06 : 1
@@ -660,7 +664,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       risen += Math.sign(wish - risen) * min(abs(wish - risen), dt / (1.5 + 0.35 * sin(phase * 7)))
       const u = ease(risen),
         a = folded * (1 - u),
-        lean = 0.5 * sin(Math.PI * u) * (1 - 0.4 * u)
+        lean = 0.5 * sin(Math.PI * u) * (1 - 0.4 * u) + slouch * (1 - u)
       body.position.y = seated + (upright - seated) * u
       // The feet stay where they are. The hips come over them.
       body.position.z = 0.42 * f.leg * (sin(folded) - sin(a)) - 0.12 * sin(Math.PI * u)
@@ -674,8 +678,8 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     for (const { shoulder, elbow, s } of arms) {
       const [[a, b, c], e] = rest[pose][s < 0 ? 0 : 1]
       if (pockets && stride === undefined && !(s > 0 && lively > 0.3)) {
-        shoulder.rotation.set(0.36 + 0.01 * breath, -s * 0.78, s * 0.2, 'YXZ')
-        elbow.rotation.set(-1.28, 0, 0)
+        shoulder.rotation.set(0.64 + 0.01 * breath, -s * 0.62, s * 0.1, 'YXZ')
+        elbow.rotation.set(-1.36, 0, 0)
         continue
       }
       // The right hand helps with the story.
@@ -694,12 +698,12 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       const tell = s > 0 && pose !== 'mug' ? lively : 0
       const sip = pose === 'mug' && s > 0 ? ease((sin(0.23 * t + phase) - 0.86) / 0.1) : 0
       shoulder.rotation.set(
-        a + 0.012 * breath + 0.42 * walk * s - tell * (0.1 + 0.12 * sin(t * 2.7)) - 0.42 * sip,
+        a + s * ease2 + 0.012 * breath + 0.42 * walk * s - tell * (0.1 + 0.12 * sin(t * 2.7)) - 0.42 * sip,
         b + tell * 0.35,
         c + 0.04 * tell + (look.sack ? 0.2 * s : 0),
         'YXZ',
       )
-      elbow.rotation.set(e - tell * (0.2 + 0.24 * sin(t * 3.4 + 1)) - 0.62 * sip - 0.2 * abs(walk), 0, 0)
+      elbow.rotation.set(e - 1.6 * s * ease2 - tell * (0.2 + 0.24 * sin(t * 3.4 + 1)) - 0.62 * sip - 0.2 * abs(walk), 0, 0)
       if (cup && s > 0) cup.rotation.x = -shoulder.rotation.x - elbow.rotation.x - 0.75 * sip
     }
     blink -= dt
@@ -737,6 +741,30 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
   }
   update(0, 1)
   return { root, update }
+}
+// Blood shows at the knuckles and tips, the palm is paler, nails are smooth.
+function handPaint(skin: V, key: string, seed: number) {
+  const all = fingers(key.slice(5) as Parameters<typeof fingers>[0])
+  const red = blend(skin, [0.6, 0.17, 0.11], 0.34),
+    pale = blend(skin, [0.86, 0.6, 0.48], 0.3),
+    nail = blend(skin, [0.86, 0.52, 0.45], 0.55)
+  return (x: number, y: number, z: number): V => {
+    let c = blend(skin, pale, ease((-x - 0.004) / 0.012) * ease((y + 0.33) / 0.02))
+    let warm = 0.16 + 0.2 * sin(x * 130 + seed) * sin(y * 95 + seed) * sin(z * 110)
+    let shine = 0
+    for (const { at, nail: n, out } of all) {
+      at.forEach((p, k) => {
+        const outer = k < 3 ? ease(((x - p[0]) * out[0] + (y - p[1]) * out[1] + (z - p[2]) * out[2]) / 0.006) : 1
+        warm = max(warm, [0.8, 0.7, 0.5, 0.85][k] * outer * exp(-((hypot(x - p[0], y - p[1], z - p[2]) / 0.013) ** 4)))
+      })
+      const high = (x - n[0]) * out[0] + (y - n[1]) * out[1] + (z - n[2]) * out[2]
+      shine = max(shine, (1 - ease((hypot(x - n[0], y - n[1], z - n[2]) - 0.0042) / 0.0022)) * ease((high + 0.004) / 0.002))
+    }
+    c = blend(c, red, max(0, warm))
+    // A vein or two under the skin of the back.
+    const vein = x > 0.004 ? 0.12 * exp(-(((z - 0.006 - 0.05 * (y + 0.29) - 0.003 * sin(y * 120)) / 0.0022) ** 2)) * ease((y + 0.315) / 0.01) : 0
+    return blend(blend(c, [0.3, 0.36, 0.42], vein), nail, shine)
+  }
 }
 const wet = new SurfaceMaterial({ vertexColors: true, roughness: 0.13 })
 // A ball whose pole looks along +z. The paint depends on the angle to it.

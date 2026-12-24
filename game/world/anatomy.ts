@@ -3,7 +3,7 @@
 import type { Look, Pose } from '../interiors.ts'
 import { ease } from '../region.ts'
 import { complexion, head, hypot, type Traits } from './head.ts'
-import { grow, mass } from './hair.ts'
+import { brink, grow, mass } from './hair.ts'
 
 export type V = [number, number, number]
 type Field = (x: number, y: number, z: number) => number
@@ -183,7 +183,7 @@ function torso(f: Frame, wear: Look['wear'], round = false): Field {
     let d = egg(x, y - 0.02, z, ...hips)
     d = mixed(d, egg(x, y - 0.16, z - 0.004, ...waist), 0.09)
     d = mixed(d, egg(x, y - 0.33, z, ...chest), 0.09)
-    d = mixed(d, limb(abs(x), y, z, [0, 0.414, -0.012], [shoulder - 0.036, 0.39, -0.01], 0.05, 0.047), 0.07)
+    d = mixed(d, limb(abs(x), y, z, [0, 0.414, -0.012], [shoulder - 0.034, 0.396, -0.01], 0.05, 0.048), 0.07)
     // The neck slopes down into the shoulders.
     d = mixed(d, limb(abs(x), y, z, [0.014, 0.47, -0.02], [shoulder - 0.03, 0.394, -0.012], 0.033, 0.045), 0.045)
     if (round) d = mixed(d, egg(x, y - 0.13, z - 0.05, 0.185, 0.19, 0.165), 0.1)
@@ -217,34 +217,92 @@ function torso(f: Frame, wear: Look['wear'], round = false): Field {
     return d
   }
 }
-const upperArm: Field = (x, y, z) => limb(x, y, z, [0, -0.006, 0], [0, -0.275, 0], 0.0545, 0.0445) + crease(x, y, z, -0.262, 0.055, 0, 0.0042) + crease(x, y, z, -0.03, 0.05, 2.4, 0.0016) + drape(x, y, z, 0.0022)
-type Hand = 'open' | 'grip' | 'mitten' | 'fist'
-const forearm = (kind: Hand): Field => (x, y, z) => {
-  let d = limb(x, y, z, [0, 0, 0], [0, -0.205, 0], 0.044, 0.0355) + crease(x, y, z, -0.01, 0.05, 0, 0.0042) + crease(x, y, z, -0.18, 0.035, 2.6, 0.002) + drape(x, y + 0.3, z, 0.0018)
-  // The cuff, a flat palm, four fingers with a light curl and the thumb.
+const upperArm: Field = (x, y, z) => limb(x, y, z, [0, -0.006, 0], [0, -0.268, 0], 0.0545, 0.042) + crease(x, y, z, -0.262, 0.055, 0, 0.0042) + crease(x, y, z, -0.03, 0.05, 2.4, 0.0016) + drape(x, y, z, 0.0022)
+// The sleeve down to its cuff. Bare hands are nets of their own.
+const forearm = (kind?: 'mitten' | 'fist'): Field => (x, y, z) => {
+  let d = limb(x, y, z, [0, 0, 0], [0, -0.205, 0], 0.0462, 0.0355) + crease(x, y, z, -0.01, 0.05, 0, 0.0042) + crease(x, y, z, -0.18, 0.035, 2.6, 0.002) + drape(x, y + 0.3, z, 0.0018)
   d = min(d, max(hypot(x, z) - 0.036, abs(y + 0.215) - 0.02))
+  if (!kind) return d
+  // Thick knitted mittens, or the same hand closed around something.
   let hand = limb(x, y, z, [0, -0.2, 0], [0, -0.25, 0.002], 0.021, 0.023)
-  if (kind === 'mitten' || kind === 'fist') {
-    // Thick knitted mittens, or the same hand closed around something.
-    hand = mixed(hand, limb(x, y, z, [0, -0.215, 0], [0, -0.24, 0], 0.036, 0.034), 0.01)
-    if (kind === 'fist') hand = mixed(hand, egg(x + 0.02, y + 0.292, z, 0.044, 0.042, 0.047), 0.02)
-    else hand = mixed(hand, egg(x + 0.006, y + 0.313, z, 0.025, 0.068, 0.044), 0.02)
-    hand = mixed(hand, limb(x, y, z, [-0.004, -0.262, 0.03], [-0.02, -0.312, 0.053], 0.017, 0.0145), 0.012)
-    return min(d, hand + 0.0011 * sin(y * 520) * sin(atan2(x, z) * 16))
-  }
-  hand = mixed(hand, egg(x, y + 0.285, z - 0.002, 0.0155, 0.046, 0.039), 0.02)
-  let fingers = 1
+  hand = mixed(hand, limb(x, y, z, [0, -0.215, 0], [0, -0.24, 0], 0.036, 0.034), 0.01)
+  if (kind === 'fist') hand = mixed(hand, egg(x + 0.02, y + 0.292, z, 0.044, 0.042, 0.047), 0.02)
+  else hand = mixed(hand, egg(x + 0.006, y + 0.313, z, 0.025, 0.068, 0.044), 0.02)
+  hand = mixed(hand, limb(x, y, z, [-0.004, -0.262, 0.03], [-0.02, -0.312, 0.053], 0.017, 0.0145), 0.012)
+  return min(d, hand + 0.0011 * sin(y * 520) * sin(atan2(x, z) * 16))
+}
+// The joints of a finger, from the knuckle to the tip, and the way its nail
+// looks. The palm faces -x, the thumb lies at +z.
+type Grasp = 'open' | 'grip' | 'hold'
+type Finger = { at: V[]; r: number[]; nail: V; out: V }
+const bends = { open: [0.2, 0.34, 0.2], grip: [0.62, 0.95, 0.5], hold: [0.55, 0.85, 0.42] }
+export function fingers(kind: Grasp): Finger[] {
+  const all: Finger[] = []
   for (let i = 0; i < 4; i++) {
-    const w = 0.0268 - i * 0.0172,
-      l = [0.05, 0.057, 0.053, 0.041][i]
-    const k: V = [-0.004, -0.322, w],
-      m: V = kind === 'grip' ? [-0.03, -0.322 - l * 0.42, w * 0.96] : [-0.009, -0.322 - l * 0.55, w * 0.98],
-      e: V = kind === 'grip' ? [-0.066, -0.322 - l * 0.24, w * 0.9] : [-0.021, -0.322 - l, w * 0.94]
-    fingers = min(fingers, limb(x, y, z, k, m, 0.0088, 0.008), limb(x, y, z, m, e, 0.008, 0.0068))
+    const w = 0.0252 - i * 0.0161,
+      size = [0.92, 1, 0.94, 0.75][i]
+    let p: V = [0.001 - 0.0012 * abs(i - 1), -0.3185 - [0.001, 0.004, 0.001, -0.007][i], w],
+      turn = 0
+    const at = [p],
+      spread = [0.0, 0, 0.0, 0.03][i]
+    for (let k = 0; k < 3; k++) {
+      // The little finger always lies a little deeper than the first.
+      turn += bends[kind][k] * (1 + 0.09 * (i - 1))
+      const l = [0.0425, 0.0265, 0.0185][k] * size
+      p = [p[0] - l * sin(turn), p[1] - l * cos(turn), p[2] + l * spread]
+      at.push(p)
+    }
+    const out: V = [cos(turn), -sin(turn), 0]
+    const r = [0.0092, 0.0084, 0.0076, 0.0063].map((v) => v * (i === 3 ? 0.88 : 1))
+    all.push({ at, r, out, nail: [p[0] + out[0] * r[3] + 0.002 * sin(turn), p[1] + out[1] * r[3] + 0.002 * cos(turn), p[2]] })
   }
-  hand = mixed(hand, fingers, 0.008)
-  hand = mixed(hand, min(limb(x, y, z, [-0.002, -0.262, 0.03], kind === 'grip' ? [-0.03, -0.276, 0.05] : [-0.012, -0.3, 0.05], 0.0125, 0.0095), kind === 'grip' ? limb(x, y, z, [-0.03, -0.276, 0.05], [-0.06, -0.284, 0.04], 0.0095, 0.0078) : limb(x, y, z, [-0.012, -0.3, 0.05], [-0.02, -0.332, 0.05], 0.0095, 0.0078)), 0.012)
-  return min(d, hand)
+  const at: V[] = kind === 'open' ? [[-0.004, -0.248, 0.024], [-0.013, -0.284, 0.0445], [-0.02, -0.311, 0.05], [-0.027, -0.333, 0.049]] : [[-0.004, -0.248, 0.024], [-0.02, -0.279, 0.044], [-0.041, -0.295, 0.044], [-0.06, -0.303, 0.036]]
+  const [k, e] = [at[2], at[3]],
+    l = hypot(e[0] - k[0], e[1] - k[1], e[2] - k[2])
+  // The nail of the thumb looks sideways, away from the fingers.
+  const along: V = [(e[0] - k[0]) / l, (e[1] - k[1]) / l, (e[2] - k[2]) / l]
+  let out: V = [0.55, 0.1, 0.83]
+  const lean = out[0] * along[0] + out[1] * along[1] + out[2] * along[2]
+  out = [out[0] - lean * along[0], out[1] - lean * along[1], out[2] - lean * along[2]]
+  const n = hypot(...out)
+  out = [out[0] / n, out[1] / n, out[2] / n]
+  all.push({ at, r: [0.0135, 0.0106, 0.0098, 0.0076], out, nail: [e[0] + out[0] * 0.0076, e[1] + out[1] * 0.0076, e[2] + out[2] * 0.0076] })
+  return all
+}
+const palm = (kind: Grasp): Field => {
+  const all = fingers(kind)
+  return (x, y, z) => {
+    let d = limb(x, y, z, [0, -0.19, 0], [0, -0.252, 0.001], 0.0215, 0.0235)
+    // The back of the hand is flat and the ball of the thumb is full.
+    d = mixed(d, egg(x + 0.001, y + 0.288, z - 0.001, 0.0142, 0.042, 0.0385), 0.018)
+    d = mixed(d, egg(x + 0.0095, y + 0.268, z - 0.021, 0.0115, 0.027, 0.0145), 0.012)
+    d = mixed(d, egg(x + 0.009, y + 0.279, z + 0.021, 0.0095, 0.03, 0.0115), 0.012)
+    let digits = 1
+    for (const { at, r, nail, out } of all) {
+      let one = min(limb(x, y, z, at[0], at[1], r[0], r[1]), limb(x, y, z, at[1], at[2], r[1], r[2]), limb(x, y, z, at[2], at[3], r[2], r[3]))
+      if (one < 0.02) {
+        // Bones widen at the joints. Nails lie flat in their bed.
+        for (let k = 1; k < 3; k++) {
+          const p = at[k]
+          one = mixed(one, hypot(x - p[0] - out[0] * 0.0012, y - p[1], z - p[2]) - r[k] - 0.0002, 0.004)
+        }
+        const flat = (x - nail[0]) * out[0] + (y - nail[1]) * out[1] + (z - nail[2]) * out[2]
+        one += 0.0011 * exp(-((hypot(x - nail[0], y - nail[1], z - nail[2]) / 0.0055) ** 4)) * ease((flat + 0.004) / 0.003)
+      }
+      digits = min(digits, one)
+      const [kx, ky, kz] = at[0]
+      if (at[0][1] < -0.3) {
+        // Knuckle, and the tendon that runs from it to the wrist.
+        d = mixed(d, hypot(x - kx - 0.0035, y - ky, z - kz) - 0.0088, 0.009)
+        const v = ease((y - ky) / 0.012) * (1 - ease((y + 0.262) / 0.03))
+        if (x > 0) d -= 0.0011 * v * exp(-(((z - kz * (1 - 0.5 * ((y - ky) / 0.07))) / 0.0036) ** 2))
+      }
+    }
+    d = mixed(d, digits, 0.0065)
+    // The heart line and the crease around the thumb.
+    if (x < -0.004) d += 0.0012 * exp(-(((y + 0.303 + 0.18 * z) / 0.0022) ** 2)) * (1 - ease((abs(z) - 0.026) / 0.008)) + 0.0011 * exp(-(((hypot(y + 0.262, z - 0.03) - 0.032) / 0.0024) ** 2)) * ease((-y - 0.262) / 0.01)
+    return d
+  }
 }
 const thigh: Field = (x, y, z) => limb(x, y, z, [0, 0, 0], [0, -0.42, 0], 0.083, 0.061) + crease(x, y, z, -0.4, 0.06, 3.14, 0.0055) + crease(x, y, z, -0.02, 0.05, 0, 0.004) + drape(x, y, z, 0.0035)
 const shin: Field = (x, y, z) => {
@@ -318,6 +376,24 @@ function scarf(f: Frame, wear: Look['wear']): Field {
     return d
   }
 }
+// The points of a shirt collar fold over the edge of the cardigan.
+const collar = (f: Frame): Field => {
+  const under = torso(f, undefined)
+  return (x, y, z) => {
+  const a = abs(atan2(x, z + 0.016)),
+    r = hypot(x, z + 0.016)
+  const low = 0.497 - 0.037 * exp(-(((a - 0.4) / 0.26) ** 2)) + 0.1 * max(0, 0.3 - a)
+  // Standing at the neck, lying on the wool further down.
+  // It is solid down to the wool, a thin shell would let the stitches through.
+  const wall = max(min(r - 0.0615, under(x, y, z) - 0.0075) * 0.9, 0.0565 - r)
+  return max(wall, y - 0.512, low - y, (0.1 + 5 * (0.512 - y) - a) * r)
+  }
+}
+export type Knit = 'yoke' | 'sleeve' | 'plain' | 'stripes' | 'cardigan'
+export const knitOf = (look: Look): Knit => {
+  const seed = seedOf(look)
+  return look.build === 'child' ? (seed % 2 ? 'yoke' : 'stripes') : (['yoke', 'cardigan', 'plain', 'cardigan', 'stripes'] as const)[seed % 5]
+}
 const sack: Field = (x, y, z) => {
   const fold = 0.006 * sin(13 * atan2(x - 0.02, y - 0.34)) * ease((y - 0.12) / 0.2) + 0.004 * sin(x * 31 + y * 17)
   const bag = egg(x - 0.02, y - 0.13, z + 0.275, 0.205, 0.235 + 0.05 * ease(y / 0.3), 0.165) + fold
@@ -337,7 +413,7 @@ const mug: Field = (x, y, z) => {
   return min(wall, base, ear, max(hypot(x, z) - 0.035, abs(y - 0.026) - 0.002))
 }
 type Shape = { key: string; field: () => Field; lo: V; hi: V; cell: number; fine?: Fine; make?: () => Generator<void, Skin> }
-export type Slot = 'torso' | 'scarf' | 'sack' | 'upper' | 'left' | 'right' | 'thigh' | 'shin' | 'face' | 'tint' | 'hair' | 'locks' | 'hat' | 'glasses' | 'mug'
+export type Slot = 'torso' | 'scarf' | 'collar' | 'sack' | 'upper' | 'left' | 'right' | 'handLeft' | 'handRight' | 'thigh' | 'shin' | 'face' | 'tint' | 'hair' | 'locks' | 'hat' | 'glasses' | 'mug'
 // Eyes, nose and lips need a net three times finer than the back of the head.
 const facial: Fine = (axis, v) => {
   const [from, to, small, big, ramp] = [
@@ -359,7 +435,7 @@ function* portrait(look: Look, who: Traits): Generator<void, Skin> {
     image = new Uint8ClampedArray(4 * n * n)
   const hair = linear(look.tint),
     skin = linear(look.skin ?? '#dcab90')
-  const paint = complexion(who, skin, hair, look.wear === 'coat' ? 1 : look.build === 'child' ? 0.75 : 0.5, seedOf(look) % 31, look.beard ? 1 : look.build === 'man' ? 0.35 : 0)
+  const paint = complexion(who, skin, hair, look.wear === 'coat' ? 1 : look.build === 'child' ? 0.75 : 0.5, seedOf(look) % 31, look.beard ? 1 : look.build === 'man' ? 0.35 : 0, look.hair === 'bald' ? undefined : brink(look))
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       const c = paint(((i + 0.5) / n - 0.5) * 0.2, (1 - (j + 0.5) / n) * 0.25 - 0.05)
@@ -379,20 +455,24 @@ export function shapes(look: Look, pose: Pose): Partial<Record<Slot, Shape>> {
     long = look.beard === 'long',
     capped = look.hair === 'hat' || look.hair === 'cap',
     coat = look.wear === 'coat'
-  const arm = (kind: Hand): Shape => ({ key: 'lower ' + kind, field: () => forearm(kind), lo: [-0.085, -0.41, -0.07], hi: [0.07, 0.07, 0.09], cell: 0.0046 })
+  const arm = (kind?: 'mitten' | 'fist'): Shape => ({ key: 'lower ' + kind, field: () => forearm(kind), lo: [-0.085, kind ? -0.41 : -0.26, -0.07], hi: [0.07, 0.07, 0.09], cell: 0.0046 })
+  const bare = (kind: Grasp): Shape | undefined => (coat ? undefined : { key: 'hand ' + kind, field: () => palm(kind), lo: [-0.105, -0.424, -0.052], hi: [0.032, -0.2, 0.068], cell: 0.0021, fine: () => 0.0021 })
   const kind = look.hair + (look.beard ? ' beard ' + look.beard : '') + (seedOf(look) % 2) + look.build + !!look.sack + !!look.crop
   const nowhere = { field: () => () => 1, lo: [0, 0, 0] as V, hi: [0, 0, 0] as V, cell: 1 }
   return {
     torso: { key: 'torso ' + look.build + look.wear + !!look.sack, field: () => torso(f, look.wear, look.sack), lo: [-0.3, look.wear === 'robe' ? -0.88 : look.wear ? -0.62 : -0.14, -0.25], hi: [0.3, 0.55, 0.29], cell: look.sack ? 0.0086 : coat ? 0.0096 : 0.0105 },
     scarf: coat && !look.sack ? { key: 'scarf ' + look.build, field: () => scarf(f, look.wear), lo: [-0.14, 0.13, -0.14], hi: [0.14, 0.56, 0.215], cell: 0.0056 } : undefined,
+    collar: !coat && look.wear !== 'robe' && knitOf(look) === 'cardigan' ? { key: 'collar ' + look.build, field: () => collar(f), lo: [-0.13, 0.41, -0.13], hi: [0.13, 0.52, 0.14], cell: 0.0028 } : undefined,
     sack: look.sack ? { key: 'sack', field: () => sack, lo: [-0.24, -0.16, -0.48], hi: [0.27, 0.54, 0.2], cell: 0.0105 } : undefined,
     upper: { key: 'upper', field: () => upperArm, lo: [-0.09, -0.35, -0.09], hi: [0.09, 0.08, 0.09], cell: 0.008 },
-    left: arm(coat ? 'mitten' : 'open'),
-    right: arm(coat ? (look.sack ? 'fist' : 'mitten') : pose === 'mug' ? 'grip' : 'open'),
+    left: arm(coat ? 'mitten' : undefined),
+    right: arm(coat ? (look.sack ? 'fist' : 'mitten') : undefined),
+    handLeft: bare(pose === 'clasp' ? 'hold' : 'open'),
+    handRight: bare(pose === 'mug' ? 'grip' : pose === 'clasp' ? 'hold' : 'open'),
     thigh: { key: 'thigh', field: () => thigh, lo: [-0.12, -0.52, -0.12], hi: [0.12, 0.11, 0.12], cell: 0.0105 },
     shin: { key: 'shin', field: () => shin, lo: [-0.09, -0.49, -0.1], hi: [0.09, 0.08, 0.2], cell: 0.0085 },
     face: { key: 'face ' + who.key, field: () => head(who), lo: [-0.096, -0.1, -0.13], hi: [0.096, 0.226, 0.112], cell: 0.003, fine: facial },
-    tint: { ...nowhere, key: 'tint ' + who.key + look.tint + (look.skin ?? '') + look.wear + look.beard, make: () => portrait(look, who) },
+    tint: { ...nowhere, key: 'tint ' + look.hair + who.key + look.tint + (look.skin ?? '') + look.wear + look.beard, make: () => portrait(look, who) },
     hair: { key: 'hair ' + kind, field: () => mass(look, seedOf(look)), lo: [-0.105, long ? -0.24 : -0.045, -0.165], hi: [0.105, capped ? 0.18 : 0.265, long ? 0.16 : 0.1], cell: 0.0058 },
     locks: { ...nowhere, key: 'locks ' + who.key + kind + (seedOf(look) % 7), make: () => grow(look, who, head(who), seedOf(look)) },
     hat: capped ? { key: 'hat ' + look.hair + !!look.sack, field: () => headgear(look), lo: [-0.115, 0.11, -0.17], hi: [look.sack ? 0.165 : 0.115, look.sack ? 0.37 : 0.295, 0.125], cell: 0.0046 } : undefined,

@@ -16,14 +16,16 @@ export const skull: Field = (x, y, z) => {
   return mixed(d, egg(x, y - 0.142, z - 0.034, 0.0585, 0.05, 0.049), 0.03)
 }
 // Below zero lies the face, above it hair may grow.
+export const brink = (look: Look) => (s: number) =>
+  look.build === 'man' ? 0.175 + 0.008 * step(0.01, 0.036, s) - 0.062 * (min(s, 0.074) / 0.072) ** 4.5 : 0.1665 - 0.056 * (min(s, 0.074) / 0.072) ** 3
 export function hairline(look: Look): Field {
-  const man = look.build === 'man'
+  const edge = brink(look)
   return (x, y, z) => {
     const s = abs(x)
-    const rise = man ? 0.178 + 0.008 * step(0.012, 0.045, s) - 0.05 * step(0.045, 0.066, s) : 0.172 - 0.004 * step(0, 0.03, s) - 0.05 * step(0.04, 0.068, s)
+    const rise = edge(s)
     // From the temple down in front of the ear, around it and to the nape.
     const front = z > -0.002 ? y - rise + 0.35 * max(0, 0.05 - z) * step(0.045, 0.07, s) : 1
-    const side = z - 0.012 + 0.5 * max(0, y - 0.11)
+    const side = z - 0.01 - 0.62 * (y - 0.082) + 0.0025 * sin(y * 420) * sin(y * 97)
     const ear = hypot((y - 0.085) / 0.037, (z + 0.018) / 0.026) - 1
     const above = z > -0.002 ? max(front, y > 0.075 && s > 0.055 ? -side - 0.0 : -1) : ear * 0.03
     return min(above, y - 0.028 + 0.3 * max(0, z + 0.05))
@@ -60,7 +62,7 @@ export function mass(look: Look, seed: number): Field {
     long = look.beard === 'long',
     bob = cutOf(look) === 'bob'
   return (x, y, z) => {
-    let d = shape(x, y, z) + 0.0004
+    let d = shape(x, y, z) + 0.001
     let keep = line(x, y, z)
     // Hair that falls past the ears covers them.
     if (bob && z < 0.022) keep = max(keep, min(0.012 - z, 0.12 - y, y + 0.03, abs(x) - 0.05))
@@ -147,23 +149,31 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
   const plan = { short: [2500, 0.04, 0.0068, 5], bob: [1500, 0.2, 0.0098, 10], bun: [2000, 0.15, 0.0058, 8], wreath: [1900, 0.024, 0.0062, 4] }[cut]
   const [count, reach, wide, n] = plan
   const step1 = PI * (3 - sqrt(5))
-  for (let i = 0; i < count; i++) {
+  // The last ones are fine hairs along the edge of the forehead.
+  const fringe = cut === 'wreath' || covered(look) ? 0 : 330,
+    edge = brink(look)
+  for (let i = 0; i < count + fringe; i++) {
+    const fuzz = i >= count
     if (i % 40 === 39) yield
     const h = 1 - (1.86 * (i + dice())) / count,
       a = i * step1 + 0.3 * dice(),
       r = sqrt(max(0, 1 - h * h))
     const d: V = [r * sin(a), h, r * cos(a)]
     let p: V = [d[0] * 0.09, 0.128 + d[1] * 0.09, -0.018 + d[2] * 0.1]
+    if (fuzz) {
+      const s = 0.069 * dice() ** 0.75
+      p = [i % 2 ? s : -s, edge(s) + 0.0005 + 0.009 * dice(), 0.09 - 6 * s * s]
+    }
     for (let k = 0; k < 4; k++) {
       const e = skull(...p),
         g = slope(skull, p)
       p = [p[0] - g[0] * e, p[1] - g[1] * e, p[2] - g[2] * e]
     }
-    if (line(...p) < 0.0075 * (dice() - 0.6)) continue
-    if (cut === 'wreath' && p[1] > 0.118 + 0.01 * dice()) continue
+    if (!fuzz && line(...p) < 0.0075 * (dice() - 0.6)) continue
+    if (cut === 'wreath' && (p[1] > 0.118 + 0.01 * dice() || p[2] > -0.022)) continue
     if (covered(look) && (p[1] > 0.165 || p[2] > 0.028)) continue
     // Locks near the edge lie flat, the others lift a little.
-    const lift = 0.0032 * dice() ** 2 + (cut === 'short' ? 0.003 * dice() ** 3 : 0),
+    const lift = fuzz ? 0.0012 * dice() : 0.0032 * dice() ** 2 + (cut === 'short' ? 0.003 * dice() ** 3 : 0),
       long = reach * (0.72 + 0.4 * dice()) * (cut === 'bob' && p[2] > 0 ? 0.82 : 1),
       bend = 0.35 * (dice() - 0.5),
       phase = 6.3 * dice()
@@ -181,7 +191,7 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
         g[2] /= l
       }
       if (!hanging) {
-        const want = -0.0012 + (lift + 0.0012) * min(1, u * 3),
+        const want = (cut === 'short' ? -0.0012 : 0.0002) + (lift + 0.0012) * min(1, u * 3),
           e = shape(...q) - want
         q = [q[0] - g[0] * e, q[1] - g[1] * e, q[2] - g[2] * e]
       }
@@ -198,7 +208,7 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
     }
     // Nobody wears a strand across the eye.
     if (points.some(([x, y, z]) => z > 0.05 && abs(x) < 0.05 && y < 0.121 && y > 0.05)) continue
-    if (points.length > 2) ribbon(points, outs, wide * (0.75 + 0.5 * dice()), Math.floor(dice() * 6), 0.72 + 0.5 * dice(), cut === 'bun' ? 0.9 : 0.6)
+    if (points.length > 2) ribbon(points, outs, fuzz ? 0.0024 : wide * (0.75 + 0.5 * dice()), fuzz ? 6 : Math.floor(dice() * 6), 0.72 + 0.5 * dice(), cut === 'bun' ? 0.9 : 0.6)
   }
   // Brows and lashes.
   const onFace = (x: number, y: number): V => {
@@ -239,7 +249,7 @@ export function* grow(look: Look, t: Traits, face: Field, seed: number): Generat
   yield
   if (look.beard) {
     const full = look.beard === 'long'
-    const total = full ? 2300 : 3000
+    const total = full ? 2300 : 2550
     for (let i = 0; i < total; i++) {
       if (i % 30 === 29) yield
       const lip = i < 170

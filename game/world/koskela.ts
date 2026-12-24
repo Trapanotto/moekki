@@ -41,6 +41,7 @@ import { graveyard } from './graveyard.ts'
 import { kickSled, lacquer } from './kicksled.ts'
 import { lodging } from './lodging.ts'
 import { Batch, glow, half, light, painted, sequence, tau, type Mat, type Palette } from './kit.ts'
+import { icicle } from './icicle.ts'
 import { drift } from './porch.ts'
 import { roofSnow } from './roofsnow.ts'
 import { settledSnow } from './snowbanks.ts'
@@ -334,6 +335,19 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       )
       // Snow that slid off the eaves lies along the walls.
       drift(b, p, s * (span / 2 + 0.75), -0.02, 0, long * 0.94, 0.5, 0.3, half, 0, h.x * 0.7 + s)
+      // The wind packs snow against the back wall and hides the footing.
+      if (s < 0 || h.kind === 'barn') drift(b, p, 0, -0.04, s * (long / 2 + 0.2), span * 0.96, 0.62, 0.42, 0, 0, h.z * 0.6 + s)
+      // Warm rooms melt the roof from below. The water freezes at the eaves,
+      // in groups where the most of it runs.
+      if (h.kind !== 'barn') {
+        const ice = sequence(Math.round(Math.abs(h.x * 31 + h.z * 17)) + 7 + s)
+        for (let i = 0; i < long * 5; i++) {
+          const z = (ice() - 0.5) * (long + 0.8)
+          const wet = Math.max(0, Math.sin(z * 2.1 + h.x + s) * 0.6 + Math.sin(z * 0.8 + h.z) * 0.55)
+          const length = 0.04 + (0.1 + 0.78 * wet) * ice() ** 1.5
+          if (length > 0.06) icicle(b, p, s * (span / 2 + over - 0.02 + 0.02 * ice()), top - over * Math.tan(pitch) - 0.06, z, length, 1.7)
+        }
+      }
     }
     if (h.kind !== 'barn') {
       const cx = span * 0.16,
