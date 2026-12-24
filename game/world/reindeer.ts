@@ -231,7 +231,10 @@ class Skeleton {
   }
 
   finish() {
-    const transforms = new Float32Array(this.bones.length * 16)
+    // Three rows for each joint. Two poses have to fit into the smallest
+    // uniform budget that a phone may offer.
+    const transforms = new Float32Array(this.bones.length * 12),
+      earlier = new Float32Array(this.bones.length * 12)
     const mat = new SurfaceMaterial({
       vertexColors: true,
       roughness: 1,
@@ -240,17 +243,25 @@ class Skeleton {
     mat.lightingModel = fibreLight
     mat.customize = (s) => {
       s.uniforms.pose = { value: transforms }
+      s.uniforms.earlier = { value: earlier }
       s.uniforms.fleece = { value: coat }
       s.vertexShader =
-        'layout(location=10) in vec4 joint; out float nap; uniform mat4 pose[' +
-        this.bones.length +
-        '];\n' +
+        'layout(location=10) in vec4 joint; out float nap; uniform vec4 pose[' +
+        3 * this.bones.length +
+        '],earlier[' +
+        3 * this.bones.length +
+        `];
+mat4 limb(float j){int i=3*int(j);return transpose(mat4(pose[i],pose[i+1],pose[i+2],vec4(0.,0.,0.,1.)));}
+mat4 past(float j){int i=3*int(j);return transpose(mat4(earlier[i],earlier[i+1],earlier[i+2],vec4(0.,0.,0.,1.)));}
+` +
         s.vertexShader.replace(
           'mat4 model=modelMatrix;',
           `
           nap=joint.y;
-          mat4 frame=pose[int(joint.x)];
-          if(joint.w>0.)frame+=joint.w*(pose[int(joint.z)]-frame);
+          mat4 frame=limb(joint.x);
+          if(joint.w>0.)frame+=joint.w*(limb(joint.z)-frame);
+          mat4 bent=past(joint.x);
+          if(joint.w>0.)bent+=joint.w*(past(joint.z)-bent);
           mat4 model=modelMatrix*frame;`,
         )
       s.fragmentShader =
@@ -302,8 +313,13 @@ class Skeleton {
     return {
       mesh,
       pose: () => {
+        earlier.set(transforms)
         this.root.updateWorldMatrix(false, true)
-        for (let i = 0; i < this.bones.length; i++) transforms.set(this.bones[i].matrixWorld.elements, 16 * i)
+        for (let i = 0; i < this.bones.length; i++) {
+          const m = this.bones[i].matrixWorld.elements
+          for (let row = 0; row < 3; row++)
+            for (let k = 0; k < 4; k++) transforms[12 * i + 4 * row + k] = m[4 * k + row]
+        }
       },
     }
   }

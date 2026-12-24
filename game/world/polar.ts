@@ -447,24 +447,35 @@ export function heavens(scene: Scene, sky: Texture) {
           float shelf=.09+freeze*(.73+.43*lee);
           float edge=shelf+.45*edgeNoise-depth-.22*waves.z;
           float slush=smoothstep(-.044,.014,edge);
-          float broken=smoothstep(.42,.91,noise(p*8.3)+.2*edgeNoise);
+          // The wind lays snow over black ice in long tongues. It comes off
+          // the bank as a closed blanket and tears into streaks further out.
+          vec2 gale=vec2(p.x*.83+p.y*.56,p.y*.83-p.x*.56);
+          gale+=vec2(.9,.34)*(noise(p*.37)-.5);
+          float tongue=noise(gale*vec2(.31,1.27))*.56+noise(gale*vec2(.93,3.9)+7.)*.29+noise(gale*vec2(3.1,9.7))*.15;
+          float inland=smoothstep(.1,.95+.5*freeze,edge);
+          float seamless=fwidth(tongue)+.012;
+          float broken=smoothstep(.5-seamless,.6+seamless,tongue+.44*inland-.1);
+          float thinSnow=smoothstep(.3,.6,tongue+.4*inland-.06)*.34;
           float lightIce=smoothstep(.012,.215,edge);
-          vec3 ice=mix(vec3(.052,.121,.186),vec3(.304,.421,.587),broken*.58+.42*lightIce);
+          // Black ice shows the peat-dark water, milky where it froze wet.
+          vec3 ice=mix(vec3(.035,.078,.116),vec3(.13,.2,.275),.35*lightIce+.5*noise(p*vec2(.8,1.1)+3.));
+          float bubbles=smoothstep(.74,.9,noise(p*21.))*smoothstep(.5,.7,noise(p*1.7+11.));
+          ice+=vec3(.09,.12,.14)*bubbles;
           ice+=vec3(.137,.195,.214)*exp(-abs(edge)*48.);
-          // Thin dark fissures, an undercut blue edge and floating plates
-          // moving in the lee of the shore. Keep the boat channel clear.
-          // Short angular fractures split along two stress directions.
-          // Fading their ends avoids closed, circular cellular outlines.
           float grit=noise(p*92.);
-          vec2 seam=vec2(dot(p,vec2(.89,-.41)),dot(p,vec2(.32,.76)));
-          seam+=abs(fract(seam.yx*vec2(2.7,1.21))-.5)*.19+.087*edgeNoise;
-          vec2 line=abs(fract(seam)-.5);
-          float vein=min(line.x,line.y+.018*(1.-broken));
-          float width=max(.003,fwidth(vein));
-          float cracks=(1.-smoothstep(.001,.004+width,vein))*min(1.,.009/width);
-          ice*=.87+.24*grit-.39*cracks*smoothstep(.34,.73,edgeNoise)*smoothstep(.04,.15,edge);
-          ice+=vec3(.14,.127,.112)*daylight.x;
-          result=mix(result,ice+result*.21,slush*.85);
+          // A few long cracks cross the sheet, with short branches.
+          vec2 bend=p+.55*vec2(noise(p*.9)-.5,noise(p*.9+17.)-.5)+.07*vec2(noise(p*6.)-.5,noise(p*6.+5.)-.5);
+          float first=abs(fract(dot(bend,vec2(.21,.13))+.17)-.5);
+          float second=abs(fract(dot(bend,vec2(-.17,.29))+.4)-.5)+.5*smoothstep(.45,.6,noise(p*.31+4.));
+          float vein=min(first*4.,second*3.);
+          float width=max(.004,fwidth(vein));
+          float cracks=(1.-smoothstep(.004,.012+width,vein))*min(1.,.02/width);
+          ice+=vec3(.2,.26,.3)*cracks*smoothstep(.04,.15,edge);
+          ice+=fresnel*(reflections?c:vec3(.033,.066,.111))*.7;
+          ice+=vec3(.05,.052,.055)*daylight.x;
+          vec3 powder=(vec3(.3,.41,.575)+vec3(.24,.215,.17)*daylight.x)*(.88+.13*grit+.1*noise(gale*vec2(2.1,7.)));
+          ice=mix(ice,powder,max(broken,thinSnow));
+          result=mix(result,ice+result*.06,slush*.94);
           if(depth>.28&&depth<3.45&&channel>.01){
             vec2 pos=(p+vec2(.084*sin(climate.x*.21+p.y),.07*sin(climate.x*.32+p.x)))*1.14;
             vec2 id=floor(pos);
@@ -473,12 +484,12 @@ export function heavens(scene: Scene, sky: Texture) {
             float bias=seed*5.6+sin(.53*climate.x+seed*102.)*.15;
             part=mat2(cos(bias),-sin(bias),sin(bias),cos(bias))*part;
             float bound=max(abs(part.y)*1.36,max(abs(part.x),dot(abs(part),vec2(.87,.71))));
-            float contour=mix(bound,length(part)*1.13,.75)-.316*seed+.13*noise(p*3.7)+.05*noise(p*14.);
+            float contour=mix(bound,length(part*vec2(1.,1.+.7*fract(seed*7.3)))*1.13,.45)-.13-.3*seed*seed+.17*noise(p*3.7)+.05*noise(p*14.);
             float patchiness=smoothstep(.52-.19*freeze,.85,seed)*(1.-smoothstep(.88,2.04+1.34*freeze,depth));
             patchiness*=channel*(1.-slush)*(.22+.66*freeze)*smoothstep(.86,1.42,radial);
             float width=max(fwidth(contour),.003);
             float floe=patchiness*(1.-smoothstep(-width,width,contour));
-            vec3 crust=ice*.68+vec3(.16,.15,.142)*broken+result*.25;
+            vec3 crust=mix(vec3(.12,.18,.25),powder,smoothstep(.02,.2,-contour+.1*noise(p*7.)))+result*.12;
             result=mix(result,crust,floe);
             result+=vec3(.05,.066,.075)*patchiness*exp(-abs(contour)*42.);
           }

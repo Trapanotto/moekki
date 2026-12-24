@@ -466,7 +466,7 @@ if(refuge) {
     contact*=1.-.72*under;
   }
   if(bounced)lightSum.indirectDiffuse=(lightSum.indirectDiffuse*.14+
-    albedo*bounceLight(cell,n,saunaRoom))*contact;
+    albedo*(bounceLight(cell,n,saunaRoom)*1.22+vec3(.05,.029,.015)))*contact;
   else lightSum.indirectDiffuse*=.17*contact;
   // Evaluate the narrow, cool key separately from the diffuse room return.
   // The grid is shared by the visible volume and its footprint on surfaces.

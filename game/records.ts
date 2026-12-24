@@ -1,0 +1,158 @@
+import type { Species } from './fishing.ts'
+import { mire } from './region.ts'
+
+// What the visitor leaves in the books of the cottage: the catch book, the
+// best rides on the snowmobile and the guest book of the lighthouse.
+export type Records = {
+  // Number of fish and the longest one in centimetres.
+  fish: Record<Species, [number, number]>
+  // Metres and seconds. Zero means that there is no entry yet.
+  jump: number
+  lap: number
+  log: string[]
+  // Day of the last line in the guest book.
+  signed: number
+  chapter: number
+}
+export const freshRecords = (): Records => ({
+  fish: { perch: [0, 0], trout: [0, 0], whitefish: [0, 0] },
+  jump: 0,
+  lap: 0,
+  log: [],
+  signed: 0,
+  chapter: 0,
+})
+const fish: Record<Species, [string, string, string]> = {
+  perch: ['Barsch', 'Barsche', 'Dein längster Barsch'],
+  trout: ['Forelle', 'Forellen', 'Deine längste Forelle'],
+  whitefish: ['Maräne', 'Maränen', 'Deine längste Maräne'],
+}
+export const kinds = Object.keys(fish) as Species[]
+const within = (v: unknown, lo: number, hi: number): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
+export function restoreRecords(raw: unknown): Records {
+  const r = freshRecords()
+  if (!raw || typeof raw !== 'object') return r
+  const x = raw as Partial<Records>
+  for (const k of kinds) {
+    const entry = x.fish?.[k]
+    if (Array.isArray(entry) && Number.isInteger(entry[0]) && within(entry[0], 1, 1e6) && within(entry[1], 1, 200))
+      r.fish[k] = [entry[0], entry[1]]
+  }
+  if (within(x.jump, 0, 200)) r.jump = x.jump
+  if (within(x.lap, 1, 1e5)) r.lap = x.lap
+  if (Array.isArray(x.log))
+    r.log = x.log.filter((v): v is string => typeof v === 'string' && v.length < 90).slice(-8)
+  if (Number.isInteger(x.signed) && within(x.signed, 0, 1e6)) r.signed = x.signed
+  if (Number.isInteger(x.chapter) && within(x.chapter, 0, 1e6)) r.chapter = x.chapter
+  return r
+}
+// Note a fish on the hook. The answer is a line for the player, if it is
+// worth one.
+export function landed(r: Records, kind: Species, length: number) {
+  const [n, best] = r.fish[kind]
+  r.fish[kind] = [n + 1, Math.max(best, length)]
+  if (!n) return 'Neu im Fangbuch · ' + fish[kind][0] + ' · ' + length + ' cm'
+  if (length > best) return fish[kind][2] + ' · ' + length + ' cm'
+}
+export const allKinds = (r: Records) => kinds.every((k) => r.fish[k][0] > 0)
+export function leapt(r: Records, metres: number) {
+  const far = Math.round(metres)
+  if (far < 4) return
+  if (far <= Math.round(r.jump)) return 'Sprung · ' + far + ' m'
+  const first = !r.jump
+  r.jump = metres
+  return (first ? 'Sprung · ' : 'Weitester Sprung · ') + far + ' m'
+}
+export const stopwatch = (seconds: number) =>
+  Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
+export function lapped(r: Records, seconds: number) {
+  const best = !r.lap || seconds < r.lap
+  const first = !r.lap
+  if (best) r.lap = seconds
+  return (best && !first ? 'Bestzeit durch Moor und Wald · ' : 'Durch Moor und Wald · ') + stopwatch(seconds)
+}
+export const guestbook = [
+  '1974 · Eis bis zum Steg. Kaffee war gut.',
+  '1988 · Drei Tage Sturm, dann Stille.',
+  '2011 · Wieder hier. Das Licht brennt noch.',
+]
+export function sign(r: Records, day: number, clock: string, frost: number, sky: string) {
+  if (r.signed === day) return false
+  r.signed = day
+  r.log.push('Tag ' + day + ' · ' + clock + ' · ' + String(frost).replace('-', '−') + ' °C · ' + sky)
+  if (r.log.length > 8) r.log.shift()
+  return true
+}
+export function summary(r: Records) {
+  const lines = []
+  const caught = kinds.filter((k) => r.fish[k][0])
+  if (caught.length)
+    lines.push(
+      'Fangbuch   ' +
+        caught
+          .map((k) => {
+            const [n, best] = r.fish[k]
+            return n + ' ' + fish[k][n === 1 ? 0 : 1] + ', ' + (n === 1 ? '' : 'bis ') + best + ' cm'
+          })
+          .join('   ·   '),
+    )
+  const rides = []
+  if (r.jump) rides.push('Weitester Sprung ' + Math.round(r.jump) + ' m')
+  if (r.lap) rides.push('Durch Moor und Wald ' + stopwatch(r.lap))
+  if (rides.length) lines.push('Schneemobil   ' + rides.join('   ·   '))
+  return lines.join('\n')
+}
+
+// The long trail from the eastern shore across the mire, behind Kaarna and
+// back along the western slope. Either end starts the clock.
+export const gates = [
+  { x: 58, z: 20, r: 6 },
+  { x: mire.x, z: mire.z, r: 24 },
+  { x: 6, z: 106, r: 14 },
+  { x: -54, z: 23, r: 6 },
+]
+export class Course {
+  private next = -1
+  private way = 1
+  // The end reached last. Leave it once before it can start the clock again,
+  // or the way home would count as another ride.
+  private home = -1
+  time = 0
+  // Returns 'start' when the clock begins and the seconds at the far end.
+  update(x: number, z: number, speed: number, dt: number): 'start' | number | undefined {
+    const inside = (i: number) => Math.hypot(x - gates[i].x, z - gates[i].z) < gates[i].r
+    const last = gates.length - 1
+    if (this.home >= 0 && !inside(this.home)) this.home = -1
+    for (const end of [0, last])
+      if (inside(end) && this.next !== end && this.home !== end) {
+        this.way = end ? -1 : 1
+        this.next = end + this.way
+        this.time = 0
+        return
+      }
+    if (this.next < 0) return
+    const before = this.time
+    if (!before && speed < 3) {
+      this.next = -1
+      return
+    }
+    this.time += dt
+    if (this.time > 600) return this.reset()
+    if (inside(this.next)) {
+      if (this.next === (this.way > 0 ? last : 0)) {
+        const seconds = this.time
+        this.home = this.next
+        this.reset()
+        return seconds
+      }
+      this.next += this.way
+    }
+    return before ? undefined : 'start'
+  }
+  reset() {
+    this.next = -1
+    this.time = 0
+    return undefined
+  }
+}

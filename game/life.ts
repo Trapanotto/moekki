@@ -1,7 +1,8 @@
 import { type Anchor, type Evening, type Slot, bank, cosy, nightFire, rackSize, slots, tick } from './evening.ts'
 import { type Player, type TravelMode } from './player.ts'
 import { floor, eye, type Point, type FocusTarget } from './grounds.ts'
-import { radius } from './region.ts'
+import { isleSnow, radius, signal } from './region.ts'
+import { allKinds, freshRecords, restoreRecords } from './records.ts'
 import { until, winter } from './almanac.ts'
 import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
 import { BootSnow } from './thaw.ts'
@@ -21,6 +22,10 @@ export const memories = {
   warmnight: 'Warm durch die Polarnacht',
   leap: 'Mit Anlauf in den See gesprungen',
   flight: 'Mit dem Schneemobil über die Schanze',
+  trail: 'Durch Moor und Wald gefahren',
+  species: 'Barsch, Forelle und Maräne aus dem See',
+  logbook: 'Ein Eintrag im Leuchtturmbuch',
+  chapter: 'Ein Kapitel am Fenster',
 }
 type Note = keyof typeof memories
 const titles: Record<Slot, string> = {
@@ -36,6 +41,7 @@ export const points: FocusTarget[] = [
   { id: 'sleep', pos: [5.78, 1.246, -1.93], half: [1.08, 0.19, 0.51] },
   { id: 'cook', pos: [2.182, 1.616, -1.623], half: [0.159, 0.09, 0.15] },
   { id: 'rack', pos: [2.842, 0.9, -1.78], half: [0.37, 0.37, 0.2] },
+  { id: 'logbook', pos: [signal.x + 0.62, isleSnow(signal.x, signal.z) + 1.3, signal.z + 1.19], half: [0.24, 0.24, 0.13] },
 ]
 // What the thermometer and the stove promise for the night.
 export function bedside(s: Evening, now: number) {
@@ -59,7 +65,12 @@ export function idea(s: Evening, stay: Stay) {
   if (!stay.notes.includes('stocked')) return 'Fülle den Holzkorb am Kamin. Zehn Scheite halten das Feuer eine ganze Nacht.'
   if (!stay.notes.includes('warmnight')) return 'Zünde den Kamin an und schlaf in der warmen Hütte bis zum Morgen.'
   if (!stay.notes.includes('haul')) return 'Park das Schneemobil neben einem gefällten Baum und bring Holz nach Hause.'
-  return 'Ein paar Ideen für den Abend. Du hast alle Zeit der Welt.'
+  if (!allKinds(stay.records)) return 'Drei Arten leben im See. Am Oststeg beißen eher Forellen, in der Dunkelheit Maränen.'
+  if (!stay.notes.includes('chapter')) return 'Im Regal am Fenster stehen Bücher. Setz dich aufs Sofa und lies ein Kapitel.'
+  if (!stay.notes.includes('logbook')) return 'Rudere zur Insel. Am Leuchtturm liegt ein Buch für Gäste.'
+  if (!stay.notes.includes('trail'))
+    return 'Fahr mit dem Schneemobil vom Ostufer durch Moor und Wald bis zum Westhang. Am Wegweiser startet die Uhr.'
+  return 'Du hast alle Zeit der Welt.'
 }
 export class Stay {
   readonly boots = new BootSnow()
@@ -85,6 +96,9 @@ export class Stay {
   dish = -1
   simmer = 0
   notes: Note[] = []
+  records = freshRecords()
+  // Seconds left of the current meal. Hands are busy with the spoon.
+  meal = 0
   walk = 0
   // Both hands carry one tool at most.
   tool?: 'shovel' | 'axe'
@@ -107,14 +121,15 @@ export class Stay {
     if (!this.notes.includes(k)) this.notes.push(k)
   }
   serialize() {
-    const { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes, glovesOff, lag } = this
-    return { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes, glovesOff, lag, swing: true }
+    const { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes, records, glovesOff, lag } = this
+    return { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes, records, glovesOff, lag, swing: true }
   }
   static restore(raw: unknown, s: Evening) {
     const a = new Stay()
     if (!raw || typeof raw !== 'object') return a
     const x = raw as Record<string, unknown>
     for (const k of ['drawer', 'cupboard', 'door', 'glovesOff'] as const) a[k] = x[k] === true
+    a.records = restoreRecords(x.records)
     if (valid(x.lag, s.seconds) && x.lag > 0) a.lag = x.lag
     if (x.gear === 'ski' || x.gear === 'shoe') a.gear = x.gear
     if (Array.isArray(x.notes))
@@ -193,9 +208,12 @@ export class Stay {
         return this.cupboard ? 'Schrank schließen' : 'Schrank öffnen'
       case 'door':
         return this.door ? 'Kaarna schließen' : 'Kaarna betreten'
+      case 'logbook':
+        return 'Ins Leuchtturmbuch schreiben'
       case 'gloves':
         return this.glovesOff ? 'Handschuhe anziehen' : 'Handschuhe ablegen'
       case 'cook':
+        if (this.meal) return ''
         return this.dish < 0
           ? 'Auf dem Holzofen kochen'
           : dishes[this.dish] +
@@ -338,10 +356,12 @@ export class Stay {
     this.remember(this.dish === 1 ? 'dinner' : 'porridge')
     this.dish = -1
     this.simmer = 0
+    this.meal = 1.8
     return 'Hyvää ruokahalua · Guten Appetit'
   }
   advance(s: Evening, dt: number, clockRate = 1) {
     this.lag += dt * (1 - clockRate)
+    this.meal = Math.max(0, this.meal - dt)
     this.boots.advance(dt, s.fuel)
     if (this.dish >= 0) this.simmer = Math.min(22, this.simmer + Math.min(s.fuel.hearth, dt))
   }

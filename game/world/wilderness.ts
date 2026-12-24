@@ -158,7 +158,7 @@ function floorboards(b: Batch, p: Palette) {
 function frozenGlass() {
   const map = painted(384, 384, (c) => {
     const rng = sequence(72463)
-    c.fillStyle = '#ffe8cd46'
+    c.fillStyle = '#b9cde01c'
     c.fillRect(0, 0, 384, 384)
     // Feathering is most pronounced along the sill and the cold perimeter.
     for (let edge = 0; edge < 4; edge++) {
@@ -250,9 +250,9 @@ function shell(root: Group, b: Batch, p: Palette) {
   const bark = (i: number) => boards[i % boards.length]
   const pane = frozenGlass()
   const frost = new SurfaceMaterial({
-    color: '#eeceae',
+    color: '#dcebf6',
     transparent: true,
-    opacity: 0.19,
+    opacity: 0.34,
     metalness: 0.08,
     roughness: 0.41,
   })

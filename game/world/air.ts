@@ -131,7 +131,7 @@ void main(){
                               passage(cabinField,cell,sunAxis,reach);
        // Multiply illuminated path length by aerosol density. The wet
        // sauna holds more vapour than the cabin after a ladle of water.
-       cold+=fraction*beam*transmission*(1.39+humidity*1.65);
+       cold+=fraction*beam*transmission*(.8+humidity*1.65);
      }
      float amount=bath?doorLight.y:doorLight.x;
      if(amount>.007){

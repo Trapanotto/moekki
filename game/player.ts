@@ -1,5 +1,6 @@
 import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
+import { gait } from './thumbs.ts'
 import { Snowmobile } from './snowmobile.ts'
 import { coast, inReach, isBoardwalk, isleRadius, landing, navigable, docked, openWater, waterLimit } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
@@ -86,6 +87,8 @@ export class Player {
     return mode === 'walk' && deckHeight(x, z) === undefined ? this.travelMode : 'foot'
   }
   keys = new Set<string>()
+  // A thumb stick pushes gradually. x points right, y forward.
+  stick = { x: 0, y: 0 }
   world: Grounds
   s: Evening
   step: Step
@@ -298,7 +301,7 @@ export class Player {
   private swim(dt: number, forward: number, side: number, fast: boolean, sway: number) {
     const v = this.view
     const len = Math.hypot(forward, side)
-    this.chill += dt / (fast ? 62 : 84)
+    this.chill += (dt / (fast ? 62 : 84)) * (this.fed ? 1 - this.comfort : 1)
     if (this.wading) {
       if (!len || this.transfer) {
         v.x = approach(v.x, ladderFoot.x, 9, dt)
@@ -316,7 +319,7 @@ export class Player {
     if (Math.floor(before + 0.62) !== Math.floor(this.stroke + 0.62)) this.cue('stroke', fast ? 1.4 : 1)
     this.stroke %= 1
     const surge = 0.6 + 0.85 * Math.sin(Math.PI * this.stroke) ** 2
-    const pace = ((fast ? 1.62 : 1.08) * (1 - 0.3 * this.chill) * surge) / (len || 1)
+    const pace = ((fast ? 1.62 : 1.08) * (1 - 0.3 * this.chill) * surge) / Math.max(1, len)
     const c = Math.cos(v.yaw),
       s = Math.sin(v.yaw)
     const back = forward < 0 ? 0.6 : 1
@@ -367,6 +370,13 @@ export class Player {
     this.withdraw(true)
     this.timer = 0.6
     this.cue('numb', 1)
+  }
+  // A warm meal holds off the cold for five minutes.
+  fed = 0
+  private comfort = 0
+  eat(comfort: number) {
+    this.fed = 300
+    this.comfort = comfort
   }
   private thaw(dt: number) {
     if (!this.chill) return
@@ -454,7 +464,9 @@ export class Player {
       // Transferring off skis onto a pier can briefly carry excess speed.
       // Neither that nor a downhill glide should zoom the lens on its own.
       view.sprint =
-        this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
+        this.keys.has('ShiftLeft') ||
+        this.keys.has('ShiftRight') ||
+        Math.hypot(this.stick.x, this.stick.y) > 0.84
           ? clamp((view.speed / strideSpeed[this.travel] - cruising) / (runSpeed - cruising), 0, 1)
           : 0
     }
@@ -579,10 +591,22 @@ export class Player {
     if (mode === 'float') return this.canLand() ? 'An der Insel anlegen' : 'Zurück zum Hüttensteg'
     if (mode === 'dip') return this.landfall() ? 'Aus dem See steigen' : ''
     if (mode === 'ride')
-      return Math.abs(this.sled.pose.speed) > 0.25 ? 'Zum Absteigen anhalten' : 'Vom Schneemobil absteigen'
+      return Math.abs(this.sled.pose.speed) > 0.25 ? '' : 'Absteigen'
     if (mode !== 'walk') return 'Aufstehen'
     const id = this.focus()
+    if (id === 'boat' && !this.boatHere)
+      return this.view.z < -40 ? 'Das Boot liegt am Hüttensteg' : 'Das Boot liegt noch an der Insel'
     return id ? prompt(this.s, id) : ''
+  }
+  // The boat waits where it was left. Only offer it at that jetty.
+  get boatHere() {
+    const [bx, bz] = this.view.boat
+    const [x, z] = this.view.z < -40 ? [docked.x, docked.z] : mooring()
+    return Math.hypot(bx - x, bz - z) < 3
+  }
+  // A neighbour rows the boat back while everybody sleeps.
+  returnBoat() {
+    if (this.view.z > -40) this.view.boat = mooring()
   }
   private canLand() {
     return !this.departing && inReach(this.view.boat[0], this.view.boat[1])
@@ -687,6 +711,10 @@ export class Player {
       if (this.s.door[id] && Math.abs(v.z - h.z - h.d / 2) < 0.34 && Math.abs(v.x - h.x - h.door) < 0.87)
         return 'Tritt einen Schritt aus dem Türrahmen.'
     }
+    if (id === 'boat' && !this.boatHere)
+      return v.z < -40
+        ? 'Das Boot liegt am Hüttensteg. Spring vom Anleger und schwimm hinüber.'
+        : 'Das Boot liegt noch an der Insel. Über Nacht bringt es ein Nachbar zurück.'
     const intent = plan(this.s, id)
     if (typeof intent === 'string') return intent
     this.action = intent
@@ -750,6 +778,9 @@ export class Player {
       if (duration(a) - this.timer + 1e-9 >= contact(a)) {
         this.pending = undefined
         this.notice = commit(this.s, a).message
+        // Hot coffee works from the inside.
+        if (a.id === 'sip' && this.chill > 0.12) this.notice = 'Die Wärme kommt zurück'
+        if (a.id === 'sip') this.chill = Math.max(0, this.chill - 0.25)
         this.onCommit()
       }
     }
@@ -777,6 +808,7 @@ export class Player {
     // Give the player time to compose a photograph before releasing the fish.
     this.fishing.reeling = !!k('KeyR')
     if (!this.photo) this.fishing.update(dt)
+    this.fed = Math.max(0, this.fed - dt)
     if (v.mode !== 'dip') this.thaw(dt)
     this.aim = clamp(this.aim + (this.fishing.active ? dt / 0.65 : -dt / 0.67), 0, 1)
     this.lower = clamp(this.lower + (this.fishing.phase === 'release' ? dt / 0.75 : -dt / 0.71), 0, 1)
@@ -791,8 +823,10 @@ export class Player {
     // The shoulders and wrists respond to this signal. Mouse aim is immediate.
     this.turnRate = approach(this.turnRate, clamp(this.yawInput / Math.max(dt, 1e-5), -9, 9), 18, dt)
     this.yawInput = 0
-    const h = k('KeyD') - k('KeyA'),
-      f = k('KeyW') - k('KeyS')
+    const push = Math.hypot(this.stick.x, this.stick.y)
+    // On the snowmobile the stick only steers. Its throttle is a button.
+    const h = clamp(k('KeyD') - k('KeyA') + this.stick.x, -1, 1),
+      f = clamp(k('KeyW') - k('KeyS') + (v.mode === 'ride' ? 0 : this.stick.y), -1, 1)
     if (v.mode === 'ride') {
       const m = this.sled.pose
       const yaw = m.yaw,
@@ -836,7 +870,7 @@ export class Player {
       return
     }
     if (v.mode === 'dip') {
-      if (!this.photo) this.swim(dt, f, h, !!(k('ShiftLeft') || k('ShiftRight')), sway)
+      if (!this.photo) this.swim(dt, f, h, !!(k('ShiftLeft') || k('ShiftRight')) || push > 0.9, sway)
       return
     }
     if (v.mode !== 'walk') {
@@ -847,13 +881,15 @@ export class Player {
       return
     }
     const len = Math.hypot(f, h)
-    const fast = k('ShiftLeft') || k('ShiftRight')
+    const { walk: ease, run: rush } = gait(push || 1)
+    const fast = k('ShiftLeft') || k('ShiftRight') || (push ? rush : 0)
     // Stiff legs. Warm up at a fire to run freely again.
     const stiff = 1 - 0.28 * this.chill
     const travel = this.travel
     const skiing = travel === 'ski'
     const speedScale = strideSpeed[travel]
-    const drive = (speedScale * (fast ? runSpeed * stiff : walkSpeed * this.pace)) / (len || 1)
+    const stroll = walkSpeed * this.pace * (push ? ease : 1)
+    const drive = (speedScale * (stroll + (runSpeed * stiff - stroll) * fast)) / (len || 1)
     const grade = skiing && f > 0 ? this.incline : 0
     const forward = f * drive * (f < 0 ? (skiing ? 0.34 : 0.76) : 1 - 0.41 * grade),
       side = h * drive * (skiing ? 0.37 : 0.87)
@@ -904,7 +940,7 @@ export class Player {
           Math.abs(x - house.x - house.door) < 0.81 &&
           Math.abs(z - house.z - house.d / 2) < 0.43,
       )
-    const stopAtWall = !h && pressingDoor && Math.abs(targetX) < Math.abs(targetZ) * 0.2
+    const stopAtWall = Math.abs(h) < 0.2 && pressingDoor && Math.abs(targetX) < Math.abs(targetZ) * 0.2
     if (hitX || stopAtWall) this.vx = this.ax = 0
     else v.x = nx
     if (hitZ || stopAtWall) this.vz = this.az = 0

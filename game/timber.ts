@@ -32,6 +32,16 @@ export type Cut = {
   boxes: Box[]
 }
 export type TimberEvent = 'chop' | 'crack' | 'thud' | 'limb' | 'split'
+// Places of the trees that an earlier evening has cut. The forest may be
+// thinned out later, but never there, or their wood would disappear.
+export const remembered: { x: number; z: number }[] = []
+export function recall(felled: unknown) {
+  remembered.length = 0
+  if (!Array.isArray(felled)) return
+  for (const row of felled.slice(0, 600))
+    if (Array.isArray(row) && Number.isFinite(row[0]) && Number.isFinite(row[1]))
+      remembered.push({ x: row[0], z: row[1] })
+}
 export const stumpHeight = 0.44
 const reach = 2.25
 export const strokes = (t: Trunk) => Math.max(3, Math.min(7, Math.round(1.6 + 0.42 * t.h + 5 * t.r)))

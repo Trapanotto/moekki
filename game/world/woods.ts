@@ -14,6 +14,7 @@ import {
   Vector2,
   Vector3,
   type Scene,
+  type Texture,
 } from '../engine/index.ts'
 import { sequence, tau, type Palette } from './kit.ts'
 import { daylit } from './woodlight.ts'
@@ -100,42 +101,75 @@ function sprays() {
     c.beginPath()
     c.rect(1028, 2, 506, 508)
     c.clip()
+    // A cloud of separate tufts at the ends of forked twigs. Each one is a
+    // small brush of finger-long needles with its own pad of snow, and the
+    // gaps between them let the sky through.
     const tufts: number[][] = []
-    for (let i = 0; i < 21; i++) {
+    for (let tries = 0; tufts.length < 19 && tries < 900; tries++) {
       const a = tau * r(),
         d = Math.sqrt(r())
-      tufts.push([1282 + Math.cos(a) * d * 186, 282 + Math.sin(a) * d * 92])
+      const x = 1282 + Math.cos(a) * d * 192,
+        y = 268 + Math.sin(a) * d * 122
+      if (tufts.every(([u, v]) => Math.hypot(u - x, (v - y) * 1.35) > 62)) tufts.push([x, y])
     }
-    c.strokeStyle = '#4f3d34'
+    c.strokeStyle = '#4b3a33'
     for (const [x, y] of tufts) {
-      c.lineWidth = 4
+      const mx = 1282 + (x - 1282) * 0.45,
+        my = 352 + (y - 352) * 0.3
+      c.lineWidth = 5
       c.beginPath()
-      c.moveTo(1282, 330)
-      c.quadraticCurveTo((1282 + x) / 2, 340, x, y)
+      c.moveTo(1282, 380)
+      c.lineTo(mx, my)
+      c.stroke()
+      c.lineWidth = 3
+      c.beginPath()
+      c.moveTo(mx, my)
+      c.quadraticCurveTo(x, my, x, y + 18)
       c.stroke()
     }
-    tufts.sort((a, b) => a[1] - b[1])
+    tufts.sort((p, q) => p[1] - q[1])
     for (const [x, y] of tufts) {
-      for (let k = 0; k < 84; k++) {
-        const a = -Math.PI / 2 + (r() - 0.5) * 4.4,
-          l = 30 + 34 * r()
-        const g = 0.55 + 0.7 * r()
-        c.strokeStyle = `rgb(${[58, 82, 66].map((v) => Math.round(v * g)).join()})`
-        c.lineWidth = 2
-        c.beginPath()
-        c.moveTo(x + 5 * (r() - 0.5), y)
-        c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l * 0.82)
-        c.stroke()
+      for (let j = 0; j < 9; j++) {
+        const aim = -Math.PI / 2 + (j / 8 - 0.5) * 3.7 + 0.25 * (r() - 0.5),
+          l = 24 + 20 * r()
+        for (let k = 0; k < 46; k++) {
+          const t = 0.15 + 0.85 * r(),
+            side = k % 2 ? 1 : -1
+          const sx = x + Math.cos(aim) * l * t,
+            sy = y + 14 + Math.sin(aim) * l * t * 0.8
+          const b = aim + side * (0.25 + 0.8 * r()),
+            n = 10 + 12 * r()
+          const g = (0.42 + 0.6 * r()) * (0.72 + 0.5 * Math.min(1, Math.max(0, (y + 26 - sy) / 44)))
+          c.strokeStyle = `rgb(${[60, 84, 64].map((v) => Math.round(v * g)).join()})`
+          c.lineWidth = 1.5
+          c.beginPath()
+          c.moveTo(sx, sy)
+          c.lineTo(sx + Math.cos(b) * n, sy + Math.sin(b) * n)
+          c.stroke()
+        }
       }
-      // Snow caught between the upper needles, never a closed lid.
-      for (let k = 0; k < (y < 300 ? 26 : 5); k++) {
-        const px = x + (r() - 0.5) * 66,
-          py = y - 23 - 13 * r() + Math.abs(px - x) * 0.4
-        const v = Math.round(196 + 45 * r())
-        c.fillStyle = `rgba(${v - 9},${v - 1},${Math.min(255, v + 11)},.94)`
+      if (r() > 0.8) continue
+      // The pad sags between the shoots. Needle tips stick out of it.
+      const wide = 22 + 20 * r(),
+        lean = (r() - 0.5) * 9
+      for (let k = 0; k < 150; k++) {
+        const u = (r() * 2 - 1) * Math.sqrt(r()),
+          lift = (1 - u * u) * 13 * r()
+        const v = 0.66 + 0.3 * (lift / 13) + 0.06 * r()
+        c.fillStyle = `rgb(${[230, 240, 252].map((q) => Math.round(q * v)).join()})`
         c.beginPath()
-        c.ellipse(px, py, 6 + 11 * r(), 3 + 4 * r(), (px - x) * 0.012, 0, tau)
+        c.arc(x + lean + u * wide, y - 9 - lift + Math.abs(u) * 8 + 5 * Math.sin(u * 7 + x), 2 + 2.6 * r(), 0, tau)
         c.fill()
+      }
+      for (let k = 0; k < 9; k++) {
+        const u = r() * 2 - 1,
+          sx = x + u * wide,
+          sy = y - 4
+        c.strokeStyle = '#33473a'
+        c.beginPath()
+        c.moveTo(sx, sy)
+        c.lineTo(sx + u * 9 + 4 * (r() - 0.5), sy - 14 - 12 * r())
+        c.stroke()
       }
     }
     c.restore()
@@ -143,7 +177,10 @@ function sprays() {
 }
 // Paper bark. Fine horizontal pores, curling edges and black scars where
 // limbs were shed. It repeats every three metres of stem.
-function paperBark() {
+let bark: Texture | undefined
+// The standing trees and the cut lengths share one sheet.
+export const paperBark = () => (bark ??= drawBark())
+function drawBark() {
   const map = sheet(256, 1024, [220, 214, 206], (c) => {
     const r = sequence(1187)
     c.fillStyle = '#dcd6cd'
@@ -375,9 +412,9 @@ function pine(seed: number, young: boolean) {
       const size = (young ? 0.078 : 0.094) * (0.7 + 0.5 * r()) * (0.72 + 0.4 * (1 - u))
       const heart = p(t).add(vec(0, size * 0.12, 0))
       const spin = r() * tau
-      for (let k = 0; k < 3; k++) {
-        const b = spin + (k * tau) / 6
-        const axis = vec(Math.cos(b), 0.16 * (r() - 0.5), Math.sin(b)).multiplyScalar(size * 1.62)
+      for (let k = 0; k < 4; k++) {
+        const b = spin + (k * tau) / 8
+        const axis = vec(Math.cos(b), 0.22 * (r() - 0.5), Math.sin(b)).multiplyScalar(size * 1.5)
         // Tilted planes give the cloud a top when seen from a hill.
         const wide = vec(-Math.sin(b) * 0.42, 1, Math.cos(b) * 0.42).multiplyScalar(size * 1.12)
         const start = heart.clone().addScaledVector(axis, -0.5).addScaledVector(wide, -0.47)

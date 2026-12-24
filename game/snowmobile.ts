@@ -52,6 +52,9 @@ export class Snowmobile {
   private onRestore?: (exit: Anchor) => void
   cue: (kind: 'bump' | 'touchdown', power: number) => void = () => {}
   aloft = false
+  // Where the track left the snow, and the length of the last jump.
+  private launch = [0, 0]
+  leap = 0
   // Vertical speed in flight, and the filtered climb rate on the snow.
   private climb = 0
   // The throttle slips from the thumb for a moment after a hard stop.
@@ -249,6 +252,7 @@ export class Snowmobile {
     if (!this.aloft) {
       if (Math.abs(p.speed) < 4 || this.climb < -4 || arc < ground.y + 0.022) return false
       this.aloft = true
+      this.launch = [p.x, p.z]
     }
     this.climb -= 9.81 * dt
     p.y = arc
@@ -267,7 +271,8 @@ export class Snowmobile {
     this.climb = along
     p.speed *= 1 - Math.min(0.22, impact * 0.028)
     this.collision = clamp(impact * 0.12, 0, 0.7)
-    if (impact > 0.6) this.cue('touchdown', impact)
+    this.leap = Math.hypot(p.x - this.launch[0], p.z - this.launch[1])
+    if (impact > 0.6 || this.leap > 3.5) this.cue('touchdown', impact)
     return true
   }
   private integrate(dt: number, input: number, turn: number, braking: boolean, fast: boolean) {

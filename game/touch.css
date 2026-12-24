@@ -1,0 +1,503 @@
+/* Phones and tablets. Everything here waits for the first finger. */
+:root {
+  --left: max(16px, env(safe-area-inset-left));
+  --right: max(16px, env(safe-area-inset-right));
+  --top: max(12px, env(safe-area-inset-top));
+  --bottom: max(16px, env(safe-area-inset-bottom));
+}
+body:not(.touch) .touchOnly,
+.touch .keysOnly {
+  display: none !important;
+}
+.touch button,
+.touch #prompt {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Floating stick */
+#stick {
+  position: absolute;
+  left: calc(var(--left) + 6px);
+  bottom: calc(var(--bottom) + 6px);
+  width: 124px;
+  height: 124px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #09172840;
+  box-shadow: inset 0 0 0 1px #f5f2e740;
+  opacity: 0.62;
+  transition: opacity 0.25s;
+}
+#stick.held {
+  opacity: 1;
+}
+#stick i {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: #faefd8a6;
+}
+#stick.wide {
+  height: 62px;
+  bottom: calc(var(--bottom) + 32px);
+  border-radius: 31px;
+}
+
+/* One large button for the thumb and up to five around it */
+#actions button {
+  --size: 66px;
+  position: absolute;
+  right: calc(var(--right) + var(--x) - var(--size) / 2);
+  bottom: calc(var(--bottom) + var(--y) - var(--size) / 2);
+  width: var(--size);
+  height: var(--size);
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: #faf7ee;
+  background: #091728a6;
+  box-shadow: inset 0 0 0 1px #f5f2e74d;
+  pointer-events: auto;
+  touch-action: none;
+}
+#actions svg {
+  width: 23px;
+  height: 23px;
+}
+#actions .at-main {
+  --size: 88px;
+  --x: 44px;
+  --y: 44px;
+  font-size: 13.5px;
+  color: #182430;
+  text-shadow: none;
+  background: #faefd8e0;
+}
+#actions .at-main.long {
+  font-size: 12.5px;
+}
+#actions .at-main svg {
+  width: 28px;
+  height: 28px;
+}
+#actions .at-a {
+  --x: 130px;
+  --y: 33px;
+}
+#actions .at-b {
+  --x: 114px;
+  --y: 106px;
+}
+#actions .at-c {
+  --x: 42px;
+  --y: 132px;
+}
+#actions .at-d {
+  --x: 203px;
+  --y: 48px;
+}
+#actions .at-e {
+  --x: 187px;
+  --y: 121px;
+}
+#actions .at-left {
+  right: auto;
+  left: var(--left);
+  bottom: var(--bottom);
+}
+#actions .down {
+  color: #182430;
+  text-shadow: none;
+  background: #f2c879ed;
+}
+#actions .full {
+  box-shadow: 0 -7px 0 -1px #f2c879a6;
+}
+#actions .warn {
+  color: #fff6e6;
+  background: #b4501fee;
+}
+#actions .dim {
+  opacity: 0.45;
+}
+#hud:has(#gauge.line:not([hidden])) #actions .at-main {
+  outline: 2px solid #faefd894;
+  outline-offset: 4px;
+}
+
+/* Top right: pause, more, backpack */
+.touch #pause,
+.touch #more {
+  top: var(--top);
+  width: 48px;
+  height: 48px;
+  opacity: 0.9;
+  background: #0917288f;
+}
+.touch #pause {
+  right: var(--right);
+}
+.touch #more {
+  right: calc(var(--right) + 56px);
+}
+.touch #more svg {
+  stroke-width: 3.2;
+}
+.touch #hud #bag {
+  inset: var(--top) calc(var(--right) + 112px) auto auto;
+  min-width: 48px;
+  height: 48px;
+  max-width: calc(100vw - var(--right) - 140px);
+  padding: 0 14px;
+  justify-content: center;
+  transform: none;
+}
+.touch #bag kbd,
+.touch #prompt kbd {
+  display: none;
+}
+#extras {
+  position: absolute;
+  top: calc(var(--top) + 58px);
+  right: var(--right);
+  display: flex;
+  z-index: 2;
+  padding: 6px;
+  border-radius: 18px;
+  background: #081626ed;
+  box-shadow: inset 0 0 0 1px #f5f2e72e;
+  pointer-events: auto;
+}
+#extras button {
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  min-width: 68px;
+  height: 62px;
+  padding: 0 5px;
+  border-radius: 13px;
+  font-size: 12px;
+  font-weight: 620;
+}
+#extras button:active {
+  color: #182430;
+  background: #f2c879;
+}
+
+/* Messages keep clear of thumbs and buttons */
+.touch #prompt {
+  min-height: 48px;
+  bottom: var(--bottom);
+  max-width: calc(100vw - 440px);
+  padding: 6px 18px;
+  text-align: center;
+  font-size: 14px;
+  pointer-events: auto;
+}
+.touch #toast {
+  top: calc(var(--top) + 60px);
+  max-width: min(78vw, 520px);
+  font-size: 14px;
+  padding: 10px 16px;
+}
+.touch #hud #tip {
+  inset: var(--top) auto auto var(--left);
+  max-width: calc(100vw - 340px);
+  min-height: 38px;
+}
+.touch #rod:not(:empty) {
+  top: var(--top);
+  width: max-content;
+  max-width: calc(100vw - 372px);
+  text-align: center;
+}
+.touch #gauge:not([hidden]) {
+  top: calc(var(--top) + 60px);
+}
+.touch #gauge.cold {
+  top: calc(var(--top) + 4px) !important;
+  width: min(230px, 34vw);
+}
+.touch #hud:has(#gauge.cold:not([hidden])) #toast {
+  top: calc(var(--top) + 60px);
+}
+.touch #hud:has(#gauge.cold:not([hidden])) #tip {
+  display: none;
+}
+.touch #hud:has(#rod:not(:empty)) #toast {
+  top: calc(var(--top) + 104px);
+}
+
+/* Photo mode */
+#photo {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  text-shadow: 0 1px 6px #010812;
+}
+#photo button {
+  position: absolute;
+  justify-content: center;
+  gap: 9px;
+  min-width: 52px;
+  height: 52px;
+  padding: 0 17px;
+  border-radius: 26px;
+  font-size: 14px;
+  font-weight: 650;
+  background: #0917288f;
+  box-shadow: inset 0 0 0 1px #f5f2e74d;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+#photo button:active {
+  color: #182430;
+  background: #f2c879;
+}
+#photo .done {
+  top: var(--top);
+  left: var(--left);
+}
+#photo .shutter {
+  top: 50%;
+  right: calc(var(--right) + 8px);
+  width: 78px;
+  height: 78px;
+  padding: 0;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: none;
+  box-shadow: inset 0 0 0 4px #fffaf0e6;
+}
+#photo .shutter i {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: #fffaf0e6;
+}
+#photo .shutter:active i {
+  background: #f2c879;
+}
+#photo .settings {
+  position: absolute;
+  bottom: var(--bottom);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+#photo .settings button {
+  position: static;
+}
+#photo .settings button:not(:first-child) {
+  padding: 0;
+  font-size: 22px;
+}
+#photo .settings button:first-child {
+  margin-right: 14px;
+}
+.touch #lens {
+  top: calc(var(--top) + 4px);
+  bottom: auto;
+}
+
+/* Menus: rows for fingers, nothing essential below the fold */
+.touch .option,
+.touch label,
+.touch #details select,
+.touch #copy {
+  min-height: 48px;
+}
+.touch #details button.option {
+  padding-right: 14px;
+}
+.touch input[type='range'] {
+  height: 44px;
+}
+.touch input[type='checkbox'] {
+  width: 28px;
+  height: 28px;
+}
+.touch #pageControls button {
+  width: 48px;
+  height: 48px;
+  justify-content: center;
+}
+.touch .round#audio {
+  width: 48px;
+  height: 48px;
+}
+.touch .round#audio,
+.touch footer {
+  right: max(var(--edge), env(safe-area-inset-right));
+}
+.touch .mast,
+.touch footer {
+  left: max(var(--edge), env(safe-area-inset-left));
+}
+.touch #details {
+  max-height: 100dvh;
+  padding: 0 10px 14px;
+  overscroll-behavior: contain;
+}
+.touch #details:not(:has(#camera:not([hidden]))) {
+  max-width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 24px);
+}
+.touch #return {
+  position: sticky;
+  z-index: 3;
+  top: var(--top);
+  height: 48px;
+  margin: var(--top) 0 12px !important;
+  padding: 0 18px 0 12px;
+  border-radius: 24px;
+  background: #0b1a2bf2;
+  box-shadow: inset 0 0 0 1px #f5f2e72e;
+}
+.touch #details h2 {
+  font-size: clamp(34px, 9vmin, 62px);
+  margin-bottom: 14px;
+}
+.touch .pairs b {
+  text-align: right;
+}
+.touch #equip {
+  position: sticky;
+  bottom: 10px;
+}
+.touch #slots kbd {
+  display: none;
+}
+.touch #slots button {
+  min-height: 48px;
+}
+.touch #menu.sub #audio {
+  display: none;
+}
+.touch #region:not([hidden]) {
+  align-items: start;
+}
+@media (max-height: 520px) {
+  .touch footer,
+  .touch .mast,
+  .touch #home .kicker {
+    display: none;
+  }
+  .touch #home {
+    left: max(6vw, calc(env(safe-area-inset-left) + 12px)) !important;
+    max-height: 100dvh;
+    overflow: auto;
+    padding: 8px 12px 8px 4px;
+  }
+  .touch h1 {
+    font-size: 21vh;
+    margin: 0 0 2.5vh -0.045em;
+  }
+  .touch nav {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    gap: 4px 34px;
+    align-items: center;
+  }
+  .touch #start {
+    grid-column: 1 / -1;
+    justify-self: start;
+    min-height: 52px;
+    margin-bottom: 6px;
+  }
+  .touch #survey {
+    position: sticky;
+    top: calc(var(--top) + 56px);
+    max-width: calc(100dvh - 80px);
+  }
+  .touch #region:not([hidden]) {
+    display: grid;
+    grid-template-columns: calc(100dvh - 80px) minmax(0, 1fr);
+  }
+  .touch #pack:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
+  }
+  .touch #slots {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .touch #slots button {
+    gap: 8px;
+    padding: 0 6px;
+    font-size: 13px;
+  }
+  .touch #slots button svg {
+    width: 24px;
+  }
+  .touch #slots button small {
+    font-size: 12px;
+  }
+  .touch #advice {
+    min-height: 0;
+    margin: 10px 0;
+    line-height: 1.45;
+  }
+  .touch #model {
+    top: -24px;
+    height: 66%;
+  }
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  .touch #prompt {
+    bottom: calc(var(--bottom) + 196px);
+    max-width: calc(100vw - 32px);
+  }
+  .touch #hud #tip {
+    top: calc(var(--top) + 60px);
+    max-width: calc(100vw - 32px);
+  }
+  .touch #toast {
+    max-width: calc(100vw - 32px);
+    width: max-content;
+  }
+  .touch #rod:not(:empty),
+  .touch #gauge.cold {
+    top: calc(var(--top) + 60px) !important;
+    max-width: calc(100vw - 32px);
+    width: max-content;
+  }
+  .touch #gauge.cold {
+    width: 60vw;
+  }
+  .touch #gauge.line {
+    top: calc(var(--top) + 116px);
+  }
+  .touch #hud:has(#gauge.cold:not([hidden])) #toast {
+    top: calc(var(--top) + 104px);
+  }
+  .touch #hud:has(#rod:not(:empty)) #toast {
+    top: calc(var(--top) + 166px);
+  }
+  #actions .at-d {
+    --x: 118px;
+    --y: 180px;
+  }
+  #actions .at-e {
+    --x: 44px;
+    --y: 206px;
+  }
+  #photo .shutter {
+    top: auto;
+    right: 50%;
+    bottom: calc(var(--bottom) + 78px);
+    transform: translateX(50%);
+  }
+  .touch #survey {
+    margin-top: 0;
+  }
+}

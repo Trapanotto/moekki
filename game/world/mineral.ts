@@ -76,15 +76,17 @@ ${s.fragmentShader}`
       .replace(
         '/*pigment*/',
         `/*pigment*/
-      vec3 crumbs=texture(powder,worldSurface.xz*.43+worldSurface.y*.21).rgb;
-      float soft=texture(powder,worldSurface.xz*.12+worldSurface.y*.1).g;
+      vec3 crumbs=vec3(0.);
+      float soft=0.;
       // Project the granite along its three axes, so no flank is stretched.
       vec3 side=pow(abs(normalize(worldNormal)),vec3(4.));
       side/=side.x+side.y+side.z;
+      crumbs=texture(powder,worldSurface.zy*.43).rgb*side.x+texture(powder,worldSurface.xz*.43).rgb*side.y+texture(powder,worldSurface.xy*.43).rgb*side.z;
+      soft=texture(powder,worldSurface.zy*.12).g*side.x+texture(powder,worldSurface.xz*.12).g*side.y+texture(powder,worldSurface.xy*.12).g*side.z;
       vec3 at=worldSurface*.9;
       texel.rgb=texture(map,at.zy).rgb*side.x+texture(map,at.xz).rgb*side.y+texture(map,at.xy).rgb*side.z;
       float rubble=texture(map,worldSurface.xz*.31+worldSurface.y*.2).g-.5;
-      float cover=smoothstep(.4,.6,vColor.r+.42*rubble+.3*(texel.g-.5));
+      float cover=smoothstep(.34,.72,vColor.r+.5*rubble+.42*(texel.g-.5)+.3*(crumbs.r-.62));
       // Lichen, rime in the pits, and a paler, frosted upper edge.
       vec3 stone=texel.rgb*vec3(1.42,1.45,1.5)*(.72+.75*(rubble+.5))+vec3(.05,.058,.07)*vColor.r;
       diffuseColor.rgb=mix(stone,vec3(.79,.87,.965)*(.61+.34*crumbs.g+.22*soft),cover);`,
@@ -157,7 +159,9 @@ export function boulder(
   const seed = rand() * 40,
     lee = 0.7 + 0.5 * rand(),
     broad = 0.74 + 0.24 * rand(),
-    bare = 0.1 + 0.42 * rand()
+    // Little stones hardly show. Their snow and the ground are one cover.
+    small = Math.max(0, 1 - r / 0.42),
+    bare = 0.1 + 0.42 * rand() - 0.34 * small
   const leeX = Math.cos(lee),
     leeZ = Math.sin(lee)
   for (let k = 0; k < count; k++) {
@@ -181,14 +185,16 @@ export function boulder(
         0.05 * Math.sin(3 * px + seed) +
         0.055 * Math.sin(4.7 * px + 2 * seed) * Math.cos(3.9 * pz + py)) *
         depth +
-      0.4 * foot
+      (0.4 + 0.5 * small) * foot +
+      // Wind and thaw leave an uneven lip, never a clean cut.
+      0.05 * depth * Math.sin(7.3 * px + 5.1 * pz + seed) * Math.sin(6.1 * pz - 4.2 * px + seed * 2)
     const f = chip + (1 - chip) * 0.4 * depth
     position[i] = px * f * swell * r
     position[i + 1] = (py * f * tall + 0.17 * depth * Math.max(0.15, py)) * r
     position[i + 2] = pz * f * swell * r * broad
     uv[k * 2] = (px + pz * 0.4) * r * 0.8 + seed
     uv[k * 2 + 1] = (py - pz * 0.75) * r * 0.7 + seed
-    colors[i] = Math.max(depth, 1.3 * foot)
+    colors[i] = Math.max(depth + 0.12 * Math.sin(5.3 * px + 8.1 * pz + 3 * py + seed), (1.3 + small) * foot)
   }
   const g = new Geometry()
   g.setAttribute('position', new BufferAttribute(position, 3))

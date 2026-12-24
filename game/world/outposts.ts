@@ -317,6 +317,14 @@ export function outposts(
   b.pole(p.snow, x, y + 7.27, z, 0.941, 0.573, 0, 0, 0.06, 12)
   b.pole(p.brass, x, y + 7.68, z, 0.027, 0.53)
   b.oval(p.brass, x, y + 7.966, z, 0.082, 0.082, 0.082)
+  // The guest book waits in a small roofed box beside the door.
+  const box = x + 0.62
+  b.board(p.smoked, box, y + 1.28, z + 1.17, 0.4, 0.34, 0.2, 0.008)
+  b.board(red, box, y + 1.28, z + 1.276, 0.34, 0.27, 0.018, 0.005)
+  b.board(p.smoked, box, y + 1.475, z + 1.19, 0.5, 0.035, 0.32, 0.006)
+  b.board(p.snow, box, y + 1.508, z + 1.18, 0.48, 0.04, 0.3, 0.016)
+  b.oval(p.brass, box + 0.12, y + 1.27, z + 1.292, 0.016, 0.016, 0.012)
+  b.stick(p.iron, [box, y + 0.42, z + 1.13], [box, y + 1.12, z + 1.17], 0.028)
   const lens = glow(scene, x, y + 6.51, z + 0.66, 6, 0.77)
   b.board(p.smoked, x, y + 1.23, z + 1.17, 0.77, 1.73, 0.153)
   b.board(p.white, x, y + 2.118, z + 1.18, 0.92, 0.102, 0.213)
@@ -360,14 +368,17 @@ export function outposts(
       grounds.scatter(xx, zz, 0.12)
       shade(xx, zz, 0.33, 0.6)
     }
-  for (const [x, z, title] of [
+  for (const [x, z, title, yaw = Math.PI] of [
     [-6.47, 11.41, 'LAAVU  ›'],
     [0.87, 14.21, '‹  VAARA'],
     [40, 18.35, 'RANTA  ›'],
+    // Both ends of the timed trail across the mire.
+    [59.2, 22.7, 'SUO  ›', -1.93],
+    [-52.4, 20.6, 'METSÄ  ›', 1.77],
   ] as const) {
     const h = snow(x, z)
     b.pole(p.rail, x, h + 0.68, z, 0.066, 1.55)
-    plaque(x, h + 1.32, z, title, Math.PI)
+    plaque(x, h + 1.32, z, title, yaw)
     grounds.scatter(x, z, 0.13)
   }
   b.finish(scene, false)

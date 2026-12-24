@@ -19,7 +19,8 @@ const duration = {
   lost: 1.8,
   reel: 2.2,
   empty: 1.5,
-  catch: 3.8,
+  // Long enough to look at the fish and decide.
+  catch: 18,
   release: 1.6,
   keep: 0.83,
 }

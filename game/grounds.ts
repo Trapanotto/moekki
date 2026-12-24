@@ -232,12 +232,12 @@ export class Grounds {
   // Is there a fallen log at this point? A jump carries the player over it.
   onLog(x: number, z: number) {
     const bin = this.trees.get(Math.floor(x / 5) + Math.floor(z / 5) * 128)
-    return !!bin?.some(
-      (b) => b.low && Math.abs(x - b.x) < b.w * 0.5 + 0.22 && Math.abs(z - b.z) < b.d * 0.5 + 0.22,
-    )
+    const over = (b: Box) =>
+      b.low && Math.abs(x - b.x) < b.w * 0.5 + 0.22 && Math.abs(z - b.z) < b.d * 0.5 + 0.22
+    return !!bin?.some(over) || this.solids.some(over)
   }
-  add(x: number, z: number, w: number, d: number, door?: Door) {
-    this.solids.push({ x, z, w, d, door })
+  add(x: number, z: number, w: number, d: number, door?: Door, low = false) {
+    this.solids.push({ x, z, w, d, door, low })
   }
   constructor() {
     for (const id of doors) {
@@ -273,8 +273,9 @@ export class Grounds {
     this.add(-0.81, -6.55, 1, 2.28)
     this.add(-2.48, -7.36, 0.61, 0.57)
     this.add(2.71, -1.78, 0.62, 0.47)
-    this.add(dockX - 0.72, -10.48, 0.42, 0.42)
-    this.add(dockX, -13.28, 1.36, 0.38)
+    // A running jump clears the bucket and the bench at the end of the pier.
+    this.add(dockX - 0.72, -10.48, 0.42, 0.42, undefined, true)
+    this.add(dockX, -13.28, 1.36, 0.38, undefined, true)
     this.add(10.7, 2.32, 1.15, 3.6)
     // Parlour: partition, sofa, low table, lamp, bookcase and chest.
     this.add(7.09, -2.02, 0.1, 1.42)
@@ -300,6 +301,7 @@ export class Grounds {
     return this.solids.some(
       (b) =>
         (!b.door || !s.door[b.door]) &&
+        !(aloft && b.low) &&
         Math.abs(x - b.x) < b.w / 2 + 0.22 &&
         Math.abs(z - b.z) < b.d / 2 + 0.22,
     )

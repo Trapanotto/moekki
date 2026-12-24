@@ -51,7 +51,7 @@ function write(db: IDBDatabase, photo: Print) {
     tx.onabort = () => reject(tx.error)
   })
 }
-export function album() {
+export function album(labels = (text: string) => text) {
   const frame = document.querySelector<HTMLImageElement>('#print')!
   const caption = document.getElementById('sceneName')!
   const number = document.getElementById('pageCount')!
@@ -106,7 +106,7 @@ export function album() {
     list = [...local, ...stored].sort((a, b) => b.stamp - a.stamp).slice(0, capacity)
     current = 0
     note.textContent = !list.length
-      ? 'Drücke im Spiel P und fotografiere mit der Eingabetaste. Mit dem Mausrad zoomst du.'
+      ? labels('Drücke im Spiel P und fotografiere mit der Eingabetaste. Mit dem Mausrad zoomst du.')
       : local.length || !available
         ? 'Der Browser hat nicht alle Aufnahmen dauerhaft gespeichert. Sichere die Bilder als PNG.'
         : 'Deine letzten zwölf Fotos bleiben in diesem Browser, auch wenn du einen neuen Abend beginnst.'

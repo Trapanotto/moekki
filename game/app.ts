@@ -1,12 +1,17 @@
 import { handheld } from './device.ts'
 import { touchControls } from './touch.ts'
+import { fingerWords, verb } from './thumbs.ts'
 import './ui.css'
 import { Grasp } from './grasp.ts'
+import { Course, allKinds, guestbook, landed, lapped, leapt, sign, summary } from './records.ts'
+import { chapters } from './library.ts'
+import { recall } from './timber.ts'
 import { Stay, bedside, dishes, idea, memories } from './life.ts'
 import { winter } from './almanac.ts'
 import { monitor, Resolution, FrameClock } from './budget.ts'
 import { factoryOptics, type Optics } from './camera.ts'
 import './pack.css'
+import './touch.css'
 import { controls } from './controls.ts'
 import { pack, carried, slotKey } from './pack.ts'
 import { album, locationName } from './album.ts'
@@ -18,6 +23,7 @@ import {
   tick,
   restore,
   encode,
+  hot,
   maxWood,
   moments,
   rackSize,
@@ -25,7 +31,6 @@ import {
   stack,
   unload,
   yardSize,
-  type Memory,
   type Slot,
 } from './evening.ts'
 import { clamp, deckHeight, floor, inHome, yardX, yardZ } from './grounds.ts'
@@ -177,6 +182,11 @@ function progress(share: number, message?: string) {
 }
 async function run() {
   configure()
+  try {
+    recall(JSON.parse(read(gameKey) ?? 'null')?.felled)
+  } catch {
+    /* A damaged evening starts afresh further down. */
+  }
   // Resizing a canvas after linking starts can drain the entire GL submission queue.
   const ratio = Math.min(devicePixelRatio, Math.sqrt(pixelBudget() / (innerWidth * innerHeight)))
   canvas.width = Math.max(1, Math.floor(innerWidth * ratio))
@@ -219,6 +229,12 @@ async function run() {
     lastSave = 0,
     visualTime = 0
   const raw = read(gameKey)
+  // Lines for the diary wait here until the message about the action is gone.
+  const entries: string[] = []
+  const known = new Set<string>()
+  const course = new Course()
+  let diaryTip = 0,
+    walked = 0
   let state = restore(raw),
     saved = !!state
   const previous = state ? JSON.parse(raw!) : {}
@@ -239,7 +255,12 @@ async function run() {
       (key, variant) => audio?.effect(key, player.s, player.view, variant),
       (key) => {
         audio?.angling(key)
-        if (key === 'release') save()
+        if (key === 'catch') {
+          const { kind, length } = player.fishing
+          toast(landed(stay.records, kind, length))
+          if (allKinds(stay.records)) stay.remember('species')
+        }
+        if (key === 'release' || key === 'catch') save()
       },
       (message) => {
         toast(message)
@@ -279,10 +300,9 @@ async function run() {
           break
         case 'touchdown':
           nearSled('powder', clamp(power / 3, 0.4, 1.7), 0.4)
-          if (power > 1.4) {
-            stay.remember('flight')
-            save()
-          }
+          if (player.sled.leap > 3.5) toast(leapt(stay.records, player.sled.leap))
+          if (power > 1.4) stay.remember('flight')
+          save()
       }
     }
   }
@@ -381,7 +401,9 @@ async function run() {
     'ShiftRight',
   ]
   let minimal = false
-  const pictures = album()
+  // The same message for a keyboard or for fingers.
+  const worded = (message: string) => (touch.active ? fingerWords(message) : bindings.text(message))
+  const pictures = album((message) => worded(message))
   function equip(slot: Slot) {
     if (stay.digging || stay.chopping || stay.black || grasp.active) return
     const location = stay.locate(slot, player)
@@ -403,7 +425,7 @@ async function run() {
       equip(item)
     },
     (item) => stay.locate(item, player),
-    bindings.text,
+    (message) => worded(message),
   )
   const bag = get('bag'),
     bagText = bag.querySelector('span')!
@@ -545,10 +567,34 @@ async function run() {
       : 'Dieser Browser unterstützt die erweiterten HDR-Effekte nicht.'
     redraw = true
   }
-  function toast(message?: string) {
+  function toast(message?: string, note = false) {
     if (!message) return
-    get('toast').textContent = bindings.text(message)
-    toastEnd = player.s.seconds + 3.7
+    get('toast').textContent = note ? message : worded(message)
+    get('toast').classList.toggle('note', note)
+    toastEnd = player.s.seconds + (note ? 4 : 3.7)
+  }
+  const written = () => [...player.s.memories, ...stay.notes]
+  // Every new page of the diary announces itself with a stroke of the pencil.
+  function chronicle() {
+    const pages = written()
+    if (pages.length !== known.size) {
+      const titles: Record<string, string> = { ...moments, ...memories }
+      const all = Object.keys(titles).length
+      for (const id of pages)
+        if (!known.has(id)) {
+          known.add(id)
+          entries.push('Im Tagebuch · ' + titles[id])
+          if (id === 'coffee') diaryTip = player.s.seconds + 26
+          if (known.size === 10) entries.push('Der Abend füllt sich.')
+          if (known.size === 20) entries.push('Du kennst den See nun gut.')
+          if (known.size === all) entries.push('Ein ganzer Winter in einem Buch.')
+        }
+      save()
+    }
+    if (!hints.checked) entries.length = 0
+    if (!entries.length || player.s.seconds < toastEnd || player.photo || minimal || grasp.active || stay.black) return
+    toast(entries.shift(), true)
+    audio?.detail('note')
   }
   function inventory() {
     const s = player.s
@@ -558,7 +604,7 @@ async function run() {
       s.fish ? 'Fisch × ' + s.fish : '',
       stay.dish >= 0 ? dishes[stay.dish] : '',
       s.coffee ? 'Kaffee × ' + s.coffee : '',
-      s.lamp ? 'Laterne · L' : '',
+      s.lamp ? worded('Laterne · L') : '',
     ]
       .filter(Boolean)
       .join('    /    ')
@@ -604,24 +650,62 @@ async function run() {
         '   ·   Hackklotz ' + s.rounds + ' / ' + yardSize + (s.load ? '   ·   Schneemobil ' + s.load : '')
       if (Math.abs(player.view.x) > 15 || Math.abs(player.view.z) > 16) survey(map, player.view)
       else chart(map, player.view)
+      const seen = written() as string[]
+      const titles = Object.entries({ ...moments, ...memories })
+      get('seenCount').textContent = seen.length + ' von ' + titles.length + ' Augenblicken erlebt'
+      get('records').textContent = summary(stay.records)
       get('moments').replaceChildren(
-        ...(Object.keys(moments) as Memory[]).map((k) => {
+        ...titles.map(([k, title]) => {
           const row = document.createElement('p')
-          row.textContent = moments[k]
-          if (player.s.memories.includes(k)) row.className = 'seen'
+          row.textContent = title
+          if (seen.includes(k)) row.className = 'seen'
           return row
         }),
       )
-      for (const id of stay.notes) {
-        const row = document.createElement('p')
-        row.textContent = memories[id]
-        row.className = 'seen'
-        get('moments').append(row)
-      }
       get('inventory').textContent =
-        bindings.text(inventory()) || 'Am Hackklotz vor der Hütte kannst du Holz spalten.'
+        worded(inventory()) || 'Am Hackklotz vor der Hütte kannst du Holz spalten.'
     }
+    if (id === 'reading') turnPage(0)
+    if (id === 'logbook') guests()
     if (id && id !== 'pack') get('return').focus()
+  }
+  function turnPage(step: number) {
+    const r = stay.records
+    r.chapter = (r.chapter + step) % chapters.length
+    const { title, text } = chapters[r.chapter]
+    get('chapterTitle').textContent = title
+    get('chapterText').textContent = text
+    stay.remember('chapter')
+    if (step) audio?.detail('page')
+  }
+  function guests() {
+    get('entries').replaceChildren(
+      ...[...guestbook, ...stay.records.log].map((line) => {
+        const row = document.createElement('p')
+        row.textContent = line
+        return row
+      }),
+    )
+    get<HTMLButtonElement>('sign').disabled = stay.records.signed === winter(stay.time(player.s)).day
+  }
+  get('nextChapter').onclick = () => turnPage(1)
+  get('sign').onclick = () => {
+    const now = winter(stay.time(player.s))
+    const sky =
+      weather.density > 0.35
+        ? 'Schneefall'
+        : weather.cover > 0.62
+          ? 'Bedeckt'
+          : now.blue < 0.4
+            ? 'Nordlicht'
+            : 'Klarer Himmel'
+    if (sign(stay.records, now.day, now.clock, now.frost, sky)) {
+      stay.remember('logbook')
+      audio?.detail('note')
+      save()
+    }
+    guests()
+    get('return').focus()
   }
   function capture() {
     if (touch.active || document.pointerLockElement === canvas || !canvas.requestPointerLock) return
@@ -633,7 +717,11 @@ async function run() {
   }
   function begin() {
     if (!entered) {
-      tipEnd = player.s.seconds + 11
+      tipEnd = player.s.seconds + 14
+      walked = 0
+      known.clear()
+      for (const id of written()) known.add(id)
+      entries.length = diaryTip = 0
       entered = true
       player.view.fov = angle.valueAsNumber
     }
@@ -650,7 +738,7 @@ async function run() {
     save()
     capture()
   }
-  function pause(target: 'camera' | 'region' | 'pack' | 'diary' | 'gear' | 'supper' | 'sleep' | '' = '') {
+  function pause(target: 'camera' | 'region' | 'pack' | 'diary' | 'gear' | 'supper' | 'sleep' | 'reading' | 'logbook' | '' = '') {
     if (!playing) return
     if (grasp.active?.device && grasp.active.kind !== 'withdraw') grasp.cancel(stay, player)
     playing = false
@@ -700,6 +788,21 @@ async function run() {
       start.focus({ preventScroll: true })
     }
   }
+  // Hold an object freely, with the right mouse button or a tap.
+  function seize() {
+    if (
+      player.timer ||
+      player.photo ||
+      stay.black ||
+      stay.digging ||
+      stay.chopping ||
+      player.view.mode !== 'walk' ||
+      grasp.active
+    )
+      return false
+    grasp.begin(stay, player, 'mouse')
+    return true
+  }
   let rest: 'sleep' | 'refuge' = 'sleep',
     destination = 9
   const fade = get('sleepFade')
@@ -730,6 +833,7 @@ async function run() {
       stay.wake = true
       const embers = player.s.fuel.pit
       const elapsed = stay.sleep(player.s, rest, destination)
+      player.returnBoat()
       world.snowCover.overnight(weather, embers, elapsed)
       player.s.candle = true
       player.stop()
@@ -764,6 +868,7 @@ async function run() {
       } else if (id === 'rack') {
         const wood = player.s.wood
         toast(stack(player.s))
+        if (player.s.wood > wood) stay.tool = undefined
         if (player.s.wood !== wood) audio?.handle('wood')
         if (player.s.rack >= 10) stay.remember('stocked')
       } else if (id === 'sleep' || id === 'refuge') {
@@ -777,13 +882,20 @@ async function run() {
         pause('sleep')
         return
       } else if (id === 'cook') {
+        // The second press after a meal should not open the recipes again.
+        if (stay.meal) return
         if (stay.dish >= 0) {
           if (stay.simmer < 22 && player.s.fuel.hearth) {
             grasp.fixture('stir')
             return
           }
+          const comfort = stay.dish ? 0.4 : 0.2
           toast(stay.eat(player.s))
-          if (stay.dish < 0) audio?.detail('eat')
+          if (stay.dish < 0) {
+            audio?.detail('eat')
+            player.eat(comfort)
+            entries.push('Satt und warm. Die Kälte lässt dir jetzt mehr Zeit.')
+          }
         } else if (!player.s.fuel.hearth) toast('Zünde zuerst das Feuer im Kamin an.')
         else {
           get('ingredients').textContent = player.s.fish
@@ -793,6 +905,9 @@ async function run() {
           pause('supper')
           return
         }
+      } else if (id === 'logbook') {
+        pause('logbook')
+        return
       } else if (id === 'drawer' || id === 'cupboard' || id === 'door' || id === 'gloves') {
         const v = player.view
         if (id === 'door' && Math.abs(v.x + 26) < 0.8 && v.z > 87.6 && v.z < 89.29) {
@@ -878,6 +993,7 @@ async function run() {
   get('audio').onclick = toggleSound
   get('pause').onclick = () => pause()
   bag.onclick = () => pause('pack')
+  prompt.onclick = () => touch.active && playing && use()
   start.onclick = begin
   get('return').onclick = back
   get('reset').onclick = () => showPanel('restart')
@@ -1083,7 +1199,10 @@ async function run() {
       }
       if (player.cancel()) toast('Handgriff abgebrochen')
     } else if (code === 'KeyE') use()
-    else if (code === 'KeyR') {
+    else if (code === 'KeyR' && !player.photo && (player.view.mode === 'sofa' || player.view.mode === 'chair')) {
+      audio?.detail('page')
+      pause('reading')
+    } else if (code === 'KeyR') {
       player.keys.add(code)
       player.fish()
     }
@@ -1102,9 +1221,21 @@ async function run() {
     player.keys.delete(code)
   })
   const touch = touchControls(canvas, {
-    press(code, down) {
+    press(code, down, char) {
       const key = code.startsWith('Key') ? 'Key' + bindings.key(code[3]) : code
-      window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code: key }))
+      window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code: key, key: char ?? '' }))
+    },
+    act(name) {
+      if (!playing) return
+      if (name === 'seize') seize()
+      else if (name === 'release') grasp.up('mouse')
+      else if (name === 'turn') grasp.wheel(1, true)
+      else if (name === 'near') grasp.wheel(-90, false)
+      else if (name === 'far') grasp.wheel(90, false)
+      else if (name === 'stow' && !stay.digging && !stay.chopping) stay.tool = undefined
+    },
+    pinch(ratio) {
+      if (playing && player.photo) player.view.fov = clamp(player.view.fov / ratio, 24, 84)
     },
     look(dx, dy) {
       if (!playing) return
@@ -1116,17 +1247,7 @@ async function run() {
   canvas.oncontextmenu = (e) => e.preventDefault()
   canvas.onmousedown = (e) => {
     if (!playing) return
-    if (
-      e.button === 2 &&
-      !player.timer &&
-      !player.photo &&
-      !stay.black &&
-      !stay.digging &&
-      !stay.chopping &&
-      player.view.mode === 'walk' &&
-      !grasp.active
-    ) {
-      grasp.begin(stay, player, 'mouse')
+    if (e.button === 2 && seize()) {
       if (!locked) drag = true
       return
     }
@@ -1158,6 +1279,26 @@ async function run() {
     }
     if (playing && player.photo) player.view.fov = clamp(player.view.fov + e.deltaY * 0.056, 24, 84)
   }
+  // First the keys, then the coffee over the fire, then the diary.
+  function advice() {
+    const s = player.s
+    if (player.view.mode !== 'walk') return ''
+    if (s.seconds < tipEnd - 13) return ''
+    if (s.seconds < tipEnd && walked < 1.6) return touch.active
+        ? 'Links ziehen zum Gehen   ·   Rechts ziehen zum Umsehen'
+        : 'W A S D gehen   ·   Maus umsehen   ·   E benutzen'
+    if (s.seconds < diaryTip && s.seconds > diaryTip - 20)
+      return touch.active
+        ? 'Unter „Mehr“ findest du im Tagebuch Ideen für den Abend.'
+        : 'J   ·   Im Tagebuch stehen Ideen für den Abend.'
+    if (s.memories.length < 3 && !s.memories.includes('coffee') && s.kettle === 'empty' && s.fuel.pit && !player.focus() &&
+      Math.hypot(player.view.x + 2.7, player.view.z - 1.2) < 16 && deckHeight(player.view.x, player.view.z) === undefined)
+      return 'Über dem Feuer hängt die Kaffeekanne. ' +
+        (touch.active ? 'Geh hin und schau sie an.' : 'Schau sie an und drücke E.')
+    if (s.seconds < tipEnd && !touch.active)
+      return 'Leertaste springen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause'
+    return ''
+  }
   function display() {
     const v = player.view,
       s = player.s
@@ -1178,7 +1319,32 @@ async function run() {
       const caption = fight ? 'Schnur · noch ' + Math.max(1, Math.round(fishing.line * 9)) + ' m' : 'Kälte'
       if (gauge.firstElementChild!.textContent !== caption) gauge.firstElementChild!.textContent = caption
     }
-    if (player.photo) return
+    const situation = (action = '', moving = false, loose = false) => ({
+      photo: player.photo,
+      mode: v.mode,
+      busy:
+        stay.black > 0 ||
+        stay.digging > 0 ||
+        stay.chopping > 0 ||
+        (!!grasp.active && !moving) ||
+        (player.timer > 0 && !fishing.active),
+      cancel: stay.digging > 0 || stay.chopping > 0 || player.gesture()?.committed === false,
+      moving,
+      action,
+      held: player.equipped,
+      coffee: player.equipped === 'coffee' && s.coffee > 0,
+      tool: stay.tool,
+      loose,
+      phase: fishing.phase,
+      running: fishing.running,
+      room: s.fish < 3,
+      speed: player.sled.pose.speed,
+      ashore: action.startsWith('An der Insel'),
+    })
+    if (player.photo) {
+      touch.update(situation())
+      return
+    }
     const angling = v.mode === 'pier' || v.mode === 'jetty'
     const extra = player.extraFocus()
     const chance = treeInReach()
@@ -1194,7 +1360,7 @@ async function run() {
           : extra === 'rack'
             ? 'Holzkorb ' + s.rack + ' / ' + rackSize +
               (s.wood && s.rack < rackSize ? ' · Scheite einlegen' : !s.wood && s.rack ? ' · Holz nehmen' : '')
-          : stay.label(extra) + (extra.endsWith('-placed') ? ' · Rechte Maustaste halten zum Bewegen' : '')
+          : stay.label(extra) + (extra.endsWith('-placed') && !touch.active ? ' · Rechte Maustaste halten zum Bewegen' : '')
         : player.label() ||
           (stay.shovel && !player.timer && v.mode === 'walk' ? 'Schnee räumen' : '') ||
           (chance && !stay.chopping
@@ -1203,40 +1369,46 @@ async function run() {
               : world.timber.label(chance)
             : '')
     const rodHint =
-      angling && (!player.timer || player.fishing.active) ? bindings.text(player.fishing.label()) : ''
+      angling && (!player.timer || player.fishing.active) ? worded(player.fishing.label()) : ''
     const rod = get('rod')
     if (rod.textContent !== rodHint) rod.textContent = rodHint
     rod.classList.toggle('bite', fishing.phase === 'bite' || (fight && fishing.running))
     get('reticle').hidden = player.fishing.active || player.timer > 0 || !!grasp.active
-    prompt.hidden = !action
+    prompt.classList.toggle('riding', v.mode === 'ride')
+    touch.update(situation(action, moving, !!extra?.endsWith('-placed')))
+    // On a phone the button already says it. Keep the line for the rest.
+    prompt.hidden = !action || (touch.active && (moving || v.mode !== 'walk' || verb(action) === action))
     if (label.textContent !== action) label.textContent = action
     get('reticle').classList.toggle('active', !!action)
     const hint =
-      moving && hints.checked
+      moving && hints.checked && !touch.active
         ? bindings.text(
             'Mausrad Abstand   ·   Umschalt + Mausrad drehen   ·   Umschalt + E kräftig anstoßen   ·   Q zurück',
           )
         : !hints.checked || angling || s.seconds < toastEnd
           ? ''
+          : touch.active && v.mode !== 'walk'
+            ? ''
           : v.mode === 'dip'
             ? bindings.text('W A S D schwimmen   ·   Umschalt kräftiger   ·   E an der Leiter oder am Ufer aussteigen')
             : v.mode === 'ride'
             ? bindings.text(
                 'W Gas   ·   S zurück   ·   A D lenken   ·   Umschalt schneller   ·   Leertaste bremsen',
               )
-            : s.seconds < tipEnd && s.seconds >= tipEnd - 6
-              ? bindings.text(
-                  'W A S D gehen   ·   Leertaste springen   ·   Maus umsehen   ·   E benutzen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause',
-                )
+            : v.mode === 'sofa' || v.mode === 'chair'
+              ? bindings.text('R Ein Buch aufschlagen   ·   E Aufstehen')
+            : advice()
+              ? worded(advice())
               : v.mode === 'walk' && !action && inside
-                ? 'Aufguss am Eimer   ·   ' + Math.round(s.heat) + ' °C'
+                ? 'Sauna ' + Math.round(s.heat) + ' °C   ·   ' +
+                  (!s.water ? 'Wasser am Steg holen' : s.heat < hot ? 'bereit ab ' + hot + ' °C' : 'Aufguss am Eimer')
                 : v.mode === 'walk' && !action && inHome(v.x, v.z, 'cabin')
                   ? 'Hütte ' + Math.round(s.warmth) + ' °C   ·   Holzkorb ' + s.rack + ' / ' + rackSize
                   : ''
     if (get('tip').textContent !== hint) get('tip').textContent = hint
     const heldItem = carried(player)
     const item =
-      heldItem && hints.checked && v.mode === 'walk' && !player.timer
+      heldItem && hints.checked && v.mode === 'walk' && !player.timer && !touch.active
         ? heldItem + bindings.text('  ·  G abstellen oder halten')
         : heldItem
     bag.hidden = !hints.checked && !item
@@ -1256,6 +1428,7 @@ async function run() {
       lastPaint = now
       if (playing) {
         accumulator += dt
+        player.stick = touch.push
         while (accumulator >= step) {
           stay.advance(player.s, step, Number(clockRate.value))
           advanceStay(step)
@@ -1270,6 +1443,19 @@ async function run() {
           }
           tick(player.s, step, weather.wind)
           player.update(step, optics.movement * 0.01, !!grasp.active)
+          if (player.view.mode === 'walk' && player.view.speed > 0.5) walked += step
+          if (player.view.mode === 'ride' && player.photo) {
+            // The clock waits for the photographer.
+          } else if (player.view.mode === 'ride') {
+            const { x, z, speed } = player.sled.pose
+            const mark = course.update(x, z, Math.abs(speed), step)
+            if (mark === 'start') toast('Die Uhr läuft · Durch Moor und Wald')
+            else if (mark) {
+              toast(lapped(stay.records, mark))
+              stay.remember('trail')
+              save()
+            }
+          } else course.reset()
           world.trailStep(
             player.view.x,
             player.view.z,
@@ -1279,6 +1465,7 @@ async function run() {
           accumulator -= step
         }
         if (player.s.seconds - lastSave >= 6) save()
+        chronicle()
         display()
         audio?.update(player.view, player.s, visualTime, weather.wind)
         audio?.ambience(
@@ -1318,14 +1505,13 @@ async function run() {
       timing.end(elapsed)
       if (playing && player.observeSky(Math.max(weather.light.blue, weather.cover), dt)) {
         save()
-        if (!player.photo && hints.checked) toast('Im Tagebuch · Nordlicht über dem Steg')
       }
       if (playing && player.observe(nearby, dt)) {
         save()
-        if (!player.photo && hints.checked) toast('Im Tagebuch · Rentiere am Waldrand')
       }
       if (takePhoto) {
         takePhoto = false
+        if (touch.active) meter('Im Fotoalbum gespeichert')
         const caption = player.fishing.phase === 'catch' ? player.fishing.caption : locationName(player.view),
           stamp = Date.now()
         canvas.toBlob((blob) => {

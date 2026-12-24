@@ -368,7 +368,7 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
       b.pole(p.end, out, h + lift, zz, 0.84 * r, 0.058, 0, half, 0.84 * r, k > 0.5 ? 12 : 5)
     }
   b.box(p.dark, wall + 0.77, 1.977, 2.32, 1.32, 0.086, 3.8, 0, 0, -0.16)
-  b.add(roofSnow(1.52, 0.27, 4, 1, 4), p.snow, wall + 0.77, 2.135, 2.32, 0, 0, -0.16)
+  b.add(roofSnow(1.52, 0.25, 4, 1, 4, 0.3), p.snow, wall + 0.77, 2.135, 2.32, 0, 0, -0.16)
   for (const [lx, lz, ht] of [
     [-1.12, 7.93, 0.64],
     [-4.97, -1.67, 0.64],

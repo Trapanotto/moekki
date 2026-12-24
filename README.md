@@ -27,15 +27,15 @@ Der Build erzeugt die Website in `dist` und die eigenständige HTML-Datei mit ei
 - **Westen** · Am Kap steht ein offener Unterstand mit Blick auf den See. Hinter der Landzunge biegt ein Waldweg Richtung Kaarna ab.
 - **Süden** · Folge dem mittleren Pfad bergauf. Vom Steinmann siehst du über die Dächer bis zur Leuchtfeuerinsel. Auf der Ostseite der Anhöhe beginnt der zweite Weg nach Kaarna.
 - **Osten** · Hinter dem Wald liegt der Oststeg. Auf der Bank kannst du sitzen, Kaffee trinken und angeln.
-- **Norden** · Steige am Hüttensteg ins Boot und rudere mit **W** geradeaus. Am Anleger drückst du **E**, um an Land zu gehen. Schau für die Rückfahrt auf das Boot, steig mit **E** ein und rudere nach Süden oder kehre mit **E** direkt zur Hütte zurück.
+- **Norden** · Steige am Hüttensteg ins Boot und rudere mit **W** geradeaus. Am Anleger drückst du **E**, um an Land zu gehen. Schau für die Rückfahrt auf das Boot, steig mit **E** ein und rudere nach Süden oder kehre mit **E** direkt zur Hütte zurück. Schwimmst du statt zu rudern, bleibt das Boot liegen. In der nächsten Nacht rudert es ein Nachbar zurück. Neben der Tür des Leuchtturms hängt ein Kasten mit einem Gästebuch. Mit **E** trägst du dich einmal am Tag ein.
 
 ## Dein erster Abend
 
 Auf der Kommode am Fenster liegt eine kleine Ablage zwischen Kerzen und Zeitung. Schau auf das Tablett und drücke **E**, um die Handschuhe auszuziehen. Mit **E** ziehst du sie dort wieder an. Auf den ersten Schritten hinter der Tür fällt der Schnee von den Sohlen. Ein brennender Ofen lässt die Spuren schneller schmelzen.
 
 1. **Kaffee am Feuer** · Schau zur Kanne und drücke **E**. Sobald das Wasser kocht, mahlst du mit **E** die Bohnen. Warte, bis der Kaffee gezogen ist. Mit **E** schenkst du ein, mit **F** trinkst du. Die Wassermenge der Sauna bleibt unangetastet.
-2. **Holz und Sauna** · Spalte vor der großen Hütte Holz. Lege am Ofen ein Scheit ein, entzünde es und schließe die Saunatür. Fülle am Steg den Eimer. Bei 60 °C kannst du mit der Kelle aufgießen und den Birkenquast verwenden. Über die Leiter gelangst du ins kalte Wasser. Du kannst auch mit Anlauf vom Steg springen. Schwimm mit **W A S D** und steig mit **E** an der Leiter oder an einem flachen Ufer aus. Die Anzeige „Kälte“ steigt nach und nach. Ist sie voll, rettest du dich auf den Steg. Am Feuer und in der Sauna wärmst du dich wieder auf.
-3. **Angeln und kochen** · Setz dich mit **E** am Hüttensteg oder Oststeg hin. Wirf mit **R** aus und drücke **R**, wenn die Pose untertaucht. Halte **R**, um den Fisch einzuholen, und lass los, sobald er zieht. Zu viel Zug lässt die Schnur reißen. Bleibt sie zu lange schlaff, löst sich der Fisch. Entscheide am Fang mit **R** oder **F** über Freilassen oder Mitnehmen. Im Topf auf dem brennenden Holzofen kannst du Fischsuppe oder Haferbrei zubereiten. Mit **E** am Topf rührst du um und verkürzt die Garzeit. Von allein ist das Essen nach 22 Sekunden über der Flamme fertig. Drücke dann **E** zum Essen.
+2. **Holz und Sauna** · Spalte vor der großen Hütte Holz. Lege am Ofen ein Scheit ein, entzünde es und schließe die Saunatür. Fülle am Steg den Eimer. Bei 60 °C kannst du mit der Kelle aufgießen und den Birkenquast verwenden. Über die Leiter gelangst du ins kalte Wasser. Du kannst auch mit Anlauf vom Steg springen. Schwimm mit **W A S D** und steig mit **E** an der Leiter oder an einem flachen Ufer aus. Die Anzeige „Kälte“ steigt nach und nach. Ist sie voll, rettest du dich auf den Steg. Am Feuer und in der Sauna wärmst du dich wieder auf. Ein Schluck heißer Kaffee hilft sofort. Nach einer Mahlzeit frierst du im Wasser fünf Minuten lang langsamer, nach Fischsuppe um 40 Prozent und nach Haferbrei um 20 Prozent.
+3. **Angeln und kochen** · Setz dich mit **E** am Hüttensteg oder Oststeg hin. Wirf mit **R** aus und drücke **R**, wenn die Pose untertaucht. Halte **R**, um den Fisch einzuholen, und lass los, sobald er zieht. Zu viel Zug lässt die Schnur reißen. Bleibt sie zu lange schlaff, löst sich der Fisch. Entscheide am Fang mit **R** oder **F** über Freilassen oder Mitnehmen. Nach 18 Sekunden lässt du den Fisch von selbst frei. Das Fangbuch im Tagebuch zählt Barsche, Forellen und Maränen und merkt sich jeweils die größte Länge. Im Topf auf dem brennenden Holzofen kannst du Fischsuppe oder Haferbrei zubereiten. Mit **E** am Topf rührst du um und verkürzt die Garzeit. Von allein ist das Essen nach 22 Sekunden über der Flamme fertig. Drücke dann **E** zum Essen.
 4. **Übernachten** · Am Bett der Seehütte oder in Kaarna kannst du bis 09:00 Uhr schlafen oder bis 18:00 Uhr ruhen. In der Grundeinstellung entspricht eine Stunde aktiver Spielzeit einem ganzen Tag. Unter **Einstellungen → Zeitverlauf** kannst du den Abend auf die doppelte oder vierfache Dauer verlängern. Die Wanduhr, der Himmel und die Wetterfronten folgen dieser Einstellung. Kochen, Heizen und Gehen behalten ihr Tempo. Öfen brennen weiter, Kaffee kühlt ab und Schnee füllt alte Spuren. Unter **J** stehen Tag, Uhrzeit und Temperatur.
 
 ## Holz und Wärme
@@ -49,7 +49,9 @@ Die Seehütte kühlt aus, wenn der Kamin nicht brennt, bei offener Tür besonder
 3. **Holzkorb füllen** · Schau auf den Ständer neben dem Kamin und drücke **E**. Du legst alle Scheite hinein oder nimmst mit leeren Armen bis zu vier heraus. Er fasst 14.
 4. **Warm schlafen** · Beim Schlafen legt der brennende Kamin aus dem Korb nach. Ein Scheit hält nachts anderthalb Stunden. Für die Nacht von 18:00 bis 09:00 Uhr reichen zehn. Am Bett steht, wie lange das Holz reicht. Geht das Feuer aus, wachst du durchgefroren auf und rennst langsamer, bis du dich aufgewärmt hast.
 
-Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes ansteht.
+Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes ansteht. Es sammelt 30 Augenblicke. Was du noch nicht erlebt hast, steht blasser in der Liste. Jeder neue Eintrag meldet sich kurz am oberen Bildrand.
+
+Setz dich aufs Sofa oder ans Fenster und schlag mit **R** ein Buch auf. Sechs kurze Kapitel liegen bereit.
 
 ## Gegenstände und Ausrüstung
 
@@ -65,7 +67,7 @@ Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes an
 
 ## Mit dem Schneemobil auf die Anhöhe
 
-Dreh dich am Start nach rechts. Beim Wegweiser steht ein rotes Schneemobil. Geh nah an den Sitz und drücke **E**. Die Instrumente leuchten auf. Der Hang vor dir führt in Richtung Anhöhe. Mit **K** öffnest du die Wanderkarte. Ein roter Punkt zeigt den aktuellen Parkplatz. Mit gedrückter **Umschalttaste** erreichst du auf dem Moor rund 55 km/h. Über Schanzen und steile Kuppen hebt das Schneemobil ab. Streifst du mit einer Kufe einen Baum, lenkt er dich ab. Bei einem frontalen Aufprall federt es zurück. Der Browser speichert den Standort auch dann, wenn du den Abend während der Fahrt beendest.
+Dreh dich am Start nach rechts. Beim Wegweiser steht ein rotes Schneemobil. Geh nah an den Sitz und drücke **E**. Die Instrumente leuchten auf. Der Hang vor dir führt in Richtung Anhöhe. Mit **K** öffnest du die Wanderkarte. Ein roter Punkt zeigt den aktuellen Parkplatz. Mit gedrückter **Umschalttaste** erreichst du auf dem Moor rund 55 km/h. Über Schanzen und steile Kuppen hebt das Schneemobil ab. Streifst du mit einer Kufe einen Baum, lenkt er dich ab. Bei einem frontalen Aufprall federt es zurück. Das Tagebuch merkt sich deinen weitesten Sprung. An den Wegweisern „SUO“ am Ostufer und „METSÄ“ am Westhang startet eine Uhr. Fahr ohne abzusteigen durch Moor und Wald bis zum anderen Ende, dann steht deine Zeit im Tagebuch. Der Browser speichert den Standort auch dann, wenn du den Abend während der Fahrt beendest.
 
 ![Blick über den beleuchteten Lenker zum Höhenweg](docs/lenker.jpg)
 
@@ -89,6 +91,7 @@ Die Buchstabentasten lassen sich unter **Steuerung → Tasten belegen** tauschen
 | G, X | Gegenstand abstellen, Ausrüstung wählen |
 | G oder rechte Maustaste halten | Gegenstand frei bewegen |
 | Mausrad, Umschalt + Mausrad | Beim Greifen den Abstand ändern oder drehen |
+| R auf dem Sofa oder am Fenster | Ein Buch aufschlagen |
 | R, F beim Angeln | Auswerfen, zum Einholen halten, Fisch freilassen oder mitnehmen |
 | H | Anzeigen ausblenden oder einblenden |
 | W und S, A und D im Boot | Rudern und steuern |
@@ -102,7 +105,7 @@ Die Buchstabentasten lassen sich unter **Steuerung → Tasten belegen** tauschen
 | B, + und − im Fotomodus | Blende wechseln und Belichtung in Viertelstufen ändern |
 | Esc | Pausenmenü mit Steuerung, Einstellungen und Neustart |
 
-Auf dem Handy oder Tablet gehst du mit dem Daumenstick unten links. Schiebst du ihn bis zum Rand, läufst du schneller. Mit einem zweiten Finger auf dem Bild siehst du dich um. Die runden Knöpfe rechts entsprechen den Tasten **E**, **Q**, **G**, **F**, **R**, **X** und der Leertaste. Rucksack und Pause liegen oben. Karte, Laterne und Fotomodus haben im Spiel noch keinen eigenen Knopf. Beim ersten Start ist auf solchen Geräten die Grafikstufe „Sparsam“ gewählt.
+Auf dem Handy oder Tablet ziehst du links zum Gehen und rechts zum Umsehen. Je weiter du ziehst, desto schneller gehst du, am Rand rennst du. Der große Knopf unten rechts nennt, was du gerade tun kannst, etwa „Spalten“, „Einschenken“ oder „Einholen“. Daneben stehen nur die Knöpfe, die zur Situation passen. Auf dem Schneemobil lenkst du links und gibst rechts Gas. Schiebst du „Gas“ nach oben, fährst du mit voller Kraft. „Greifen“ hält einen Gegenstand frei in der Hand, bis du auf „Ablegen“ tippst. Laterne, Karte, Tagebuch, Foto und Ausrüstung öffnest du oben rechts über die drei Punkte. Im Fotomodus zoomst du mit zwei Fingern. Beim ersten Start ist auf solchen Geräten die Grafikstufe „Sparsam“ gewählt.
 
 Mit **V** oder unter **Einstellungen → Kamera & Licht** stellst du die Weitwinkellinse, Schärfe, Belichtung und Körperbewegung ein. Während du die Werte im Spiel änderst, bleibt der Abend stehen. Auf dem Startbildschirm läuft die Szene weiter. Der Browser merkt sich die Einstellungen. **Standardwerte** stellt nur die Kamera und das Licht zurück.
 

@@ -115,7 +115,7 @@ function rime() {
 
 const frosting = `
 uniform sampler2D frostMap;
-uniform float humidity,rainTime,iceCover;
+uniform float humidity,rainTime,iceCover,nightfall;
 uniform vec2 lampHeat;
 float iceHash(vec2 cell){
  return fract(723.8*sin(dot(cell,vec2(24.46,8.51))));
@@ -165,7 +165,8 @@ export function glassSurface(pane: UnlitMaterial, room: Door) {
   const humidity = { value: 0 },
     iceCover = { value: 0 },
     lampHeat = { value: new Vector2() },
-    rainTime = { value: 0 }
+    rainTime = { value: 0 },
+    nightfall = { value: 0 }
   for (const material of [pane, glass]) {
     material.customize = (s) => {
       s.uniforms.frostMap = frostMap
@@ -173,6 +174,7 @@ export function glassSurface(pane: UnlitMaterial, room: Door) {
       s.uniforms.iceCover = iceCover
       s.uniforms.lampHeat = lampHeat
       s.uniforms.rainTime = rainTime
+      s.uniforms.nightfall = nightfall
       s.fragmentShader =
         frosting +
         s.fragmentShader.replace(
@@ -237,16 +239,25 @@ export function glassSurface(pane: UnlitMaterial, room: Door) {
        diffuseColor.rgb+=vec3(1.17,.97,.73)*(glint+streak*(.34+.73*grazing));
        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.167,.146),dust);
        diffuseColor.a=min(.995,diffuseColor.a+.34*glint+.49*streak+.48*dust);
+       // From a lit room the night outside is far darker than the lamp on
+       // the glass. A camera set for the room lets it sink into deep blue.
+       if(!gl_FrontFacing){
+         float dim=.82*nightfall;
+         float solid=1.-(1.-diffuseColor.a)*(1.-dim);
+         diffuseColor.rgb=(diffuseColor.rgb*diffuseColor.a+vec3(.004,.007,.014)*dim*(1.-diffuseColor.a))/solid;
+         diffuseColor.a=solid;
+       }
      `,
         )
     }
   }
   return {
     glass,
-    update(time: number, dt: number, s: Evening, outside: number, simmer: number) {
+    update(time: number, dt: number, s: Evening, outside: number, simmer: number, night = 0) {
       const state = climate(s, dt, outside, simmer)
       const fire = room === 'sauna' ? s.fuel.kiuas : s.fuel.hearth
       rainTime.value = state.runoff
+      nightfall.value = night
       humidity.value = state.moisture
       iceCover.value = state.frost
       lampHeat.value.set(

@@ -5,6 +5,7 @@ import {
   Matrix4,
   Quaternion,
   SphereGeometry,
+  SurfaceMaterial,
   Vector3,
   type Scene,
 } from '../engine/index.ts'
@@ -12,15 +13,16 @@ import { snow } from '../grounds.ts'
 import { boltAt, stumpHeight, strokes, type Cut, type Timber } from '../timber.ts'
 import { cut as sawn } from './hearth.ts'
 import { half, type Palette } from './kit.ts'
+import { paperBark } from './woods.ts'
 
 const limit = 420
 const up = new Vector3(0, 1, 0)
 
 // Stumps, fresh notches and split lengths of the trees that were cut.
 export function lumber(scene: Scene, p: Palette, timber: Timber) {
-  const pale = p.bark.clone()
-  pale.color.set('#e8e6e2')
-  pale.bumpScale *= 0.35
+  // Cut birch keeps the white paper bark of the standing tree.
+  const pale = new SurfaceMaterial({ map: paperBark(), color: '#b9bcc0', roughness: 0.83 })
+  pale.outdoor = true
   const fresh = p.light.clone()
   fresh.color.set('#f0c890')
   const rod = new CylinderGeometry(0.93, 1, 1, 14, 1, true)

@@ -34,8 +34,9 @@ import { sway } from './sway.ts'
 import { woodlandWind } from './wind.ts'
 import { daylit } from './woodlight.ts'
 import type { Plant, Woods } from './woods.ts'
-import { Timber, type Wood } from '../timber.ts'
+import { Timber, remembered, type Wood } from '../timber.ts'
 import { outposts } from './outposts.ts'
+import { spoor } from './spoor.ts'
 
 type Tree = {
   x: number
@@ -161,15 +162,39 @@ export function backcountry(
       if (z > -40) timber.add({ x, z, y, h, r: r * h, wood: kind, box: solid, pose })
     }
   }
+  // Crowns may touch, but no tree grows out of another one.
+  const roots = new Map<string, { x: number; z: number; h: number }[]>()
+  const key = (x: number, z: number) => Math.floor(x / 4) + ',' + Math.floor(z / 4)
+  const root = (t: { x: number; z: number; h: number }) => {
+    const k = key(t.x, t.z)
+    if (!roots.has(k)) roots.set(k, [])
+    roots.get(k)!.push(t)
+  }
+  const crowded = (x: number, z: number, h: number) => {
+    if (remembered.some((t) => Math.abs(t.x - x) < 0.02 && Math.abs(t.z - z) < 0.02)) return false
+    for (const dx of [-4, 0, 4])
+      for (const dz of [-4, 0, 4])
+        if (
+          roots
+            .get(key(x + dx, z + dz))
+            ?.some((t) => Math.hypot(t.x - x, t.z - z) < Math.min(2.6, 0.55 + 0.075 * (t.h + h)))
+        )
+          return true
+    return false
+  }
+  timber.trunks.forEach(root)
+  const squeezed = new Set<object>()
   const planted = (plant: Plant, r: number, kind: Wood, box: number) =>
     grows(plant, r, kind, box)((m) => plant.pose?.(m))
   // Pines hold the dry crests and the thin soil of the island, spruces the
   // hollows. Take them out of the spruce stand after it has been laid out.
   const trees = randTree().filter((t) => {
+    if (crowded(t.x, t.z, t.h)) squeezed.add(t)
+    else root(t)
     const ridge = Math.sin(t.x * 0.083 + 1.9) * Math.cos(t.z * 0.071 - 0.6)
     const pick = Math.abs(Math.sin(t.x * 91.7 + t.z * 47.3))
     if (pick > (t.z < -40 ? 0.42 : 0.13 + 0.42 * Math.max(0, ridge))) return true
-    if (cleared(t.x, t.z)) return false
+    if (cleared(t.x, t.z) || squeezed.has(t)) return false
     const plant = wood.pine(t.x, t.y + 0.1, t.z, t.h * (1 + 0.24 * pick), t.a, 0.8 + 0.4 * t.tint)
     planted(plant, 0.022, 'pine', 0.034 * t.h)
     shade(t.x, t.z, 0.9 + t.w * 0.3, 0.52)
@@ -281,7 +306,7 @@ export function backcountry(
   trees.forEach((tree, index) => {
     const { x, z, w } = tree
     for (let j = 0; j < 2; j++) far.setColorAt(index * 2 + j, tint(tree, true))
-    const gone = cleared(x, z)
+    const gone = cleared(x, z) || squeezed.has(tree)
     if (gone) tree.lying = null
     else {
       grows(tree, 0.0174, 'spruce')((m) => {
@@ -343,6 +368,8 @@ export function backcountry(
     const bog = mireEdge(x, z)
     if (bog < 0.82 || rampHeight(x, z) > 0 || routeDistance(x, z) < 2.7) continue
     const h = low || bog < 1.05 ? 0.7 + 0.9 * size : 2.6 + 5.6 * size ** 1.3
+    if (crowded(x, z, h)) continue
+    root({ x, z, h })
     const plant = h < 2.9 ? wood.sapling : wood.birch
     const grown = plant(x, snow(x, z) - 0.05, z, h < 2.9 ? h * 0.7 : h, a, 0.88 + 0.24 * roll)
     shade(x, z, 0.24 + 0.05 * h, 0.4)
@@ -437,6 +464,7 @@ export function backcountry(
   reeds.count = n
   reeds.layers.set(1)
   scene.add(reeds)
+  spoor(scene)
   const lanterns = outposts(scene, p, grounds, shade)
   let lastX = Infinity,
     lastZ = Infinity

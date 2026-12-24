@@ -506,10 +506,13 @@ export async function grove(
       Math.abs(x - dockX) < 1.5
     )
       continue
+    // Nothing may stand between the sofa and the lake.
+    const hidden = [-1.3, 0, 1.3].some((d) => lakeView(x + d, z))
     const y = snow(x, z),
       h = 3.4 + random() * 7
     // The old model took this many draws from the shared stream.
     for (let k = 0; k < 95 * 3 + 22 * 17; k++) random()
+    if (hidden) continue
     shadeUnder(x, z, 0.6, 0.6)
     const box = grounds.scatter(x, z, 0.25)
     if (h > 5.2 || Math.hypot(x, z) > 13) {

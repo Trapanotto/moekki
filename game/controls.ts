@@ -66,7 +66,7 @@ export function controls(onChange: () => void) {
   const texts = new Map(
     Array.from(
       document.querySelectorAll<HTMLElement>(
-        '#guide b,#guide .note,#region b,#prompt kbd,#bag kbd,#toMap,#openCamera kbd,#equip kbd',
+        '#guide .keysOnly b,#guide .note.keysOnly,#region .keysOnly b,#prompt kbd,#bag kbd,#toMap .keysOnly,#openCamera kbd,#equip kbd',
       ),
     ).map((el) => [el, el.innerHTML]),
   )

@@ -432,10 +432,9 @@ export function source(
       shader.vertexShader.replace(
         ' gl_Position=projectionMatrix*view;',
         ` gl_Position=projectionMatrix*view;
- mat4 was=previousModel;
- #ifdef INSTANCED
- was*=instanceMatrix;
- #endif
+ // Joints and instances sit between the object and its vertices. An
+ // animal also hands over its previous pose, so that legs stay sharp.
+ ${shader.vertexShader.includes('mat4 bent=') ? 'mat4 was=previousModel*bent;' : 'mat4 was=previousModel*(inverse(modelMatrix)*model);'}
  nowAt=steadyClip*model*vec4(transformed,1.);
  wasAt=previousClip*was*vec4(transformed,1.);`,
       )

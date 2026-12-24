@@ -45,9 +45,9 @@ export function iceGeometry() {
   for (const { x, z, r } of icePlates()) {
     const seed = random()
     // Slivers stay simple. Broad pans carry enough corners to look worn.
-    const n = 4 + Math.round(19 * r) + Math.floor(random() * 2)
+    const n = 4 + Math.round(20 * r) + Math.floor(random() * 2)
     const h = 0.014 + 0.055 * r + 0.015 * random()
-    const squash = 0.48 + 0.52 * random()
+    const squash = 0.4 + 0.5 * random()
     const a = tau * random()
     const put = (dx: number, y: number, dz: number, light: number, lip: number) => {
       xyz.push(x + Math.cos(a) * dx - Math.sin(a) * dz, y, z + Math.sin(a) * dx + Math.cos(a) * dz)
@@ -61,7 +61,7 @@ export function iceGeometry() {
     for (let j = 0; j < n; j++) {
       const b = ((j + 0.23 * random()) * tau) / n,
         // Pans grind against each other until their corners are gone.
-        reach = r * (0.81 + 0.1 * Math.sin(2 * b + turn) + 0.055 * Math.sin(3 * b + lobe) + 0.035 * random())
+        reach = r * (0.75 + 0.1 * Math.sin(2 * b + turn) + 0.08 * Math.sin(3 * b + lobe) + 0.12 * (random() - 0.5))
       const dx = reach * Math.cos(b),
         dz = reach * squash * Math.sin(b)
       put(dx * 0.89, h, dz * 0.89, 0.93, 0.11)
@@ -121,8 +121,8 @@ export function iceFloes(
         float cloud=noise(grain*6.4+.16*speckle);
         float line=abs(cloud-.46);
         float vein=1.-smoothstep(.004,.012+fwidth(line),line);
-        vec3 ice=mix(vec3(.058,.155,.221),vec3(.301,.396,.531),smoothstep(.26,.81,cloud+crust.z*.22));
-        ice+=vec3(.11,.159,.166)*crust.y+vec3(.128,.12,.109)*daylight.x;
+        vec3 ice=mix(vec3(.085,.135,.19),vec3(.33,.42,.56),smoothstep(.2,.62,cloud+crust.z*.3));
+        ice+=vec3(.1,.135,.16)*crust.y+vec3(.128,.12,.109)*daylight.x;
         ice*=crust.x*(.88+.22*speckle-.22*vein)*(1.-.36*daylight.z);
         pixel=vec4(ice,1.);
         /*display*/

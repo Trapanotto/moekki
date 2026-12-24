@@ -25,6 +25,8 @@ import type { Door, Evening } from '../evening.ts'
 import { roofSnow } from './roofsnow.ts'
 import { drift, entry } from './porch.ts'
 import { glassSurface } from './glass.ts'
+import { winter } from '../almanac.ts'
+import { icicle } from './icicle.ts'
 import { downlight } from './lighting.ts'
 import { firebox, pailLevel, saunaFurniture, stove } from './steamroom.ts'
 import { curtain } from './textiles.ts'
@@ -112,6 +114,7 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     }
   }
   const pane = glazing()
+  const icy = sequence(sauna ? 5519 : 5503)
   const condensation = glassSurface(pane, id)
   const slope = 0.57,
     peak = h + slope * a
@@ -293,12 +296,20 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     shell.box(p.light, mx, my - 0.034, f + 1.602, length + 0.22, 0.17, 0.09, 0, 0, angle)
     const blanket = roofSnow(length + 0.24, 0.43, depth + 0.31, s, s * 1.7 + w)
     shell.add(blanket, p.snow, mx, my + 0.261, 0.51, 0, 0, angle)
+    // Meltwater gathers at a few low spots of the verge and along the eaves.
+    // Its drops freeze in groups, the longest where the most water ran.
+    const under = 0.034 + 0.085 * Math.hypot(1, slope)
     for (let i = 0; i < 65; i++) {
       const t = random() * (a + 0.56)
-      const top = peak - t * slope
-      const len = 0.03 + random() ** 4 * 0.34
-      shell.pole(p.snow, s * t, top - len / 2, f + 1.638, 0.006, len, 0, 0, 0.018 + random() * 0.015, 5)
-      if (i % 4 === 0) shell.pole(p.snow, s * t, top + 0.04, f + 1.638, 0.026, 0.112, 0, 0, 0.04, 7)
+      const wet = Math.max(0, Math.sin(t * 5.3 + s) * 0.62 + Math.sin(t * 2.1 + s * 2) * 0.5)
+      const len = 0.035 + (0.05 + 0.34 * wet) * random() ** 1.6
+      icicle(shell, p, s * t, peak - t * slope - under, f + 1.6 + 0.02 * (random() - 0.5), len)
+    }
+    for (let i = 0; i < 46; i++) {
+      const z = 0.51 + (icy() - 0.5) * (depth - 0.2)
+      const wet = Math.max(0, Math.sin(z * 2.3 + s) * 0.6 + Math.sin(z * 0.9 + w) * 0.55)
+      const len = 0.04 + (0.05 + 0.36 * wet) * icy() ** 1.5
+      icicle(shell, p, s * (a + 0.585 - 0.02 * icy()), peak - (a + 0.57) * slope - under - 0.006, z, len)
     }
     if (!sauna) {
       const length = a + s * mid - 1.14,
@@ -471,7 +482,7 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       simmer = 0,
       calendar = s.seconds,
     ) => {
-      condensation.update(t, dt, s, outside, simmer)
+      condensation.update(t, dt, s, outside, simmer, 1 - winter(calendar).blue)
       const amount = Math.min(1, s.fuel[source] / 11)
       fire(t, doorStove.update(s, dt, action))
       const doorAngle = s.door[id] ? -1.67 : 0

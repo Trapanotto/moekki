@@ -457,6 +457,14 @@ export class Soundscape {
         play('puff', 0.125, 0.19, 1.03, 3550, 0.41, 0.2)
         if (item) play('plank2', 0.072, 0.23, 1.31, 1650, 0.27)
         break
+      case 'note':
+        // Three short strokes of a pencil.
+        for (let i = 0; i < 3; i++) play('snow1', 0.05, i * 0.17, 1.9 + 0.12 * i, 7600, 0.24, 0.08)
+        break
+      case 'page':
+        play('puff', 0.1, 0, 1.6, 9200, 0.5, 0.1)
+        play('snow2', 0.05, 0.09, 1.7, 8600, 0.4, -0.1)
+        break
       case 'stir':
         play('swirl', 0.114, 0, 1.18, 3200, 0.58, -0.09)
         play('cup', 0.078, 0.225, 0.95, 4850, 0.5, 0.08)
