@@ -32,7 +32,7 @@ import {
 } from '../village.ts'
 import type { Weather } from '../weather.ts'
 import { car, socketPost } from './car.ts'
-import { figure, type Figure, type Pause } from './figure.ts'
+import { figure, rehearse, type Figure, type Pause } from './figure.ts'
 import { parcels, shelves } from './freight.ts'
 import { vapor } from './hearth.ts'
 import { interiors, type Opening } from './interior.ts'
@@ -764,6 +764,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
   function* settle(look: Look, pose: Pose, seat: number, place: (f: Figure) => void): Generator<Pause, void> {
     place(yield* figure(look, pose, seat))
   }
+  rehearse(scene)
   const underfoot = new PlaneGeometry(1, 1)
   underfoot.applyMatrix4(new Matrix4().makeRotationFromEuler(new Euler(-Math.PI / 2, 0, 0)))
   const dusk = new UnlitMaterial({

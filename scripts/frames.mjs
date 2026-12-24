@@ -1,6 +1,6 @@
 // Compare production builds with the same fresh browser, quality and route.
 // If a second dist folder is given, run it first for an adjacent baseline.
-import { chromium } from 'playwright'
+import { chromium } from '../tests/browser.mjs'
 import { preview } from 'vite'
 import { resolve } from 'node:path'
 import { existsSync } from 'node:fs'

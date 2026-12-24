@@ -28,6 +28,8 @@ export type Look = {
   beard?: boolean | 'long'
   // The coat, belt and sack of Joulupukki.
   sack?: boolean
+  // Short hair under a hat.
+  crop?: boolean
   tint: string
   skin?: string
   top: string
@@ -457,7 +459,7 @@ export const street: Passer[] = [
   },
   {
     name: 'Niilo',
-    look: { build: 'child', hair: 'hat', tint: '#b98d52', ...wool('#c08a2d', '#2d4a63', '#2a3a4d'), wear: 'coat' },
+    look: { build: 'child', hair: 'hat', crop: true, tint: '#b98d52', ...wool('#c08a2d', '#2d4a63', '#2a3a4d'), wear: 'coat' },
     path: [[208.0, 46.1]],
     yaw: -0.5,
     lines: ['Niilo · „Oben auf dem Baum ist ein Stern. Siehst du ihn?“'],

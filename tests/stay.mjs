@@ -1,4 +1,4 @@
-import { chromium } from 'playwright'
+import { chromium } from './browser.mjs'
 import { createServer } from 'vite'
 import assert from 'node:assert/strict'
 import { paths, forestCabin } from '../game/region.ts'
@@ -214,6 +214,7 @@ try {
     after.quantity === 3 &&
       after.pos[1] < 1.1 &&
       !(await page.evaluate(() => window.inspectGame.stay.holding)),
+    JSON.stringify(after),
   )
   await focus('coffee-placed')
   await press('e')

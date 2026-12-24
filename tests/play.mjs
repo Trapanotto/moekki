@@ -1,5 +1,5 @@
 import { controls } from './cabin.mjs'
-import { chromium } from 'playwright'
+import { chromium } from './browser.mjs'
 import { createServer } from 'vite'
 import assert from 'node:assert/strict'
 import { paths, docked } from '../game/region.ts'

@@ -1,5 +1,5 @@
 // The firewood cycle: fell, load, haul, split, stack, then a cold and a warm night.
-import { chromium } from 'playwright'
+import { chromium } from './browser.mjs'
 import { createServer } from 'vite'
 import assert from 'node:assert/strict'
 import { controls } from './cabin.mjs'

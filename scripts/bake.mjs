@@ -1,6 +1,6 @@
 // Rebuild procedural hand textures and static room occlusion after art or
 // geometry changes. This is an authoring step, not a requirement for users.
-import { chromium } from 'playwright'
+import { chromium } from '../tests/browser.mjs'
 import { createServer } from 'vite'
 import { writeFile } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'

@@ -1,5 +1,5 @@
 // The game on an emulated phone: loading, stick, and every group of buttons.
-import { chromium } from 'playwright'
+import { chromium } from './browser.mjs'
 import { createServer } from 'vite'
 import assert from 'node:assert/strict'
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false } })

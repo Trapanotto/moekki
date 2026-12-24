@@ -1,4 +1,4 @@
-import { chromium } from 'playwright'
+import { chromium } from './browser.mjs'
 import { preview } from 'vite'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
