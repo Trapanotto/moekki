@@ -349,8 +349,8 @@ function headgear(look: Look): Field {
       return min(d, hypot(x - 0.124, y - 0.236, z + 0.112) - 0.03 + 1.6 * fluff)
     }
     const rib = 0.0014 * sin(a * 40)
-    let d = max(egg(x, y - 0.14, z + 0.012, 0.0845, look.hair === 'cap' ? 0.088 : 0.102, 0.106), 0.136 - y + 0.1 * (z + 0.01)) + rib
-    const brim = 0.15 + 0.12 * (-z - 0.01)
+    let d = max(egg(x, y - 0.14, z + 0.012, 0.0845, look.hair === 'cap' ? 0.088 : 0.102, 0.106), 0.143 - y + 0.1 * (z + 0.01)) + rib
+    const brim = 0.158 + 0.12 * (-z - 0.01)
     d = min(d, hypot(hypot(x / 0.0815, (z + 0.012) / 0.1025) * 0.09 - 0.09, (y - brim) * 0.5) - 0.0095 + rib)
     if (look.hair === 'hat') d = min(d, hypot(x, y - 0.255, z + 0.014) - 0.025 - 0.003 * sin(x * 300) * sin(y * 290) * sin(z * 310))
     return d
@@ -364,8 +364,8 @@ function scarf(f: Frame, wear: Look['wear']): Field {
     const a = atan2(x, z + 0.01),
       r = hypot(x, z + 0.01)
     const rib = 0.0012 * sin(a * 46) + 0.0022 * sin(a * 5 + 1) * sin(y * 70)
-    let d = hypot((r - 0.072 - 0.006 * sin(a * 2 + 1)) * 0.86, y - 0.512 + 0.012 * cos(a) - 0.006 * sin(a * 3)) - 0.0235
-    d = min(d, hypot((r - 0.092 - 0.005 * cos(a * 3)) * 0.8, y - 0.474 + 0.024 * cos(a - 0.4)) - 0.0225) + rib
+    let d = hypot((r - 0.072 - 0.006 * sin(a * 2 + 1)) * 0.86, y - 0.52 + 0.01 * cos(a) - 0.006 * sin(a * 3)) - 0.0235
+    d = min(d, hypot((r - 0.09 - 0.005 * cos(a * 3)) * 0.8, y - 0.49 + 0.026 * cos(a - 0.2)) - 0.0245) + rib
     d = mixed(d, egg(x - 0.018, y - 0.434, z - 0.108, 0.034, 0.03, 0.026), 0.014)
     if (z < 0.05 || y > 0.47 || abs(x) > 0.12) return d
     const cover = under(x, y, z)
