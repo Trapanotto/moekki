@@ -4,6 +4,9 @@ import type { Palette } from './kit.ts'
 import { skin } from './gloves.ts'
 import { bareArms, hands, prepareBareHands, type HandMaps } from './hands.ts'
 import type { View } from './scene.ts'
+import { Quaternion, Vector3 } from '../engine/index.ts'
+import { rungGrip } from '../player.ts'
+import { alignGrip, approachGrip } from './grasp.ts'
 
 const scale = 0.86
 const water = 0.1
@@ -31,8 +34,42 @@ export function swimmer(camera: PerspectiveCamera, p: Palette) {
   }
   let on = 0,
     effort = 0
+  const axis = new Vector3(),
+    turned = new Quaternion(),
+    grip = new Vector3()
+  // Wet palms around the iron rails.
+  const climb = (view: View, amount: number) => {
+    rig.rotation.x = 0
+    rig.scale.setScalar(0.43)
+    camera.updateWorldMatrix(true, true)
+    const q = camera.quaternion
+    turned.set(-q.x, -q.y, -q.z, q.w)
+    for (const side of [-1, 1]) {
+      const hand = side < 0 ? arms!.left : arms!.right
+      // Facing the pier, the right hand holds the northern rail.
+      const [x, y, z] = rungGrip(-side, view.y)
+      const bend = Math.max(0, Math.min(1, (y - 0.594) / 0.274))
+      rig.worldToLocal(grip.set(x, y, z))
+      if (grip.z > -0.09) {
+        hand.hide()
+        continue
+      }
+      const { point, depth } = approachGrip(grip, side, amount, amount < 1 && view.mode === 'walk')
+      // Upright on the post, along the bend further up.
+      axis.set(-bend, Math.sqrt(1 - bend * bend) + 0.001, 0).applyQuaternion(turned)
+      hand.elbowOffset.set(side * 0.05 * amount, -0.02, 0)
+      hand.hold(point.toArray(), alignGrip(axis, -side * 0.35), 0.5 * (1 - amount) + 0.018, 0.2, 0, depth, 'lever')
+    }
+  }
   return (view: View | undefined, t: number, dt: number, hidden: boolean) => {
     const swimming = view?.mode === 'dip'
+    if (view?.climb && !hidden && arms) {
+      on = 0
+      rig.visible = true
+      climb(view, view.climb)
+      return
+    }
+    rig.scale.setScalar(scale)
     if (!arms && view && (swimming || (view.x < -5 && view.x > -11.5 && view.z < -5 && view.z > -16))) {
       if (swimming) while (!arms) stage()
       else stage()

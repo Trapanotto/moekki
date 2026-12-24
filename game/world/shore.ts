@@ -477,8 +477,9 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
     }
     b.box(p.dark, dockX + end * 0.51, 0.509, -13.28, 0.133, 0.334, 0.32)
     b.add(new TorusGeometry(0.274, 0.031, 8, 20, Math.PI), p.iron, dockX + 1.166, 0.594, -12.65 + end * 0.328)
-    b.pole(p.iron, dockX + 1.44, 0.221, -12.65 + end * 0.328, 0.031, 0.796)
+    b.pole(p.iron, dockX + 1.44, 0.071, -12.65 + end * 0.328, 0.031, 1.096)
   }
+  for (const y of [0.36, 0.1, -0.16]) b.pole(p.iron, dockX + 1.44, y, -12.65, 0.02, 0.656, half)
   for (let i = 0; i < 4; i++) b.board(p.ash, dockX, 0.695, -13.444 + 0.11 * i, 1.398, 0.082, 0.104, 0.011)
   const oak = new Batch()
   for (let i = 0; i < 22; i++) {

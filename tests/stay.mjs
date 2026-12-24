@@ -199,7 +199,11 @@ try {
   await page.keyboard.up('g')
   await handsFree()
   await page.waitForFunction(
-    () => window.inspectGame.stay.placed.coffee?.velocity.every((v) => v === 0),
+    // The instant of the release has no speed either. Wait for the floor.
+    () => {
+      const cup = window.inspectGame.stay.placed.coffee
+      return cup && cup.pos[1] < 1.1 && cup.velocity.every((v) => v === 0)
+    },
     undefined,
     { timeout: 3500 },
   )

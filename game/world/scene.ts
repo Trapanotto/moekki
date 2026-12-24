@@ -63,6 +63,8 @@ export type View = {
   vz?: number
   turnRate?: number
   fade?: number
+  // How firmly both hands hold the rails of the bathing ladder.
+  climb?: number
 }
 // Whether the browser can draw into a deep colour buffer.
 function deep() {

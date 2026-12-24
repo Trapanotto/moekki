@@ -1,4 +1,4 @@
-import { radius } from '../region.ts'
+import { radius, village, within } from '../region.ts'
 import type { Weather } from '../weather.ts'
 import type { TravelMode } from '../player.ts'
 import type { Sled } from '../snowmobile.ts'
@@ -71,11 +71,17 @@ export function snowPixel(x: number) {
 export function snowDensity(x: number) {
   return atlasSize * (step + ((1.5 * extra) / reach) * Math.max(0, 1 - (x * x) / (reach * reach)))
 }
+// Koskela lies beyond the disc around the lake and has a sheet of its own.
+// Both overlap for a few metres, so a trail crosses the seam unbroken.
+export const townSheet = { width: 2304, height: 1792, x: village.x0 - 9, z: village.z0 - 1, density: 19.5, seam: village.x0 - 5 }
+export const tracked = (x: number, z: number, pad = 0) => Math.hypot(x, z) <= radius + pad || within(x, z, -pad)
 export const snowProjection = `
 vec2 printUV(vec2 p){
   vec2 t=clamp(p/${reach.toFixed(1)},-1.,1.);
   return .5+${step.toFixed(10)}*p+${extra.toFixed(4)}*t*(1.5-.5*t*t);
 }
+bool townPrint(vec2 p){return p.x>${townSheet.seam.toFixed(1)};}
+vec2 townUV(vec2 p){return (p-vec2(${townSheet.x.toFixed(1)},${townSheet.z.toFixed(1)}))*${townSheet.density.toFixed(1)}/vec2(${townSheet.width}.,${townSheet.height}.);}
 `
 
 // Save strokes in metres rather than serializing a 64 MiB snow texture.
@@ -131,7 +137,7 @@ export class SnowMarks {
     this.tip = undefined
   }
   ski(x: number, z: number, yaw: number) {
-    if (!Number.isFinite(x + z + yaw) || Math.hypot(x, z) > radius + 0.25) return
+    if (!Number.isFinite(x + z + yaw) || !tracked(x, z, 0.25)) return
     const start = this.tip
     const length = start ? Math.hypot(x - start.x, z - start.z) : 0
     if (!start || length > 2.2) {
@@ -153,7 +159,7 @@ export class SnowMarks {
   add(x: number, z: number, yaw: number, width = 0, animal?: TrackKind, gear?: Gear) {
     if (
       ![x, z, yaw, width].every(Number.isFinite) ||
-      Math.hypot(x, z) > radius + 0.25 ||
+      !tracked(x, z, 0.25) ||
       (width !== 0 && (width < 0.25 || width > 0.68))
     )
       return false
@@ -260,7 +266,7 @@ export class SnowMarks {
       const gear: Gear | undefined = tools[index - species.length]
       if (row.length === 6 && ((!animal && !gear) || r || !Number.isInteger(index))) return false
       if (
-        Math.hypot(x, z) > radius + 0.26 ||
+        !tracked(x, z, 0.26) ||
         Math.abs(yaw) > 3.143 ||
         age < 0 ||
         age > 2.101 ||

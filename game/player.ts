@@ -64,6 +64,22 @@ const gravity = 9.81
 const leap: Record<TravelMode, number> = { foot: 3.15, ski: 2.6, shoe: 2.5 }
 const floating = 0.37
 export const ladderFoot = { x: -6.21, z: -12.68 }
+export const climbTime = 1.8
+// The rails of the ladder: two posts in the water that bend over to the
+// boards. Zero is the foot of a post, one the end of the bend.
+export function ladderRail(side: number, along: number): Point {
+  const z = -12.65 + side * 0.328
+  const bent = clamp((along - 0.45) / 0.55, 0, 1) * 1.9
+  return along < 0.45
+    ? [-6.76, 0.594 - 0.5 * (1 - along / 0.45), z]
+    : [-7.034 + 0.274 * Math.cos(bent), 0.594 + 0.274 * Math.sin(bent), z]
+}
+// Hand over hand. Each palm rests on the rail while the other one moves on.
+export function rungGrip(side: number, eyeHeight: number): Point {
+  const s = clamp((eyeHeight - 0.2) / 1.5, 0, 1) * 3 + (side > 0 ? 0.5 : 0)
+  const n = Math.floor(s)
+  return ladderRail(side, clamp((n + smooth(0.45, 1, s - n) - 0.2) / 3.1 + 0.16, 0.12, 0.96))
+}
 // Any lake surface a jumping player can fall into, right up to the piles.
 const overWater = (x: number, z: number) =>
   z < coast(x) - 1 &&
@@ -527,6 +543,17 @@ export class Player {
       if (tr.rungs === 'down') Object.assign(parts, { z: smooth(0, 0.34, u), x: smooth(0.14, 0.66, u), y: smooth(0.36, 1, u) })
       else if (tr.rungs === 'up') Object.assign(parts, { y: smooth(0, 0.62, u), x: smooth(0.4, 0.9, u), z: smooth(0.66, 1, u) })
       for (const key of ['x', 'y', 'z', 'pitch'] as const) view[key] += (tr.from[key] - view[key]) * (1 - parts[key])
+      if (tr.rungs) {
+        // Eyes on the rails for as long as the hands need them.
+        const down = tr.rungs === 'down'
+        const look = down ? smooth(0, 0.24, u) * (1 - smooth(0.78, 1, u)) : smooth(0, 0.16, u) * (1 - smooth(0.62, 0.94, u))
+        const [gx, gy] = rungGrip(1, view.y)
+        const pitch = clamp(Math.atan2(gy - view.y, Math.max(0.3, view.x - gx)) * 0.82, -0.86, 0.2)
+        const turn = Math.PI / 2 - view.yaw
+        view.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * look
+        view.pitch += (pitch - view.pitch) * look
+        view.climb = down ? smooth(0.1, 0.26, u) * (1 - smooth(0.84, 1, u)) : smooth(0, 0.14, u) * (1 - smooth(0.6, 0.8, u))
+      }
     }
     return view
   }
@@ -796,9 +823,9 @@ export class Player {
       const rung = wet && Math.hypot(v.x - ladderFoot.x, v.z - ladderFoot.z) < 0.9
       const reason = this.leave()
       if (reason) return reason
-      if (climbing && rung && this.transfer && !this.transfer.far) Object.assign(this.transfer, { rungs: 'up', span: 1.25 })
+      if (climbing && rung && this.transfer && !this.transfer.far) Object.assign(this.transfer, { rungs: 'up', span: climbTime })
       if (wet) this.effect('ladder')
-      this.timer = this.transfer?.rungs ? 1.1 : vehicle || this.transfer?.far ? 0.6 : 0.22
+      this.timer = this.transfer?.rungs ? climbTime : vehicle || this.transfer?.far ? 0.6 : 0.22
       return
     }
     if (shortcut && this.fishing.active) return 'Die Hände sind an der Angel.'
@@ -854,7 +881,7 @@ export class Player {
       if (v.mode === 'dip') {
         v.yaw = -0.26
         v.pitch = 0.12
-        Object.assign(this.transfer, { rungs: 'down', span: 1.15 })
+        Object.assign(this.transfer, { rungs: 'down', span: climbTime })
         this.wading = true
         this.stroke = 0
         return 'Ein klarer, kalter Augenblick · W A S D schwimmen'

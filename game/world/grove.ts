@@ -46,6 +46,7 @@ import {
   snowPixel,
   snowDensity,
   snowProjection,
+  townSheet,
 } from './snowprint.ts'
 import { boughs, clearance } from './branches.ts'
 import { berryBeds, willows } from './understory.ts'
@@ -68,6 +69,9 @@ export function snowAtlas(p: Palette) {
   const texture = new DataTexture(new Uint8Array(atlasSize * atlasSize * 4), atlasSize, atlasSize)
   texture.minFilter = texture.magFilter = LinearFilter
   texture.colorSpace = SRGBColorSpace
+  const town = new DataTexture(new Uint8Array(townSheet.width * townSheet.height * 4), townSheet.width, townSheet.height)
+  town.minFilter = town.magFilter = LinearFilter
+  town.colorSpace = SRGBColorSpace
   const animal = { value: new Vector4() },
     bunny = { value: new Vector3() }
   const mat = p.snow.clone()
@@ -89,16 +93,17 @@ export function snowAtlas(p: Palette) {
     s.uniforms.animal = animal
     s.uniforms.mantle = mantle
     s.uniforms.tracks = { value: texture }
+    s.uniforms.townTracks = { value: town }
     s.vertexShader =
       snowProjection +
       melt +
-      'uniform highp sampler2D tracks;\n' +
+      'uniform highp sampler2D tracks,townTracks;\n' +
       s.vertexShader.replace(
         '/*deform*/',
         `/*deform*/
         float strip=sin(position.x*1.64+sin(position.z*3.81)+position.z*4.2);
         float ripples=.7*strip+.3*cos(position.z*8.71+position.x*2.81);
-        vec4 imprint=textureLod(tracks,printUV(position.xz),0.);
+        vec4 imprint=townPrint(position.xz)?textureLod(townTracks,townUV(position.xz),0.):textureLod(tracks,printUV(position.xz),0.);
         float shovel=smoothstep(.19,.71,imprint.g-imprint.b);
         float bank=smoothstep(.19,.71,imprint.r-imprint.b);
         float packedPath=smoothstep(.02,.08,1.-color.r/max(.01,color.g));
@@ -116,14 +121,14 @@ export function snowAtlas(p: Palette) {
     s.fragmentShader =
       snowProjection +
       melt +
-      'uniform highp sampler2D tracks;uniform vec4 animal;uniform vec3 bunny;\n' +
+      'uniform highp sampler2D tracks,townTracks;uniform vec4 animal;uniform vec3 bunny;\n' +
       s.fragmentShader
         .replace(
           '/*pigment*/',
           `/*pigment*/
       // The photographed powder carries its own shadows. Relief does that here.
       diffuseColor.rgb*=mix(vec3(1.),textureLod(map,st,9.).rgb/max(texel.rgb,vec3(.12)),.5);
-      vec4 foot=texture(tracks,printUV(worldSurface.xz));
+      vec4 foot=townPrint(worldSurface.xz)?textureLod(townTracks,townUV(worldSurface.xz),0.):textureLod(tracks,printUV(worldSurface.xz),0.);
       float lane=smoothstep(.19,.71,foot.g-foot.b);
       float lip=smoothstep(.19,.71,foot.r-foot.b);
       vec2 soil=worldSurface.xz;
@@ -223,7 +228,7 @@ export function snowAtlas(p: Palette) {
         lightSum.directDiffuse+=incident*vec3(.083,.155,.227)*forward*(1.-compacted);`,
         )
   }
-  return { texture, animal, bunny, mat, mantle }
+  return { texture, town, animal, bunny, mat, mantle }
 }
 // Planting takes seconds on a slow machine. Pause between the sections, so
 // the loading bar can be painted. The order of the seeded draws is unchanged.
@@ -590,10 +595,29 @@ export async function grove(
     }
   }
   // Project indentations directly onto the terrain. The mask follows the actual snow surface on slopes.
-  const size = atlasSize,
-    density = 20
-  const prints = surface.texture,
-    pixels = prints.data!
+  const density = 20
+  const sheets = [
+    { map: surface.texture, w: atlasSize, h: atlasSize, x: snowPixel, z: snowPixel, dx: snowDensity, dz: snowDensity, from: -Infinity, to: townSheet.seam + 2 },
+    {
+      map: surface.town,
+      w: townSheet.width,
+      h: townSheet.height,
+      x: (x: number) => (x - townSheet.x) * townSheet.density,
+      z: (z: number) => (z - townSheet.z) * townSheet.density,
+      dx: () => townSheet.density,
+      dz: () => townSheet.density,
+      from: townSheet.seam - 2,
+      to: Infinity,
+    },
+  ]
+  const wipe = () => sheets.forEach(({ map }) => map.data!.fill(0))
+  // First upload and full resets include all the cleared texels.
+  const fresh = () => {
+    for (const { map } of sheets) {
+      map.clearUpdateRanges()
+      map.needsUpdate = true
+    }
+  }
   const brushCanvas = document.createElement('canvas')
   brushCanvas.width = brushCanvas.height = Math.ceil(1.28 * snowDensity(0)) * 2 + 6
   const ctx = brushCanvas.getContext('2d', { willReadFrequently: true })!
@@ -603,11 +627,17 @@ export async function grove(
   const extent = (point: SnowPrint) =>
     point.radius ? point.radius + 0.55 : point.gear === 'runner' ? 0.72 : point.gear ? 0.423 : 0.23
   function refresh(mark: SnowPrint) {
+    for (const sheet of sheets) if (mark.x > sheet.from && mark.x < sheet.to) stampOn(sheet, mark)
+  }
+  function stampOn(sheet: (typeof sheets)[number], mark: SnowPrint) {
     const reach = extent(mark)
-    const w = Math.ceil(reach * snowDensity(mark.x)) + 2,
-      h = Math.ceil(reach * snowDensity(mark.z)) + 2
-    const x0 = Math.floor(snowPixel(mark.x)) - w,
-      z0 = Math.floor(snowPixel(mark.z)) - h
+    const w = Math.ceil(reach * sheet.dx(mark.x)) + 2,
+      h = Math.ceil(reach * sheet.dz(mark.z)) + 2
+    const x0 = Math.floor(sheet.x(mark.x)) - w,
+      z0 = Math.floor(sheet.z(mark.z)) - h
+    if (x0 < 0 || z0 < 0 || x0 + 2 * w > sheet.w || z0 + 2 * h > sheet.h) return
+    const prints = sheet.map,
+      pixels = prints.data!
     ctx.clearRect(0, 0, 2 * w, 2 * h)
     for (const pt of marks.strokes) {
       // Redraw nearby prints when an old print in a crossed trail expires.
@@ -617,8 +647,8 @@ export async function grove(
       if (!opacity) continue
       ctx.save()
       ctx.globalAlpha = opacity
-      ctx.translate(snowPixel(pt.x) - x0, snowPixel(pt.z) - z0)
-      ctx.scale(snowDensity(pt.x) / density, snowDensity(pt.z) / density)
+      ctx.translate(sheet.x(pt.x) - x0, sheet.z(pt.z) - z0)
+      ctx.scale(sheet.dx(pt.x) / density, sheet.dz(pt.z) / density)
       // Drifting powder advances from the windward rim in world space,
       // independent of the direction in which the player was facing.
       // Keep ski segments joined and the shovelled berm in place.
@@ -816,7 +846,7 @@ export async function grove(
     }
     const data = ctx.getImageData(0, 0, 2 * w, 2 * h).data
     for (let row = 0; row < 2 * h; row++) {
-      const offset = ((z0 + row) * size + x0) * 4
+      const offset = ((z0 + row) * sheet.w + x0) * 4
       pixels.set(data.subarray(row * w * 8, (row + 1) * w * 8), offset)
       prints.addUpdateRange(offset, w * 8)
     }
@@ -838,17 +868,16 @@ export async function grove(
     resetTrail()
     retireLegacySteps(marks, lakesidePath)
     cover.restore(mantle, depth)
-    pixels.fill(0)
+    wipe()
     for (const mark of marks.strokes) refresh(mark)
-    prints.clearUpdateRanges()
-    prints.needsUpdate = true
+    fresh()
     return true
   }
   function resetTracks(depth = 0) {
     cover.reset(depth)
     marks.clear(depth)
     resetTrail()
-    pixels.fill(0)
+    wipe()
     // An incoming pair of tracks crosses the footpath, then turns uphill
     // into the sheltered willows behind the cabin.
     for (let j = 0; j < 17; j++) {
@@ -865,9 +894,7 @@ export async function grove(
         'calf',
       )
     }
-    // First upload and full resets include all the cleared texels.
-    prints.clearUpdateRanges()
-    prints.needsUpdate = true
+    fresh()
   }
   resetTracks()
   function animate(t: number, weather: Weather, x: number, z: number, fuel = 0, dt = 0, sled?: Sled) {
@@ -895,7 +922,7 @@ export async function grove(
     stamp,
     trailStep,
     markAnimal,
-    surface: { texture: prints },
+    surface: { texture: surface.texture },
     resetTracks,
     snowCover: cover,
     exportTracks: () => marks.export(),
