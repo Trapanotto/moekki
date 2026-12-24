@@ -67,7 +67,7 @@ test('a rejected pour stays silent and the sip hint only appears when drinking i
 })
 
 test('water and steam only change on contact with the stones', () => {
-  const { p, effects } = face('ladle', -2.4, 2.09, -5.89)
+  const { p, effects } = face('ladle', -13, 2.09, -2.19)
   p.s.water = 3
   p.s.heat = 79
   p.interact()
@@ -238,7 +238,7 @@ test('walking away from a bucket or looking away from the fire aborts before con
 })
 
 test('birch whisk is only active once warm and records a memory at first contact', () => {
-  const { p } = face('vihta', -1.8, 2.09, -5.95)
+  const { p } = face('vihta', -12.4, 2.09, -2.25)
   assert.match(p.interact(), /60/)
   p.s.heat = 68
   p.interact()

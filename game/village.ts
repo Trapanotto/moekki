@@ -54,16 +54,26 @@ export function doorstep(h: House, out = 0.06): XZ {
   return [h.x + s * front + c * h.door, h.z + c * front - s * h.door]
 }
 export const sill = 0.42
+// Free ground to the nearest wall. Nothing may grow into a parlour.
+export const wallDistance = (x: number, z: number) =>
+  Math.min(
+    ...houses.map((h) => {
+      const [s, c] = facing(h.turn)
+      const u = c * (x - h.x) - s * (z - h.z),
+        v = s * (x - h.x) + c * (z - h.z) - (h.kind === 'church' ? tower / 2 : 0)
+      return Math.hypot(Math.max(0, Math.abs(u) - h.w / 2), Math.max(0, Math.abs(v) - (h.d + (h.kind === 'church' ? tower : 0)) / 2))
+    }),
+  )
 export const tannenbaum = { x: 206, z: 49.5, h: 8.6 }
 // Conifers planted between the houses.
 export const firs: [number, number, number][] = [
   [tannenbaum.x, tannenbaum.z, tannenbaum.h],
-  [187.4, 23.4, 9.2],
-  [203, 23.5, 7.4],
-  [217.4, 24.2, 10.1],
-  [186.8, 55.4, 8.3],
-  [174.2, 54.5, 6.7],
-  [173, 24.6, 8.8],
+  [187.4, 19.4, 9.2],
+  [203.2, 20.2, 7.4],
+  [217.4, 21.2, 10.1],
+  [186.6, 58.4, 8.3],
+  [172.6, 56.4, 6.7],
+  [172.4, 24, 8.8],
   [218.8, 50, 5.4],
   [232, 56.8, 9.6],
   [198.8, 66.2, 7.8],
@@ -134,8 +144,8 @@ export const calls: Record<string, Call> = {
   shop: {
     label: 'Kyläkauppa öffnen',
     lines: [
-      'Heiligabend. Der Laden hat seit Mittag zu. Im Fenster brennt noch Licht.',
-      'An der Tür hängt ein Zettel: „Suljettu. Hyvää joulua!“',
+      'Marja · „Heute nur noch bis sechs. Brot ist aus, Joulutorttu gibt es genug.“',
+      'Marja · „Nimm dir ein Törtchen vom Tisch. An Heiligabend rechne ich nichts mehr ab.“',
     ],
     sound: 'door',
   },
@@ -145,8 +155,14 @@ export const calls: Record<string, Call> = {
     sound: 'post',
     note: 'postcard',
   },
+  posti: {
+    label: 'Post öffnen',
+    lines: ['Timo · „Karten kommen draußen in den gelben Kasten. Ich leere ihn heute noch einmal.“', 'Timo · „Das große Paket da? Für den Leuchtturmwärter. Seit September.“'],
+    sound: 'door',
+  },
+  'niemela-sauna': { label: 'Sauna öffnen', lines: ['Der Kiuas ist noch warm.'], sound: 'door' },
   cafe: {
-    label: 'Kahvila Lumo · Kaffee trinken',
+    label: 'Kahvila Lumo öffnen',
     lines: [
       'Kaffee und eine Korvapuusti am Fenster. Draußen fällt das Licht auf die Dorfstraße.',
       'Noch eine Tasse. In Koskela schenkt man immer nach.',
@@ -156,19 +172,20 @@ export const calls: Record<string, Call> = {
     note: 'cafe',
   },
   church: {
-    label: 'Kirchenglocke läuten',
+    label: 'Kirche öffnen',
     lines: ['Die Glocke von Koskela klingt weit über den See.'],
     sound: 'bell',
     note: 'bell',
   },
-  maki: { label: 'Bei Mäki anklopfen', lines: ['Drinnen wird gesungen. Eine Hand winkt am Fenster.'], sound: 'knock' },
-  salo: { label: 'Bei Salo anklopfen', lines: ['Niemand öffnet. Aus dem Schornstein steigt Rauch.'], sound: 'knock' },
-  laine: { label: 'Bei Laine anklopfen', lines: ['Ein Hund bellt zweimal, dann ist es wieder still.'], sound: 'knock' },
-  virta: { label: 'Bei Virta anklopfen', lines: ['„Hyvää joulua!“, ruft jemand durch die Tür.'], sound: 'knock' },
-  koski: { label: 'Bei Koski anklopfen', lines: ['Kinderstimmen. Sie halten dich für Joulupukki.'], sound: 'knock' },
-  heikki: { label: 'Bei Heikkinen anklopfen', lines: ['Die Sauna ist geheizt. Heute macht hier keiner mehr auf.'], sound: 'knock' },
+  maki: { label: 'Bei Mäki anklopfen', lines: ['Tuomas Mäki · „Du kommst genau richtig zum Singen. Setz dich dazu.“', 'Tuomas Mäki · „Wenn du eine tiefe Stimme hast, bleib. Uns fehlt der Bass.“'], sound: 'knock' },
+  salo: { label: 'Bei Salo anklopfen', lines: ['Kaisa Salo · „Mach die Tür zu, es zieht. Und dann erzähl, wie es am See ist.“', 'Kaisa Salo · „Ich stricke Socken für das halbe Dorf. Welche Größe hast du?“'], sound: 'knock' },
+  laine: { label: 'Bei Laine anklopfen', lines: ['Jukka Laine · „Keine Sorge, Musti schläft. Er bellt nur beim Klopfen.“', 'Jukka Laine · „Musti ist vierzehn. Früher ist er bis Kaarna mitgelaufen.“'], sound: 'knock' },
+  virta: { label: 'Bei Virta anklopfen', lines: ['Sanna Virta · „Hyvää joulua! Der Schinken braucht noch vier Stunden.“', 'Sanna Virta · „Antti tut geheimnisvoll. Weißt du etwas?“'], sound: 'knock' },
+  koski: { label: 'Bei Koski anklopfen', lines: ['Riitta Koski · „Entschuldige den Lärm. Sie warten seit fünf Uhr früh auf Joulupukki.“', 'Riitta Koski · „Bleib auf einen Teller Brei. Wir haben für zwölf gekocht.“'], sound: 'knock' },
+  heikki: { label: 'Bei Heikkinen anklopfen', lines: ['Heikki Heikkinen · „Ich war schon in der Sauna. Mich bringt heute keiner mehr vor die Tür.“', 'Heikki Heikkinen · „Hör mal, wie still es ist. Dafür wohne ich hier.“'], sound: 'knock' },
 }
-export const visits: FocusTarget[] = houses.flatMap((h) => {
+const post = houses.find((h) => h.id === 'post')!
+export const visits: FocusTarget[] = [...houses, { ...post, id: 'posti' }].flatMap((h) => {
   if (!calls[h.id]) return []
   const [x, z] = h.id === 'post' ? letterbox : doorstep(h)
   const side = h.turn % 2 === 1

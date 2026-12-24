@@ -1,3 +1,4 @@
+import { streetTargets, visiting, within } from '../interiors.ts'
 import { smooth } from '../gesture.ts'
 import {
   DoubleSide,
@@ -486,7 +487,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     cupboard.pos = stay.cupboard ? cupboardTargetOpen : cupboardTarget
     if (!world.focusExtra || lastStay !== stay) {
       lastStay = stay
-      world.focusExtra = () => (stay.targets.length ? targets.concat(stay.targets) : targets)
+      world.focusExtra = () => [...targets, ...stay.targets, ...streetTargets, ...within(stay.inside ?? visiting.open)]
     }
     for (const key of ['wood', 'coffee', 'lamp', 'water'] as const) {
       const m = stay.renderPose(key, alpha),

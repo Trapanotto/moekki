@@ -22,7 +22,7 @@ import {
   type XZ,
 } from './region.ts'
 import { houses } from './village.ts'
-import { snow } from './grounds.ts'
+import { homes, snow } from './grounds.ts'
 import type { View } from './world/scene.ts'
 
 // The sheet reaches from the western slope to the church of Koskela.
@@ -238,7 +238,7 @@ export function survey(
   }
   ctx.fillStyle = '#ffe4b3'
   ctx.fillRect(0.8, -2.8, 6.4, 5.6)
-  ctx.fillRect(-4.4, -7.9, 4.4, 3.6)
+  ctx.fillRect(homes.sauna.x - 2.2, homes.sauna.z - 1.8, 4.4, 3.6)
   ctx.fillRect(
     forestCabin.x - forestCabin.w / 2,
     forestCabin.z - forestCabin.d / 2,

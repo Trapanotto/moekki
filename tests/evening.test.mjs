@@ -182,7 +182,7 @@ function walker(x, z, id) {
 test('all stations can be targeted, including kettle and fire beneath it', () => {
   for (const [id, x, z] of [
     ['cabin', 4, 4.2],
-    ['sauna', -2.2, -2.5],
+    ['sauna', -12.8, 1.2],
     ['pit', -2.7, 3],
     ['coffee', -2.7, 3],
     ['log', -4.35, 2.95],
@@ -191,10 +191,10 @@ test('all stations can be targeted, including kettle and fire beneath it', () =>
     ['chair', 3.4, 1.4],
     ['sofa', 7.1, -0.9],
     ['hearth', 3.54, -0.66],
-    ['kiuas', -2.55, -5.71],
-    ['bench', -2.1, -5.62],
-    ['ladle', -2.33, -5.94],
-    ['vihta', -1.8, -5.95],
+    ['kiuas', -13.15, -2.01],
+    ['bench', -12.7, -1.92],
+    ['ladle', -12.93, -2.24],
+    ['vihta', -12.4, -2.25],
     ['boat', -8.75, -12],
     ['ladder', -8.2, -12],
     ['water', -8.2, -9.2],
@@ -231,9 +231,9 @@ test('photo mode prevents accidentally using a station and action delay prevents
 test('aim follows an open door and rejects the empty frame and nearby air', () => {
   const g = new Grounds(),
     s = arrive()
-  assert.equal(g.focus(s, -2.2, 2.09, -2.65, 0, 0), undefined)
-  assert.equal(g.focus(s, -2.2, 2.09, -5.75, Math.PI, 0), undefined)
-  assert.equal(g.focus(s, -2.2, 2.09, -5.75, Math.atan2(0.64, -2.34), -0.23), 'sauna')
+  assert.equal(g.focus(s, -12.8, 2.09, 1.05, 0, 0), undefined)
+  assert.equal(g.focus(s, -12.8, 2.09, -2.05, Math.PI, 0), undefined)
+  assert.equal(g.focus(s, -12.8, 2.09, -2.05, Math.atan2(0.64, -2.34), -0.23), 'sauna')
   assert.equal(g.focus(s, -2.7, 1.94, 3.1, 0, 0), undefined)
   assert.equal(g.focus(s, -2.7, 1.94, 3.1, 0, -0.42), 'coffee')
   assert.equal(g.focus(s, -2.7, 1.94, 3.1, 0, -0.68), 'pit')

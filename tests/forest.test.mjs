@@ -6,11 +6,11 @@ import { boughs, clearance } from '../game/world/branches.ts'
 import { homes, dockX, start } from '../game/grounds.ts'
 import { willows } from '../game/world/understory.ts'
 
-test('the sauna spruce grows out to the open side and leaves the dock approach clear', () => {
+test('the sauna spruce grows out to the open side', () => {
   const forest = new Scene()
   const factory = boughs({ branch: null }, { bark: new UnlitMaterial() }, new Batch())
-  const x = -6.19,
-    z = -4.8
+  const x = homes.sauna.x - homes.sauna.w / 2 - 1.79,
+    z = homes.sauna.z + 1.3
   assert.ok(factory.plant(x, 0.3, z, 7.5, 2.24))
   factory.finish(forest)
   const matrix = new Matrix4(),
@@ -22,7 +22,7 @@ test('the sauna spruce grows out to the open side and leaves the dock approach c
       mesh.getMatrixAt(i, matrix)
       for (let j = 0; j < pos.count; j++) {
         point.fromBufferAttribute(pos, j).applyMatrix4(matrix)
-        assert.ok(point.x > dockX + 1 && clearance(point.x, point.z) > 0)
+        assert.ok(clearance(point.x, point.z) > 0)
         widest = Math.max(widest, point.z - z)
       }
     }
@@ -41,8 +41,8 @@ test('all spruce vertices stay outside the eaves, even for the two old intersect
   const scene = new Scene()
   const factory = boughs({ branch: null }, { bark: new UnlitMaterial() }, new Batch())
   for (const [x, z] of [
-    [0.65, -5.7],
-    [-5.23, -4.8],
+    [homes.sauna.x + 2.85, homes.sauna.z + 0.4],
+    [homes.sauna.x - 3.03, homes.sauna.z + 1.3],
   ])
     assert.equal(factory.plant(x, 0, z, 6, 1.4), false)
   for (const h of Object.values(homes))

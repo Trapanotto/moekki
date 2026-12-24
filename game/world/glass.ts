@@ -235,14 +235,14 @@ export function glassSurface(pane: UnlitMaterial, room: Door) {
          float skyReturn=mix(.16,1.,smoothstep(1.2,5.7,length(vViewPosition)));
          diffuseColor.a=clamp(diffuseColor.a*skyReturn+.21*cold+.44*frost+moisture*.17+.25*grazing,.0,.99);
        }else{
-         bool sauna=worldSurface.z< -3.4;
-         vec3 ceiling=sauna?vec3(-1.002,2.754,-5.745):vec3(3.78,2.817,.24);
+         bool sauna=worldSurface.x< -6.;
+         vec3 ceiling=sauna?vec3(-11.602,2.754,-2.045):vec3(3.78,2.817,.24);
          float sheen=glimmer(ceiling-worldSurface,reflected)*(sauna?.32:1.);
          // Oblique rays return a weaker second image from the outer pane.
          vec3 outer=worldSurface-.046*plane;
          sheen+=glimmer(ceiling-outer,reflected)*(.13+.24*grazing);
-         vec3 wick=sauna?vec3(-.565,1.447,-4.946):vec3(5.84,1.662,.15);
-         vec3 hearth=sauna?vec3(-3.54,.95,-6.534):vec3(1.96,1.05,-1.314);
+         vec3 wick=sauna?vec3(-11.165,1.447,-1.246):vec3(5.84,1.662,.15);
+         vec3 hearth=sauna?vec3(-14.14,.95,-2.834):vec3(1.96,1.05,-1.314);
          float candles=glimmer(wick-worldSurface,reflected)*(sauna?.56:lampHeat.y);
          float fire=glimmer((hearth-worldSurface)*.61,reflected)*lampHeat.x;
          float amber=(candles*.62+fire)*(.68+.51*grazing);

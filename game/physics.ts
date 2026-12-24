@@ -1,3 +1,5 @@
+import { houseAt } from './interiors.ts'
+import { sill } from './village.ts'
 import { slots, type Slot } from './evening.ts'
 import { clamp, deckHeight, floor, homes, inHome, type Point } from './grounds.ts'
 import { forestCabin } from './region.ts'
@@ -203,6 +205,8 @@ function ceiling(x: number, z: number) {
     if (inHome(x, z, id)) return homes[id].floor + homes[id].h - 0.09
   if (Math.abs(x - forestCabin.x) < forestCabin.w / 2 && Math.abs(z - forestCabin.z) < forestCabin.d / 2)
     return forestCabin.floor + 2.41
+  const guest = houseAt(x, z)
+  if (guest) return guest.house.y + sill + guest.rooms[0].top - 0.09
   return Infinity
 }
 // Grounds uses a 22 cm walking clearance, sufficient for every loose prop.

@@ -207,7 +207,7 @@ test('the lake, jetties, porches, open doors and cabin interiors never accept a 
   for (const [x, z] of [
     [4, 0],
     [4, 4.91],
-    [-2.2, -6],
+    [-12.8, -2.3],
     [-8.2, -11],
     [49, -4],
     [-8, -128],

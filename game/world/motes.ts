@@ -62,7 +62,6 @@ export function motes(scene: Scene) {
           vec3 fall=(refuge?vec3(-.377,1.26,1.15):(bath?vec3(.98,1.98,.27):vec3(-.22,2.28,.24)))-p;
           float lit=exp(-2.4*dot(fall.xz,fall.xz)-.64*abs(fall.y));
           float beam=refuge?0.:porchRay(p,bath).mask;
-          if(!bath&&!refuge)beam+=westWindow(p)*.31;
           if(anyObjects&&objects[3].y>-.5){
             vec3 nearby=(modelMatrix*vec4(p,1.)).xyz-objects[3].xyz;
             lit+=.88/(1.+dot(nearby,nearby)*5.);

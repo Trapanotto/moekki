@@ -515,7 +515,27 @@ export class Renderer {
           (a.style.transparent ? a.z - b.z : b.z - a.z),
       )
     const kind = shadow ? 'depth' : !mirror && !this.target ? 'display' : 'solid'
-    for (const item of queue) this.draw(item, kind)
+    for (const item of queue)
+      if (item.mesh === this.mirror && kind !== 'depth') this.drawLake(item, kind)
+      else this.draw(item, kind)
+  }
+  // Ask the graphics card whether any of the lake shows between the trees and
+  // houses. If not, its reflection of the whole scene can be left out.
+  private sight?: WebGLQuery
+  private asked = false
+  private unseen = 0
+  private drawLake(item: Item, kind: Kind) {
+    const gl = this.gl
+    if (this.asked && gl.getQueryParameter(this.sight!, gl.QUERY_RESULT_AVAILABLE)) {
+      this.unseen = gl.getQueryParameter(this.sight!, gl.QUERY_RESULT) ? 0 : this.unseen + 1
+      this.asked = false
+      this.mirror!.hidden = this.unseen > 3
+    }
+    const ask = !this.asked
+    if (ask) gl.beginQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE, (this.sight ??= gl.createQuery()!))
+    this.draw(item, kind)
+    if (ask) gl.endQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE)
+    this.asked = true
   }
   screen(quad: FullScreenQuad, region?: [number, number, number, number]) {
     this.beginPass()

@@ -1,7 +1,8 @@
 import { type Anchor, type Evening, type Slot, bank, cosy, nightFire, rackSize, slots, tick } from './evening.ts'
 import { type Berth, type Player, type TravelMode } from './player.ts'
-import { floor, eye, type Point, type FocusTarget } from './grounds.ts'
+import { floor, eye, homes, type Point, type FocusTarget } from './grounds.ts'
 import { callAt, visits } from './village.ts'
+import { chat, houseAt, houseOf, inward, personAt, plans, swing, thingAt, visiting } from './interiors.ts'
 import { isleSnow, offing, radius, signal, village, within } from './region.ts'
 import { allKinds, freshRecords, restoreRecords } from './records.ts'
 import { until, winter } from './almanac.ts'
@@ -175,7 +176,7 @@ export class Stay {
   }
   serialize() {
     const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi } = this
-    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, swing: true }
+    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, swing: true, bath: true }
   }
   static restore(raw: unknown, s: Evening) {
     const a = new Stay()
@@ -196,9 +197,16 @@ export class Stay {
     }
     // Evenings saved before the skerry moved out into the lake.
     const moved = (z: number) => (z < -44 && z > -76 ? z - offing : z)
+    // The sauna once stood right beside the house. Whoever and whatever was
+    // inside or on its porch moves along.
+    const bath = ([a, b]: [number, number]): [number, number] =>
+      x.bath !== true && a > -4.4 && a < 0 && b > -7.9 && b < -2.6 ? [a + homes.sauna.x + 2.2, b + homes.sauna.z + 6.1] : [a, b]
     const pos = x.anchor as Anchor
     if (pos && valid(pos.x, village.x1) && valid(pos.z, radius) && within(pos.x, pos.z) && valid(pos.pitch, 1.48) && valid(pos.yaw, 1e7))
-      a.anchor = { ...pos, z: moved(pos.z) }
+{
+      const [ax, az] = bath([pos.x, moved(pos.z)])
+      a.anchor = { ...pos, x: ax, z: az }
+    }
     for (const slot of slots) {
       const m = (x.placed as Stay['placed'])?.[slot]
       if (
@@ -212,7 +220,7 @@ export class Stay {
         m.quantity > (slot === 'wood' || slot === 'lamp' ? 1 : 3)
       )
         continue
-      m.pos[2] = moved(m.pos[2])
+      ;[m.pos[0], m.pos[2]] = bath([m.pos[0], moved(m.pos[2])])
       if (slot === 'lamp' ? s.lamp : slot !== 'wood' && s[slot]) continue
       a.props.restore(slot, m, x.swing !== true)
     }
@@ -297,9 +305,68 @@ export class Stay {
           ? 'Auf dem Holzofen kochen'
           : dishes[this.dish] +
               (this.simmer >= 22 ? ' · Essen' : ' · Umrühren · ' + Math.ceil(22 - this.simmer) + ' s')
-      default:
+      default: {
+        const guest = personAt(id)
+        if (guest) return 'Mit ' + guest.person.name + ' sprechen'
+        const thing = thingAt(id)
+        if (thing) return thing.label
+        const house = id.startsWith('visit-') ? houseOf(id) : ''
+        if (house && visiting.open === house) return 'Tür schließen'
+        if (house && this.inside === house) return 'Tür öffnen'
         return callAt(id)?.label ?? ''
+      }
     }
+  }
+  // The house of the village the player stands in, and a door about to open.
+  inside?: string
+  private awaited?: { id: string; left: number }
+  // Doors are opened from inside after a knock. They fall shut behind
+  // somebody who has walked away.
+  doors(x: number, z: number, dt: number): 'open' | 'shut' | undefined {
+    this.inside = houseAt(x, z)?.house.id
+    if (this.awaited && (this.awaited.left -= dt) <= 0) {
+      swing(this.awaited.id)
+      this.awaited = undefined
+      return 'open'
+    }
+    const plan = plans.get(visiting.open ?? '')
+    if (!plan || this.inside === visiting.open) return
+    const [u, v] = inward(plan.house, x, z)
+    if (Math.hypot(u - plan.door.u, v - plan.door.v) < 8) return
+    swing(undefined)
+    return 'shut'
+  }
+  // Turn the handle or knock. Returns the sound and what is heard.
+  enter(id: string, x: number, z: number): { sound: string; line?: string; shut?: boolean } | undefined {
+    const house = houseOf(id),
+      plan = plans.get(house),
+      call = callAt(id)
+    if (!plan || !call || this.awaited) return
+    const [u, v] = inward(plan.house, x, z)
+    if (visiting.open === house) {
+      if (Math.abs(u - plan.door.u) < plan.door.wide / 2 + 0.25 && Math.abs(v - plan.door.v + 0.08) < 0.5) return { sound: '', line: 'Tritt einen Schritt aus dem Türrahmen.' }
+      swing(undefined)
+      return { sound: 'door', shut: true }
+    }
+    if (this.inside === house || call.sound !== 'knock') {
+      swing(house)
+      return { sound: 'door' }
+    }
+    this.awaited = { id: house, left: 1.15 }
+    return { sound: 'knock', line: ['„Sisään! Es ist offen.“', '„Komm rein, komm rein!“', '„Ovi on auki!“'][house.length % 3] }
+  }
+  private sayings: Record<string, number> = {}
+  talkTo(id: string) {
+    const guest = personAt(id)
+    if (!guest) return
+    Object.assign(chat, { id, left: 4.2 })
+    const { person, house } = guest
+    if (person.lines) {
+      const n = (this.sayings[id] ?? -1) + 1
+      this.sayings[id] = n
+      return { line: person.lines[n % person.lines.length], warm: undefined }
+    }
+    return this.visit('visit-' + (house === 'post' ? 'posti' : house))
   }
   // Everybody has more than one thing to say. The first visit is remembered.
   private talk: Record<string, number> = {}

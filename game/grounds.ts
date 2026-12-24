@@ -14,12 +14,13 @@ import {
   docked,
   eastBerth,
 } from './region.ts'
+import { boards } from './interiors.ts'
 export type Point = [number, number, number]
 export const homes = {
   // The entrance lies off the middle of the lake cabin. Its door is also the
   // origin of everything built and furnished inside.
   cabin: { x: 5.4, z: 0, w: 9.2, d: 5.6, h: 2.88, floor: 0.54, door: -1.4 },
-  sauna: { x: -2.2, z: -6.1, w: 4.4, d: 3.6, h: 2.43, floor: 0.44, door: 0 },
+  sauna: { x: -12.8, z: -2.4, w: 4.4, d: 3.6, h: 2.43, floor: 0.44, door: 0 },
 }
 // Middle of the parlour windows, east of the cabin door.
 export const parlourX = 4.45
@@ -32,8 +33,9 @@ export const aside = (x: number, z: number, pad: number, reach = pad) =>
   x > 7.2 && (x >= 7.2 + pad || Math.abs(z) >= 2.8 + pad) && inHome(x, z, 'cabin', reach) ? x + 3.9 : x
 export const doors: Door[] = ['cabin', 'sauna']
 export const dockX = -8.2
-// Opening view from the snow path, facing the sauna and the lakeshore.
-export const start = { x: -7.253, z: 7.812, yaw: -0.488, pitch: -0.035 }
+// Opening view across the fire: the sauna by the lake on the left, the
+// house on the right.
+export const start = { x: -3.75, z: 10.35, yaw: 0.19, pitch: -0.035 }
 export const eye = 1.65
 export const chopX = 0.25,
   chopZ = 5.25
@@ -47,7 +49,7 @@ export const targets: Partial<Record<Target, Point>> = {
   ridge: [summit.x, snow(summit.x, summit.z) + 0.52, summit.z],
   jetty: [cove.x, 0.77, -9.19],
   cabin: [4, 1.69, 2.83],
-  sauna: [-2.2, 1.52, -4.28],
+  sauna: [-12.8, 1.52, -0.58],
   chop: [chopX, 1.02, chopZ],
   pit: [pitX, 0.54, pitZ],
   coffee: [pitX, 1.08, pitZ],
@@ -57,10 +59,10 @@ export const targets: Partial<Record<Target, Point>> = {
   radio: [4, 1.74, -2.14],
   chair: [2.05, 1.05, 1.2],
   sofa: [8.45, 1.04, 0.02],
-  kiuas: [-3.54, 1.04, -6.98],
-  ladle: [-2.48, 1.28, -7.22],
-  vihta: [-0.288, 2, -7.618],
-  bench: [-0.81, 1.12, -6.55],
+  kiuas: [-14.14, 1.04, -3.28],
+  ladle: [-13.08, 1.28, -3.52],
+  vihta: [-10.888, 2, -3.918],
+  bench: [-11.41, 1.12, -2.85],
   water: [dockX - 0.72, 0.76, -10.48],
   pier: [dockX, 0.56, -13.28],
   ladder: [dockX + 0.88, 0.64, -12.65],
@@ -72,7 +74,7 @@ export const seats: Record<Seat, Point> = {
   jetty: [cove.x, 1.55, -9.19],
   chair: [2.05, 1.72, 1.2],
   sofa: [8.45, 1.71, -0.06],
-  bench: [-0.81, 1.98, -6.55],
+  bench: [-11.41, 1.98, -2.85],
   pier: [dockX, 1.37, -13.45],
   log: [-4.35, 1.34, 1.3],
 }
@@ -96,8 +98,13 @@ export function snow(x: number, z: number, relief = 1) {
         0.036 * Math.sin(z * 2.45 - x * 0.64) +
         0.019 * Math.sin(3.9 * x + z * 4.3))
   const base = Math.min(surface, 0.3 + Math.max(0, Math.abs(x - dockX) - 1.06, z + 5.3) * 0.44)
+  // Level ground for the sauna, dug a little into the slope.
+  const bath = homes.sauna
+  const plot =
+    0.28 +
+    0.4 * Math.max(0, Math.hypot(Math.max(0, Math.abs(x - bath.x) - bath.w / 2 - 0.5), Math.max(0, Math.abs(z - bath.z - 0.9) - bath.d / 2 - 1.7)))
   const mix = ease((Math.hypot(x, z) - 13) / 11)
-  if (!mix) return base
+  if (!mix) return Math.min(base, plot)
   // The ground drops away below Kaarna's floor, or fresh snow would rise
   // through the boards.
   const pit = ease(
@@ -107,7 +114,7 @@ export function snow(x: number, z: number, relief = 1) {
     hills(x, z, dist) -
     0.42 * pit +
     relief * (0.039 * Math.sin(1.21 * x + 0.42 * z) * Math.cos(z * 1.12) + 0.019 * Math.sin(x * 3 + z * 2.4))
-  return base + (outer - base) * mix
+  return Math.min(base + (outer - base) * mix, plot)
 }
 export function inHome(x: number, z: number, id: Door, pad = 0) {
   const h = homes[id]
@@ -128,6 +135,7 @@ export function deckHeight(x: number, z: number) {
   if (isBoardwalk(x, z)) return 0.395
   if (onPier(x, z)) return 0.36
   // Kaarna's veranda faces north, towards the lake.
+  if (x > 60 || x < -90) return boards(x, z)
   const cabin = forestCabin
   if (Math.abs(x - cabin.x) < cabin.w / 2 && z >= cabin.z - cabin.d / 2 - 1.48 && z <= cabin.z + cabin.d / 2)
     return cabin.floor
@@ -186,7 +194,7 @@ const stations: FocusTarget[] = (Object.keys(targets) as Target[]).map((id) => (
 }))
 const openDoors = {
   cabin: [3.356, 1.603, 3.492],
-  sauna: [-2.844, 1.503, -3.608],
+  sauna: [-13.444, 1.503, 0.092],
 } satisfies Record<Door, Point>
 const openHalf: Point = [0.14, 1.064, 0.585]
 const dockedPoint: Point = [docked.x, 0.56, docked.z]
@@ -282,9 +290,9 @@ export class Grounds {
     this.add(4, -2.27, 0.9, 0.38)
     this.add(5.77, -1.94, 2.25, 1.06)
     this.add(2.05, 1.2, 0.66, 0.72)
-    this.add(-3.54, -7, 0.83, 0.78)
-    this.add(-0.81, -6.55, 1, 2.28)
-    this.add(-2.48, -7.36, 0.61, 0.57)
+    this.add(-14.14, -3.3, 0.83, 0.78)
+    this.add(-11.41, -2.85, 1, 2.28)
+    this.add(-13.08, -3.66, 0.61, 0.57)
     this.add(2.71, -1.78, 0.62, 0.47)
     // A running jump clears the bucket and the bench at the end of the pier.
     this.add(dockX - 0.72, -10.48, 0.42, 0.42, undefined, true)

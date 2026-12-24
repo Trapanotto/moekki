@@ -27,9 +27,9 @@ export const fibreLight = {
  float up=surfaceNormal.y*.5+.5;
  lightSum.indirectSpecular*=.43;
  lightSum.indirectDiffuse+=.082*albedo*skyLight*(1.-up)+.041*edge*paleFibre*skyLight;
- if(abs(worldSurface.x)<12.&&abs(worldSurface.z)<12.){
+ if(abs(worldSurface.x+2.)<14.&&abs(worldSurface.z)<12.){
    vec3 bounce=windowPool(vec3(2.13,1.96,2.94)-worldSurface,surfaceNormal,.97+.28*fireLight.z);
-   bounce+=windowPool(vec3(-.84,1.92,-4.23)-worldSurface,surfaceNormal,.78+.23*fireLight.y);
+   bounce+=windowPool(vec3(-11.44,1.92,-0.53)-worldSurface,surfaceNormal,.78+.23*fireLight.y);
    bounce+=windowPool(vec3(-2.7,.81,1.2)-worldSurface,surfaceNormal,1.72*fireLight.x);
    lightSum.indirectDiffuse+=bounce*(albedo+.12*edge*paleFibre);
  }

@@ -12,6 +12,11 @@ import { chopX, chopZ, dockX, doors, homes, pitX, pitZ, snow } from '../grounds.
 import { sequence, tau, type Palette } from './kit.ts'
 
 const crest = (d: number) => Math.max(0, 1 - d * d) ** 2
+// From the path by the lake to the steps of the sauna.
+export const bathPath = (x: number, z: number) => {
+  const t = Math.min(1, Math.max(0, (x + 6) / -6.8))
+  return Math.hypot(x + 6 + 6.8 * t, z - 2.3 + 0.75 * t - 0.35 * Math.sin(Math.PI * t))
+}
 export const lakesidePath = (z: number) => Math.max(dockX, -5.96 - 0.065 * (z - 2.96) ** 2)
 
 const lattice = (x: number, z: number) => {
@@ -46,7 +51,7 @@ export function drifts(x: number, z: number) {
 // footprints, accumulation and shadows. All distances are in metres.
 export function settledSnow(x: number, z: number, trail: number, fleck: number) {
   const base = snow(x, z)
-  if (x < -13 || x > 11 || z > 13 || z < -10) {
+  if (x < -18.5 || x > 11 || z > 13 || z < -10) {
     const verge = trail + 0.13 * Math.sin(x * 2.12 + z * 2.43)
     const path = 1 - smoothstep(verge, 0.42, 1.22)
     const berm = crest((verge - 1.28) / 0.51)

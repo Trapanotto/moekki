@@ -113,6 +113,23 @@ uniform float roughness,metalness,bumpScale;
 uniform sampler2D relief,slopes,environment;
 // Where each surrounding was captured, and how far its image has faded in.
 uniform vec4 probes[4];
+// The open house of the village: middle and half size of room and hall.
+uniform vec4 guestRoom,guestHall;
+uniform vec3 guestLevel;
+bool guesting=false;
+bool enterGuest(vec3 p,inout vec3 centre,inout vec3 size){
+ float up=p.y-guestLevel.x;
+ if(up<-.06)return false;
+ vec2 a=abs(p.xz-guestRoom.xy)-guestRoom.zw,b=abs(p.xz-guestHall.xy)-guestHall.zw;
+ if(max(a.x,a.y)<.05&&up<guestLevel.y+.05){
+  centre=vec3(guestRoom.x,guestLevel.x,guestRoom.y);size=vec3(guestRoom.z,guestLevel.y,guestRoom.w);
+  guesting=true;
+ }else if(max(b.x,b.y)<.05&&up<guestLevel.z+.05){
+  centre=vec3(guestHall.x,guestLevel.x,guestHall.y);size=vec3(guestHall.z,guestLevel.z,guestHall.w);
+  guesting=true;
+ }
+ return guesting;
+}
 struct Lighting {vec3 directDiffuse,directSpecular,indirectDiffuse,indirectSpecular;};
 Lighting lightSum;
 vec3 albedo,f0;
@@ -205,7 +222,7 @@ void illuminate(vec3 n,vec3 view,bool indoor,vec3 center,vec3 boxSize){
  vec3 env=mix(vec3(.039,.041,.058),vec3(.143,.168,.205),r.y*.5+.5);
  env+=vec3(.63,.392,.171)*pow(max(0.,dot(r,normalize(vec3(.66,.31,.67)))),mix(24.,2.,surfaceRoughness));
  lightSum.indirectSpecular=mix(f0,vec3(1.),edge*.74)*env;
- int room=!indoor?0:center.z>50.?3:center.x<1.?2:1;
+ int room=!indoor?0:guesting?1:center.z>50.?3:center.x<1.?2:1;
  vec4 probe=probes[room];
  if(probe.w>0.){
    vec3 seen=r;
@@ -214,7 +231,7 @@ void illuminate(vec3 n,vec3 view,bool indoor,vec3 center,vec3 boxSize){
      vec3 low=center-vec3(boxSize.x,0.,boxSize.z)-worldSurface,high=center+boxSize-worldSurface;
      vec3 reach=mix(low/min(r,-vec3(1e-4)),high/max(r,vec3(1e-4)),step(0.,r));
      float t=max(.05,min(reach.x,min(reach.y,reach.z)));
-     seen=worldSurface+t*r-probe.xyz;
+     seen=worldSurface+t*r-(guesting?center+vec3(0.,1.4,0.):probe.xyz);
    }
    float nv=max(0.,dot(view,n));
    vec3 image=glossy(room,seen,surfaceRoughness)*environmentResponse(nv,surfaceRoughness);

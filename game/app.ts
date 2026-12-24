@@ -947,6 +947,8 @@ async function run() {
   const fade = get('sleepFade')
   function advanceStay(dt: number) {
     const v = player.view
+    const moved = stay.doors(v.x, v.z, dt)
+    if (moved) audio?.detail('door', moved === 'shut' ? false : undefined)
     if (stay.digging > 0) {
       const prev = stay.digging
       stay.digging = Math.max(0, prev - dt / 1.12)
@@ -1080,6 +1082,35 @@ async function run() {
       } else if (id === 'beacon') {
         audio?.detail('locked')
         toast('Abgeschlossen. Der Wärter kommt im Mai wieder.')
+        return
+      } else if (id.startsWith('guest-') || id.startsWith('thing-')) {
+        const said =
+          id === 'thing-coffee'
+            ? stay.visit('visit-cafe')
+            : id === 'thing-rope'
+              ? stay.visit('visit-church')
+              : id === 'thing-sweets'
+                ? { line: 'Blätterteig, Pflaumenmus und Puderzucker. Der Joulutorttu ist noch lauwarm.', warm: 0.2, sound: 'cup' }
+                : id === 'thing-candle'
+                  ? { line: 'Eine Kerze mehr brennt für jemanden, der heute nicht hier ist.', warm: undefined, sound: 'match' }
+                  : stay.talkTo(id)
+        if (!said) return
+        if (id === 'thing-coffee') audio?.detail('tea')
+        else if (id === 'thing-rope') audio?.detail('bell')
+        else if (id === 'thing-candle') audio?.detail('candle')
+        else if (id === 'thing-sweets') audio?.detail('eat')
+        toast(said.line)
+        if (said.warm) {
+          player.chill = 0
+          player.eat(said.warm)
+        }
+        save()
+        return
+      } else if (id.startsWith('visit-') && id !== 'visit-post') {
+        const out = stay.enter(id, player.view.x, player.view.z)
+        if (!out) return
+        if (out.sound) audio?.detail(out.sound, out.shut ? false : undefined)
+        if (out.line) toast(out.line)
         return
       } else if (id.startsWith('visit-')) {
         const call = stay.visit(id)

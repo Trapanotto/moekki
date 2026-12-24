@@ -17,7 +17,7 @@ void propShadows(vec3 p, vec3 n,vec3 eye, bool indoor){
  bool nearby=lampDistance<2.89;
  vec3 source=vec3(5.825,3.25,.017);
  if(p.z>85.)source=vec3(-26.377,5.75,92.12);
- else if(p.z< -3.5)source=vec3(-1.002,2.706,-5.745);
+ else if(p.x< -6.)source=vec3(-11.602,2.706,-2.045);
  else if(p.x<4.)source=vec3(2.54,3.17,-.31);
  vec2 wax=p.xz-vec2(5.84,.15);
  if(indoor&&doorLight.w>.0&&dot(wax,wax)<.7056&&abs(p.y-1.417)<.047)

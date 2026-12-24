@@ -1,3 +1,4 @@
+import { lodging } from './lodging.ts'
 import { island, offing } from '../region.ts'
 import {
   BackSide,
@@ -52,8 +53,10 @@ export function heavens(scene: Scene, sky: Texture) {
       depthWrite: false,
       vertexShader: `out vec3 dir;
       void main(){
-        dir=(modelMatrix*vec4(position,1.)).xyz-cameraPosition;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        // The dome travels with the eye. Fixed to the yard, its far side
+        // would leave the view range of somebody in the village.
+        dir=position;
+        gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
       }`,
       fragmentShader:
         field +
@@ -341,6 +344,7 @@ export function heavens(scene: Scene, sky: Texture) {
   )
   // Fill only uncovered pixels after the opaque landscape and water.
   dome.renderOrder = 6
+  dome.frustumCulled = false
   scene.add(dome)
 
   const disturbances = new Ripples()
@@ -549,6 +553,7 @@ export function heavens(scene: Scene, sky: Texture) {
       density,
       wind,
       flame,
+      ...lodging.uniforms,
       cabin: {
         value: new Vector4(homes.cabin.x, homes.cabin.z, homes.cabin.w / 2 + 0.38, homes.cabin.d / 2 + 0.7),
       },
@@ -562,7 +567,7 @@ export function heavens(scene: Scene, sky: Texture) {
     vertexShader:
       moon +
       `
-    uniform float time,density,flame;uniform vec4 cabin,sauna,daylight;
+    uniform float time,density,flame;uniform vec4 guestRoom,guestHall;uniform vec4 cabin,sauna,daylight;
     uniform vec2 wind;
     out vec4 crystal;
     out vec2 spin;
@@ -602,9 +607,10 @@ export function heavens(scene: Scene, sky: Texture) {
       vec2 gap=all(lessThan(abs(cameraPosition.xz-cabin.xy),cabin.zw))?vec2(-.3,-.62):vec2(.1,.98);
       if((p.y<8.75&&abs(p.x+26.)<2.9&&p.z>87.4&&p.z<93.4) || (p.y<6.4&&all(lessThan(abs(p.xz-cabin.xy-vec2(0.,gap.y>0.?.53:0.)),cabin.zw+gap))) ||
         (p.y<4.49&&all(lessThan(abs(p.xz-sauna.xy-vec2(0.,.53)),sauna.zw+vec2(.1,.98))))) a=0.;
+      if(p.y<9.&&(all(lessThan(abs(p.xz-guestRoom.xy),guestRoom.zw+.22))||all(lessThan(abs(p.xz-guestHall.xy),guestHall.zw+.22))))a=0.;
       float fire=flame*exp(-length(p-vec3(-2.7,1.,1.2))*.91);
       float lamp=exp(-distance(p,vec3(-4.97,1.52,-1.67))*1.09);
-      float glow=exp(-distance(p,vec3(clamp(p.x,4.,8.4),2.7,3.9))*.66)+exp(-distance(p,vec3(-2.2,2.55,-3.1))*.66);
+      float glow=exp(-distance(p,vec3(clamp(p.x,4.,8.4),2.7,3.9))*.66)+exp(-distance(p,vec3(-12.8,2.55,0.6))*.66);
       // Flakes tilt as they fall. In front of a backlight only a few
       // facets return a strong glint at a given instant.
       vec3 toward=normalize(p-cameraPosition);

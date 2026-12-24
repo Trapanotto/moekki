@@ -14,7 +14,7 @@ test('hearing follows the doorway and does not leak through the rear wall', () =
   assert.equal(propagation(4, -6, inside, open).amplitude, locked.amplitude)
   assert.equal(propagation(5, 0.4, inside, closed).amplitude, 1)
   assert.ok(propagation(4, 6, [4, 1, -6], open).amplitude < locked.amplitude)
-  assert.equal(propagation(-12, 5, [-12, 1, -10], closed).amplitude, 1)
+  assert.equal(propagation(-19, 5, [-19, 1, -10], closed).amplitude, 1)
 })
 test('a full cup rings lower and a soft landing damps the tail', () => {
   for (const k of ['coffee', 'water']) {

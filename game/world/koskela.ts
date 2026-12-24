@@ -1,5 +1,6 @@
 import {
   BufferAttribute,
+  Group,
   ConeGeometry,
   Geometry,
   Matrix4,
@@ -10,10 +11,10 @@ import {
   type Scene,
 } from '../engine/index.ts'
 import { snow, type Grounds } from '../grounds.ts'
+import { chat, houseAt, inward, obstruct, outward, plans, street, streetTargets, visiting, type Look, type Plan, type Pose } from '../interiors.ts'
 import { ease, laneOffset, road, roadDistance, village } from '../region.ts'
 import {
   cars,
-  doorstep,
   facing,
   plates,
   houses,
@@ -27,7 +28,10 @@ import {
   type House,
 } from '../village.ts'
 import type { Weather } from '../weather.ts'
+import { figure, type Figure } from './figure.ts'
 import { vapor } from './hearth.ts'
+import { interiors, type Opening } from './interior.ts'
+import { lodging } from './lodging.ts'
 import { Batch, glow, half, light, painted, sequence, tau, type Mat, type Palette } from './kit.ts'
 import { drift } from './porch.ts'
 import { roofSnow } from './roofsnow.ts'
@@ -230,6 +234,9 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     tar = p.carbon,
     glass = rooms()
   const paint = new Map<string, Mat>()
+  const furnish = interiors(p, shade, needles)
+  type Home = { plan: Plan; base: Group; leaves: { group: Group; turn: number }[]; angle: number; openings: Opening[]; room?: Group; fire?: (t: number) => void; people: { figure: Figure; index: number }[]; queued?: boolean }
+  const residences: Home[] = []
 
   function pane(b: Batch, w: number, h: number, kind: number, dark: boolean) {
     b.add(new PlaneGeometry(w, h), glass[kind], 0, 0, 0.032)
@@ -258,10 +265,6 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     const foot = 0.32,
       top = foot + h.h
     b.box(p.rock, 0, foot / 2 - 0.3, 0, span + 0.06, foot + 0.6, long + 0.06)
-    b.box(wall, 0, foot + h.h / 2, 0, span, h.h, long)
-    // The cladding stands upright, and so does its grain.
-    const grain = b.pieces.get(wall)!.at(-1)!.attributes.uv
-    for (let i = 0; i < grain.count; i++) grain.setXY(i, grain.getY(i) * 1.4, grain.getX(i) * 3)
     for (const s of [-1, 1]) {
       const gable = new PlaneGeometry(span, peak)
       const v = gable.attributes.position,
@@ -271,11 +274,6 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
         uv.setXY(i, (v.getY(i) + peak) / 1.55, v.getX(i) / 0.87)
       }
       b.add(gable, wall, 0, top + peak / 2, (s * long) / 2 + 0.001 * s, 0, s < 0 ? Math.PI : 0)
-      for (let x = -span / 2 + 0.17; x < span / 2; x += 0.34) {
-        const tall = h.h + peak * (1 - Math.abs(x) / (span / 2))
-        b.box(wall, x, foot + tall / 2, (s * long) / 2, 0.055, tall, 0.036)
-      }
-      for (let z = -long / 2 + 0.17; z < long / 2; z += 0.34) b.box(wall, (s * span) / 2, foot + h.h / 2, z, 0.036, h.h, 0.055)
       for (const e of [-1, 1]) b.board(h.kind === 'barn' ? p.rail : trim, (s * span) / 2, foot + h.h / 2, (e * long) / 2, 0.17, h.h, 0.17, 0.01)
       // Slope, verge boards and the winter's snow on top.
       const over = 0.5,
@@ -313,7 +311,9 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     set(body, b, 0, 0, 0, front ? 0 : half)
     const face = h.d / 2,
       storeys = h.h > 4.6 ? 2 : 1
+    const openings: Opening[] = []
     const place = (w: number, tall: number, u: number, y: number, side: number, kind: number) => {
+      openings.push({ side, u, y, w, h: tall, kind })
       pane(part, w, tall, kind, h.kind === 'barn')
       if (side === 0) set(body, part, u, y, face)
       else if (side === 2) set(body, part, -u, y, -face, Math.PI)
@@ -333,11 +333,13 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
         high = 9.4,
         mid = face + t / 2
       body.box(p.rock, 0, 0, mid, t + 0.08, 0.7, t + 0.08)
-      body.box(wall, 0, foot + high / 2, mid, t, high, t)
+      shell(body, wall, t, high, t, foot, mid, { door: [h.door, 1.5], back: [0, 1.6] })
       for (let i = 0; i < 11; i++) {
         const x = -t / 2 + 0.17 + i * 0.327
         for (const s of [-1, 1]) {
-          body.box(wall, x, foot + high / 2, mid + (s * t) / 2, 0.055, high, 0.036)
+          // Leave the door and the passage to the nave open.
+          const low = Math.abs(x) < 0.84 ? (s > 0 ? sill + 2.1 : sill + 2.45) : foot
+          body.box(wall, x, (low + foot + high) / 2, mid + (s * t) / 2, 0.055, foot + high - low, 0.036)
           body.box(wall, (s * t) / 2, foot + high / 2, mid + x, 0.036, high, 0.055)
         }
       }
@@ -380,21 +382,68 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       // A small window under the ridge.
       if (h.w > 6) for (const side of [1, 3]) place(0.62, 0.72, 0, top + peak * 0.36, side, rnd() < 0.5 ? 2 : 3)
     }
+    // The outer skin only shows from outside. From within one looks through
+    // it, past the panes, into the real evening.
+    shell(body, wall, h.w, h.h, h.d, foot, 0, h.kind === 'barn' ? {} : h.kind === 'church' ? { door: [0, 1.6] } : { door: [h.door, plans.get(h.id)!.door.wide] })
+    for (let q = 0; q < 4; q++) {
+      const length = q % 2 ? h.d : h.w,
+        deep = q % 2 ? h.w : h.d
+      const gabled = (q % 2 === 0) === front
+      for (let c = -length / 2 + 0.17; c < length / 2; c += 0.34) {
+        // Battens stop at the casing of every window.
+        const tall = h.h + (gabled ? peak * (1 - Math.abs(c) / (span / 2)) : 0)
+        const gaps = openings.filter((o) => o.side === q && Math.abs(c - (q === 2 ? -o.u : o.u)) < o.w / 2 + 0.05).map((o) => [o.y - o.h / 2, o.y + o.h / 2])
+        if (q === 0 && h.kind !== 'barn' && Math.abs(c - h.door) < (h.kind === 'church' ? 0.84 : plans.get(h.id)!.door.wide / 2 + 0.06)) gaps.push([foot, sill + (h.kind === 'church' ? 2.45 : 2.12)])
+        gaps.sort((a, b) => a[0] - b[0])
+        let from = foot
+        for (const [a, e] of [...gaps, [foot + tall, foot + tall]]) {
+          if (a - from > 0.03) {
+            const y = (from + a) / 2
+            if (q % 2) body.box(wall, ((q === 1 ? 1 : -1) * deep) / 2, y, c, 0.036, a - from, 0.055)
+            else body.box(wall, c, y, ((q === 0 ? 1 : -1) * deep) / 2, 0.055, a - from, 0.036)
+          }
+          from = Math.max(from, e)
+        }
+      }
+    }
     if (h.kind !== 'barn') {
       // Door, step, canopy and an outdoor lamp.
       const z = face + (h.kind === 'church' ? tower : 0),
         u = h.door
       const wide = h.kind === 'church' || h.kind === 'shop' ? 1.5 : 1
-      body.board(doorCoat, u, sill + 1.04, z + 0.04, wide, 2.08, 0.07)
+      const plan = plans.get(h.id)!
+      const base = new Group()
+      base.position.set(h.x, h.y, h.z)
+      base.rotation.y = h.turn * half
+      scene.add(base)
+      const leaves = (wide > 1.2 ? [-1, 1] : [-1]).map((s) => {
+        const l = new Batch(),
+          size = wide > 1.2 ? wide / 2 : wide,
+          c = (-s * size) / 2
+        l.board(doorCoat, c, sill + 1.04, 0, size - 0.002, 2.078, 0.06)
+        for (const f of [-1, 1]) {
+          for (const e of size > 0.9 ? [-1, 1] : [0]) for (const j of [0.55, 1.5]) l.board(doorCoat, c + e * size * 0.23, sill + j, f * 0.036, size * (e ? 0.34 : 0.66), 0.72, 0.024, 0.01)
+          l.board(p.brass, -s * (size - 0.11), sill + 1.02, f * 0.06, 0.13, 0.03, 0.05, 0.01)
+        }
+        // A wreath for Christmas.
+        for (let i = 0; i < 22; i++) {
+          const a = (i / 22) * tau,
+            r = 0.17
+          l.oval(needles, c + r * Math.sin(a), sill + 1.52 + r * Math.cos(a), 0.06, 0.05, 0.05, 0.035, 6)
+          if (i % 5 === 0) l.oval(p.fabric, c + r * Math.sin(a), sill + 1.52 + r * Math.cos(a), 0.1, 0.018, 0.018, 0.018, 6)
+        }
+        const group = l.finish(base, false)
+        group.position.set(u + (s * wide) / 2, 0, z - 0.05)
+        return { group, turn: -s }
+      })
+      residences.push({ plan, base, leaves, angle: 0, openings, people: [] })
       for (const s of [-1, 1]) {
         body.board(trim, u + s * (wide / 2 + 0.07), sill + 1.06, z + 0.05, 0.14, 2.24, 0.1)
-        for (const j of [0.55, 1.5]) body.board(doorCoat, u + s * wide * 0.23, sill + j, z + 0.085, wide * 0.34, 0.72, 0.03, 0.012)
         const px = u + s * (wide / 2 + 0.42)
         body.board(p.rail, px, 1.32, z + 1.16, 0.11, 2.4, 0.11)
         body.board(p.rail, px, 2.52, z + 0.58, 0.09, 0.11, 1.3)
       }
       body.board(trim, u, sill + 2.16, z + 0.055, wide + 0.3, 0.15, 0.11)
-      body.board(p.brass, u + wide * 0.38, sill + 1.02, z + 0.1, 0.13, 0.03, 0.05, 0.01)
       body.board(p.rail, u, sill - 0.09, z + 0.65, wide + 1, 0.12, 1.3)
       body.board(p.rail, u, sill - 0.27, z + 1.45, wide + 0.7, 0.1, 0.34)
       body.board(p.snow, u - wide / 2 - 0.22, sill + 0.005, z + 0.7, 0.44, 0.1, 1.1, 0.04)
@@ -403,12 +452,6 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       const lx = u + wide / 2 + 0.3
       body.board(p.iron, lx, sill + 1.82, z + 0.06, 0.08, 0.2, 0.08)
       body.oval(p.filament, lx, sill + 1.8, z + 0.15, 0.05, 0.08, 0.05, 8)
-      // A wreath for Christmas.
-      for (let i = 0; i < 22; i++) {
-        const a = (i / 22) * tau
-        body.oval(needles, u + 0.2 * Math.sin(a), sill + 1.52 + 0.2 * Math.cos(a), z + 0.13, 0.05, 0.05, 0.04, 6)
-        if (i % 5 === 0) body.oval(p.fabric, u + 0.2 * Math.sin(a), sill + 1.52 + 0.2 * Math.cos(a), z + 0.175, 0.018, 0.018, 0.018, 6)
-      }
       if (h.sign) {
         const w = h.kind === 'shop' ? 5.2 : h.sign.length > 6 ? 3 : 2
         const { g, m } = board(h.sign, w, h.coat === 'blue' ? '#fff1cf' : '#ffe9bd', h.coat === 'blue' ? '#263d4c' : '#5b251d')
@@ -421,12 +464,34 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     }
     set(into, body, h.x, h.y, h.z, h.turn * half)
     const side = h.turn % 2 === 1
-    grounds.scatter(h.x, h.z, side ? h.d : h.w, side ? h.w : h.d)
-    const [s, c] = facing(h.turn)
-    if (h.kind === 'church') grounds.scatter(h.x + s * (h.d / 2 + tower / 2), h.z + c * (h.d / 2 + tower / 2), tower, tower)
-    if (h.kind !== 'barn') {
-      const [x, z] = doorstep(h, 0.75)
-      grounds.scatter(x, z, side ? 1.4 : 1.9, side ? 1.9 : 1.4)
+    if (h.kind === 'barn') grounds.scatter(h.x, h.z, side ? h.d : h.w, side ? h.w : h.d)
+    else obstruct(grounds, plans.get(h.id)!)
+  }
+
+  // Four walls that face outwards, with a gap for the door.
+  function shell(b: Batch, m: Mat, w: number, tall: number, d: number, foot: number, z: number, gaps: { door?: number[]; back?: number[] }) {
+    const face = (c: number, y: number, wide: number, high: number, q: number) => {
+      const g = new PlaneGeometry(wide, high),
+        uv = g.attributes.uv,
+        at = g.attributes.position
+      // The cladding stands upright, and so does its grain.
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, ((at.getY(i) + y) * 1.4) / 2, (at.getX(i) + c) * 0.9)
+      const a = q * half,
+        out = (q % 2 ? w : d) / 2
+      b.add(g, m, Math.sin(a) * out + Math.cos(a) * c, y, z + Math.cos(a) * out - Math.sin(a) * c, 0, a)
+    }
+    for (let q = 0; q < 4; q++) {
+      const wide = q % 2 ? d : w
+      const gap = q === 0 ? gaps.door : q === 2 ? gaps.back : undefined
+      if (!gap) {
+        face(0, foot + tall / 2, wide, tall, q)
+        continue
+      }
+      const [u, open] = gap,
+        top = sill + (open === 1.6 ? 2.4 : 2.08)
+      face((-wide / 2 + u - open / 2) / 2, (foot + top) / 2, wide / 2 + u - open / 2, top - foot, q)
+      face((wide / 2 + u + open / 2) / 2, (foot + top) / 2, wide / 2 - u - open / 2, top - foot, q)
+      face(0, (top + foot + tall) / 2, wide, foot + tall - top, q)
     }
   }
 
@@ -614,9 +679,149 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       const y = h.y + 0.32 + h.h + (h.d / 2 - cx) * Math.tan(pitch) + 1.35
       return { h, puff: vapor(scene, [h.x + cx * Math.cos(a) + cz * Math.sin(a), y, h.z - cx * Math.sin(a) + cz * Math.cos(a)], 1.9, 0.9) }
     })
+  // People and rooms are made while the visitor walks up, a little per frame.
+  const jobs: { x: number; z: number; work: Generator<void, void> }[] = []
+  function* settle(look: Look, pose: Pose, seat: number, place: (f: Figure) => void): Generator<void, void> {
+    place(yield* figure(look, pose, seat))
+  }
+  const passers = street.map((person, i) => ({ person, i, figure: undefined as Figure | undefined, x: person.path[0][0], z: person.path[0][1], leg: 1, yaw: person.yaw ?? 0, stride: 0, pace: 0, box: person.box ? { x: 0, z: 0, w: 0, d: 0 } : undefined }))
+  for (const q of passers) {
+    grounds.add(q.x, q.z, 0.4, 0.4)
+    q.box = grounds.solids.at(-1)
+  }
+  let invited = false
+  const roomlamps = [0, 1, 2].map(() => light(scene, 0, -60, 0, 0, 9, 0xffb878))
+  let shown: Home | undefined,
+    before = 0
+  function indoors(t: number, dt: number, x: number, y: number, z: number) {
+    const inside = houseAt(x, z)
+    const now = residences.find((r) => r.plan.house.id === visiting.open) ?? residences.find((r) => r.plan === inside)
+    for (const r of residences) {
+      const { house: h } = r.plan
+      const goal = visiting.open === h.id ? 1.62 : 0
+      const d = Math.hypot(h.x - x, h.z - z)
+      r.base.visible = d < 90
+      if (d < 70 && !r.queued) {
+        r.queued = true
+        jobs.push({
+          x: h.x,
+          z: h.z,
+          work: (function* () {
+            const made = furnish(r.base, r.plan, r.openings)
+            r.room = made.group
+            r.fire = made.fire
+            r.room.position.y = sill
+            r.room.visible = false
+            yield
+            for (const [index, who] of r.plan.people.entries()) {
+              const f = yield* figure(who.look, who.pose, who.seat)
+              f.root.position.set(who.u, 0, who.v)
+              f.root.rotation.y = who.yaw
+              r.room.add(f.root)
+              r.people.push({ figure: f, index })
+              yield
+            }
+          })(),
+        })
+      }
+      if (r.angle !== goal) {
+        r.angle += (goal - r.angle) * (1 - Math.exp(-dt * 5.5))
+        if (Math.abs(goal - r.angle) < 0.004) r.angle = goal
+        for (const l of r.leaves) l.group.rotation.y = r.angle * l.turn
+      }
+      if (r.room) r.room.visible = r === now || (r.angle > 0.01 && d < 30)
+    }
+    if (now !== shown) {
+      shown = now
+      lodging.set(now?.plan)
+    }
+    roomlamps.forEach((l, i) => {
+      const at = now?.plan.lights[i]
+      l.intensity = at ? (now.plan.style === 'church' ? 20 : now.plan.style === 'sauna' ? 6 : now.plan.style === 'cafe' ? 9 : 12) * (1 + 0.012 * Math.sin(t * 7 + i * 2)) : 0
+      if (!at) return
+      const h = now.plan.house
+      const [a, b] = outward(h, at[0], at[2])
+      l.position.set(a, h.y + sill + at[1], b)
+    })
+    if (now) {
+      now.fire?.(t)
+      const h = now.plan.house
+      const [u, v] = inward(h, x, z)
+      for (const { figure: f, index } of now.people) {
+        const who = now.plan.people[index]
+        const du = u - who.u,
+          dv = v - who.v,
+          far = Math.hypot(du, dv)
+        const tall = f.root.scale.x * (who.seat ? 0.72 : 1.55) + (who.seat ?? 0)
+        const turn = Math.atan2(du, dv) - who.yaw
+        const toward = far < 5.5 && (far < 2.6 || who.look.wear !== 'robe') ? { yaw: Math.atan2(Math.sin(turn), Math.cos(turn)), pitch: Math.atan2(y - h.y - sill - tall, far) } : undefined
+        f.update(t, dt, toward, chat.left > 0 && chat.id === `guest-${h.id}-${index}`)
+      }
+    }
+    // The people outside: some look at the tree, one walks the street.
+    if (x > 118 && !invited) {
+      invited = true
+      for (const q of passers)
+        jobs.push({
+          x: q.x,
+          z: q.z,
+          work: settle(q.person.look, 'stand', 0, (f) => {
+            q.figure = f
+            scene.add(f.root)
+          }),
+        })
+    }
+    for (const q of passers) {
+      if (!q.figure) continue
+      const { path } = q.person
+      const near = Math.hypot(q.x - x, q.z - z)
+      q.figure.root.visible = near < 75
+      if (near > 100) continue
+      let walk = 0
+      if (path.length > 1 && !(chat.left > 0 && chat.id === `guest-street-${q.i}`)) {
+        const [a, b] = path[q.leg]
+        const left = Math.hypot(a - q.x, b - q.z)
+        if (left < 0.3) q.leg = (q.leg + 1) % path.length
+        walk = near < 2.1 ? 0 : 1.05
+        const turn = Math.atan2(a - q.x, b - q.z) - q.yaw
+        q.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 3.5))
+      }
+      q.pace += (walk - q.pace) * (1 - Math.exp(-dt * 5))
+      q.x += Math.sin(q.yaw) * q.pace * dt
+      q.z += Math.cos(q.yaw) * q.pace * dt
+      q.stride += (q.pace * dt * Math.PI) / 0.66
+      if (q.box) Object.assign(q.box, { x: q.x, z: q.z })
+      const ground = snow(q.x, q.z)
+      q.figure.root.position.set(q.x, ground - 0.02, q.z)
+      q.figure.root.rotation.y = q.yaw
+      const pos = streetTargets[q.i].pos
+      const tall = 1.62 * q.figure.root.scale.x
+      pos[0] = q.x
+      pos[1] = ground + tall - 0.45
+      pos[2] = q.z
+      const turn = Math.atan2(x - q.x, z - q.z) - q.yaw
+      const toward = near < 6 ? { yaw: Math.atan2(Math.sin(turn), Math.cos(turn)), pitch: Math.atan2(y - ground - tall, near) } : undefined
+      q.figure.update(t, dt, toward, chat.left > 0 && chat.id === `guest-street-${q.i}`, q.pace > 0.08 ? q.stride : undefined)
+    }
+    chat.left = Math.max(0, chat.left - dt)
+    // Whoever is closest comes first. Two milliseconds of a frame are
+    // enough for the modeller, some more right in front of the house.
+    if (!jobs.length) return
+    const away = (j: (typeof jobs)[0]) => Math.hypot(j.x - x, j.z - z)
+    const next = jobs.reduce((a, b) => (away(b) < away(a) ? b : a))
+    const start = performance.now()
+    const budget = away(next) < 16 ? 6 : 2
+    while (performance.now() - start < budget)
+      if (next.work.next().done) {
+        jobs.splice(jobs.indexOf(next), 1)
+        break
+      }
+  }
   // Three lights walk along with the visitor from lamp to lamp.
   const pool = [0, 1, 2].map(() => light(scene, 0, -50, 0, 0, 13, 0xffa85c))
-  return (t: number, x: number, z: number, weather: Weather) => {
+  return (t: number, x: number, y: number, z: number, weather: Weather) => {
+    indoors(t, Math.min(0.1, Math.max(0, t - before)), x, y, z)
+    before = t
     parts.forEach((g, i) => (g.visible = Math.hypot(sights[i][0] - x, sights[i][1] - z) < sights[i][2]))
     const { blue, peach } = weather.light
     const night = 1 - 0.72 * blue - 0.2 * peach

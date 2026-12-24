@@ -149,23 +149,23 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       float drift=weather.y;
       vec3 honey=vec3(1.,.434,.124);
       vec2 cabin=abs(pos.xz-vec2(5.4,0.))-vec2(4.6,2.8);
-      vec2 sauna=abs(pos.xz-vec2(-2.2,-6.1))-vec2(2.2,1.8);
+      vec2 sauna=abs(pos.xz-vec2(-12.8,-2.4))-vec2(2.2,1.8);
       float outside=smoothstep(-.33,.32,min(max(cabin.x,cabin.y),max(sauna.x,sauna.y)));
       if(outside<1. && shafts){
         float lampBeams;
-        if(pos.z> -3.85){
+        if(pos.x> -6.){
           lampBeams=.077*shaft(vec3(3.78,2.798,.24)-pos,vec2(0.),ray,stop)
             +.064*shaft(vec3(8.45,2.798,1.42)-pos,vec2(0.),ray,stop)
             +.041*shaft(vec3(2.799,3.25,-.683)-pos,vec2(-.25,-.22),ray,stop)
             +.041*shaft(vec3(5.825,3.25,.017)-pos,vec2(0.),ray,stop);
         }else{
-          lampBeams=.064*shaft(vec3(-1.002,2.706,-5.745)-pos,vec2(.014,-.1),ray,stop)
-            +.064*shaft(vec3(-2.88,2.706,-6.446)-pos,vec2(-.25,-.57),ray,stop);
+          lampBeams=.064*shaft(vec3(-11.602,2.706,-2.045)-pos,vec2(.014,-.1),ray,stop)
+            +.064*shaft(vec3(-13.48,2.706,-2.746)-pos,vec2(-.25,-.57),ray,stop);
         }
         c+=vec3(.71,.441,.236)*lampBeams*(1.-outside);
       }
       if(outside>0.){
-        vec3 fog=honey*(scatter(vec3(-2.17,2.52,-3.14),ray,stop,1.16)*.061+
+        vec3 fog=honey*(scatter(vec3(-12.77,2.52,0.56),ray,stop,1.16)*.061+
           scatter(vec3(4.,2.92,3.94),ray,stop,1.31)*.072+
           scatter(vec3(-4.97,1.18,-1.67),ray,stop,.76)*.073+
           scatter(vec3(2.11,.985,5.6),ray,stop,.73)*.059+
@@ -186,7 +186,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
         float layer=exp(-abs(at.y-fogHeight)*.88);
         float cloudPatch=.69+.2*sin(at.x*.91-drift*.193)+.11*cos(at.x*1.65+at.z*.86+drift*.31);
         float mist=layer*cloudPatch*(.43+.27*depth)*smoothstep(6.,39.,stop)*smoothstep(7.,16.,-at.z);
-        mist*=1.-.94*max(crosses(pos,ray,stop,vec3(-2.2,1.6,-6.1),vec3(2.1,1.2,1.7)),
+        mist*=1.-.94*max(crosses(pos,ray,stop,vec3(-12.8,1.6,-2.4),vec3(2.1,1.2,1.7)),
           crosses(pos,ray,stop,vec3(5.4,1.7,0.),vec3(4.5,1.4,2.7)));
         c=mix(c,vec3(.126,.231,.316),mist);
       }
@@ -200,7 +200,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       float stop=length(p);
       vec3 ray=mat3(cameraPose)*p/stop;
       vec2 cabin=abs(pos.xz-vec2(5.4,0.))-vec2(4.6,2.8);
-      vec2 sauna=abs(pos.xz-vec2(-2.2,-6.1))-vec2(2.2,1.8);
+      vec2 sauna=abs(pos.xz-vec2(-12.8,-2.4))-vec2(2.2,1.8);
       vec2 refuge=abs(pos.xz-vec2(-26.,91.))-vec2(2.5,2.);
       float outside=smoothstep(-.33,.32,min(max(refuge.x,refuge.y),min(max(cabin.x,cabin.y),max(sauna.x,sauna.y))));
       if(outside<=0.)return c;
@@ -212,7 +212,7 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
       const float g=.78;
       float phase=.0796*(1.-g*g)/pow(1.+g*g-2.*g*cosine,1.5);
       vec3 glow=haze.rgb*1.06+sunTint*phase*.09*(1.-.8*weather.x);
-      optical*=1.-.94*max(crosses(pos,ray,stop,vec3(-2.2,1.6,-6.1),vec3(2.1,1.2,1.7)),
+      optical*=1.-.94*max(crosses(pos,ray,stop,vec3(-12.8,1.6,-2.4),vec3(2.1,1.2,1.7)),
         crosses(pos,ray,stop,vec3(5.4,1.7,0.),vec3(4.5,1.4,2.7)));
       return mix(c,glow,(1.-exp(-optical))*outside);
     }

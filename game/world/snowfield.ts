@@ -1,13 +1,14 @@
 import { BufferAttribute, Geometry } from '../engine/mesh.ts'
 import { clamp, dockX, pitX, pitZ, shore } from '../grounds.ts'
 import { ease, pathDistance, villageInset } from '../region.ts'
-import { settledSnow } from './snowbanks.ts'
+import { bathPath, settledSnow } from './snowbanks.ts'
 import { sequence } from './kit.ts'
 
 export function trail(x: number, z: number) {
   return Math.min(
     Math.abs(x - (4 - Math.max(z - 3, 0) * 0.81 + Math.sin(z * 1.25) * 0.22)) + Math.max(2.7 - z, 0),
-    Math.abs(x - (-2.1 + Math.min(0, (z - 3) * 0.21 + 1.15))) + Math.max(-4.4 - z, z - 9, 0),
+    Math.abs(x - (-2.1 + Math.min(0, (z - 3) * 0.21 + 1.15))) + Math.max(-0.9 - z, z - 9, 0),
+    bathPath(x, z),
     Math.abs(z - 0.78 * x - 1.16) + Math.max(x - 2, dockX - x, 0),
   )
 }

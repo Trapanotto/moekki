@@ -47,6 +47,8 @@ export class LakeMirror extends Mesh<ShaderMaterial> {
   reflection = new Camera()
   target: RenderTarget
   project = new Matrix4()
+  // Set while something solid stands between the viewer and the water.
+  hidden = false
   private refreshed = -Infinity
   private previousWidth = 0
   private previousHeight = 0
@@ -54,6 +56,7 @@ export class LakeMirror extends Mesh<ShaderMaterial> {
   // reuse the reflected scene when its projection is exactly unchanged.
   // The light mode may also keep it for one more frame while walking.
   updateReflection(project: Matrix4, now: number, keep = false) {
+    if (this.hidden && this.refreshed > 0) return false
     const { width, height } = this.target
     if (
       this.reflections.value &&

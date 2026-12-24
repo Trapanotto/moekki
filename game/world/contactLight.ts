@@ -29,11 +29,12 @@ const base = `
  vec3 room=sauna?vec3(2.2,2.43,1.8):forest?vec3(2.5,3.93,2.):vec3(4.6,2.88,2.8);
  // The middle of the lake cabin lies east of its door.
  vec3 middle=vec3(sauna||forest?0.:1.4,0.,0.);
+ if(enterGuest(worldSurface,centre,room)){indoors=true;middle=vec3(0.);}
  illuminate(n,eye,indoors,centre+middle,room);
  vec3 localPos=worldSurface-centre;
  vec3 ember=sauna?vec3(-1.34,.52,-.51):forest?vec3(1.834,.58,.31):vec3(-2.04,.71,-1.04);
- vec3 fromFlame=indoors?ember-localPos:vec3(-2.7,.82,1.2)-worldSurface;
- float fuel=sauna?fireLight.y:cabin?fireLight.z:forest?.68:fireLight.x;
+ vec3 fromFlame=guesting?vec3(0.,1.7,0.)-localPos:indoors?ember-localPos:vec3(-2.7,.82,1.2)-worldSurface;
+ float fuel=guesting?.4:sauna?fireLight.y:cabin?fireLight.z:forest?.68:fireLight.x;
  vec3 orange=vec3(1.,.294,.061)*fuel;
  vec3 fill=closeLobe(fromFlame,n,eye,orange*2.16,21.);
  if(indoors){
@@ -46,7 +47,7 @@ const base = `
       vec3 side=vec3(middle.x+sign(localPos.x-middle.x)*room.x,1.5,.12);
       fill+=closeLobe(pane-localPos,n,eye,cold*.82,30.);
       fill+=closeLobe(side-localPos,n,eye,cold*.62,21.);
-      float opened=sauna?doorLight.y:cabin?doorLight.x:doorLight.z;
+      float opened=guesting?0.:sauna?doorLight.y:cabin?doorLight.x:doorLight.z;
       fill+=closeLobe(vec3(0.,1.24,room.z)-localPos,n,eye,cold*opened,19.);
       fill+=vec3(.227,.108,.047)*(.68+.32*n.y);
       if(cabin)fill+=closeLobe(vec3(1.84,1.15,.15)-localPos,n,eye,vec3(.51,.235,.075)*doorLight.w,31.);

@@ -63,7 +63,7 @@ test('Each boot carries powder separately and loses it on the porch, floor warmt
     b.step(4, 1.7, 0, true, true, 0)
   }
   assert.equal(b.prints.length, printLimit)
-  b.step(-2, -6, 0, true, true, 0)
+  b.step(-12.6, -2.3, 0, true, true, 0)
   b.advance(40, { hearth: 70, kiuas: 0, pit: 0 })
   assert.equal(b.prints.length, 1)
   assert.equal(b.prints[0].room, 'sauna')

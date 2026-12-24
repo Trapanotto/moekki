@@ -166,7 +166,6 @@ void main(){
      emberDust+=fraction*(bath?fireLight.y:fireLight.z)*(3.53+humidity)*
                 smoothstep(-.15,.14,ember.z)/(1.+9.*stream);
      if(!bath){
-       amber+=fraction*westWindow(cell)*.27;
        vec3 toFlame=p-vec3(5.84,1.69,.15);
        amber+=fraction*doorLight.w*.78/(1.+dot(toFlame,toFlame)*27.);
      }

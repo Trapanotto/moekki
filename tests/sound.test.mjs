@@ -105,7 +105,7 @@ test('door openings, the sauna and Kaarna alter wind and reflections without lea
   state.door.cabin = true
   const open = wind(4, 2.5)
   assert.ok(closed < open && open < outside)
-  wind(-2.2, -6.1)
+  wind(-12.8, -2.4)
   assert.ok(sound.rooms.sauna.send.gain.value > 0)
   assert.equal(sound.rooms.cabin.send.gain.value, 0)
   const { x, z } = forestCabin

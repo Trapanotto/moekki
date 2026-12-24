@@ -41,7 +41,7 @@ import { daylit, partBoughs, parting } from './woodlight.ts'
 import type { Plant, Woods } from './woods.ts'
 import { Timber, kept, type Wood } from '../timber.ts'
 import { outposts } from './outposts.ts'
-import { firs } from '../village.ts'
+import { firs, wallDistance } from '../village.ts'
 import { spoor } from './spoor.ts'
 import { sledTrail } from './sledtrail.ts'
 
@@ -253,7 +253,7 @@ export function backcountry(
       tone = hedge()
     if (Math.hypot(x, z) < radius + 12 || villageInset(x, z) < -10 || routeDistance(x, z) < 2.75) continue
     const h = 4 + 7.5 * size ** 1.3
-    if (crowded(x, z, h) || z < shore(x) + 3) continue
+    if (crowded(x, z, h) || z < shore(x) + 3 || wallDistance(x, z) < 0.6 + 0.26 * h) continue
     const t: Tree = { x, z, h, y: snow(x, z) - 0.15, w: h * (0.31 + 0.12 * tone), a, tint: 0.7 + 0.45 * tone }
     trees.push(t)
     root(t)
@@ -286,6 +286,7 @@ export function backcountry(
         Math.hypot(x - cove.x, z) < 7 ||
         Math.hypot(x - summit.x, z - summit.z) < 6.5 ||
         Math.hypot(x - forestCabin.x, z - forestCabin.z) < 7.5 ||
+        wallDistance(x, z) < 1 ||
         crowded(x, z, h)
       )
         continue

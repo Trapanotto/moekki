@@ -1,3 +1,4 @@
+import { houseAt, outward, visiting } from './interiors.ts'
 import { grasp } from './gesture.ts'
 import { propagation, resonance } from './acoustics.ts'
 import { motor } from './motor.ts'
@@ -18,6 +19,7 @@ const shelterDoor: Point = [forestCabin.x, forestCabin.floor + 1.2, forestCabin.
 export function roomAt(x: number, z: number) {
   if (Math.abs(x - forestCabin.x) < forestCabin.w / 2 && Math.abs(z - forestCabin.z) < forestCabin.d / 2)
     return 'refuge'
+  if (houseAt(x, z)) return 'guest'
   if (inHome(x, z, 'sauna')) return 'sauna'
   if (inHome(x, z, 'cabin')) return 'cabin'
 }
@@ -98,6 +100,48 @@ function room(c: AudioContext, seconds: number, early: number[]) {
   send.connect(walls).connect(reverb)
   return { send, reverb }
 }
+// The bell of Koskela, some 300 kg of bronze. Its partials follow the usual
+// tuning of a minor-third bell: hum, prime, tierce, quint and nominal. Two
+// slightly detuned modes per partial make it beat, the high ones die first.
+export function bronze(rate: number, strike = 466) {
+  const seconds = 6.5
+  const data = new Float32Array(Math.round(seconds * rate))
+  const partials = [
+    [0.5, 0.34, 6.2],
+    [1, 0.3, 4.1],
+    [1.189, 0.36, 3.3],
+    [1.5, 0.14, 2.2],
+    [2, 0.4, 2],
+    [2.52, 0.13, 1.2],
+    [2.67, 0.12, 1],
+    [3.01, 0.17, 0.9],
+    [4.17, 0.1, 0.5],
+    [5.43, 0.06, 0.3],
+  ]
+  partials.forEach(([ratio, level, t60], k) => {
+    for (const [side, share] of [
+      [-1, 0.58],
+      [1, 0.42],
+    ]) {
+      const w = (Math.PI * 2 * (strike * ratio + side * (0.22 + 0.09 * k))) / rate
+      const decay = Math.exp(-6.9 / (t60 * rate))
+      let a = level * share
+      for (let i = 0; i < data.length; i++) {
+        data[i] += a * Math.sin(w * i + k)
+        a *= decay
+      }
+    }
+  })
+  // The clapper itself, and a soft onset and end without clicks.
+  let low = 0
+  for (let i = 0; i < data.length; i++) {
+    const t = i / rate
+    if (t < 0.03) low += (Math.random() * 2 - 1 - low) * 0.35
+    data[i] += t < 0.03 ? low * 0.5 * Math.exp(-t * 160) : 0
+    data[i] *= 0.42 * Math.min(1, t / 0.0025) * Math.min(1, (seconds - t) / 0.4)
+  }
+  return data
+}
 // The answer of the landscape. Trunks scatter a thin, dark tail, and the far
 // shore returns two separate slaps. Fresh snow swallows everything above.
 function valley(c: AudioContext) {
@@ -142,6 +186,7 @@ export class Soundscape {
   private rooms = {
     cabin: room(this.ctx, 0.66, [0.013, 0.024, 0.031, 0.052]),
     sauna: room(this.ctx, 0.42, [0.006, 0.009, 0.018, 0.023]),
+    church: room(this.ctx, 1.9, [0.019, 0.031, 0.044, 0.068]),
   }
   private echo = valley(this.ctx)
   private bank: AudioBuffer
@@ -155,6 +200,7 @@ export class Soundscape {
   private flue: Channel
   private waves: Channel
   private fires: Record<'pit' | 'kiuas' | 'hearth', Channel>
+  private oven: Channel
   private lastMix = -1
   private stroke = -1
   private heel = 0
@@ -202,6 +248,7 @@ export class Soundscape {
     this.flue.eq.type = 'bandpass'
     this.flue.eq.Q.value = 13
     this.waves = this.layer('waves', 0.83)
+    this.oven = this.layer('embers', 0.89)
     this.fires = {
       pit: this.layer('embers', 1.01),
       hearth: this.layer('embers', 0.81),
@@ -513,14 +560,17 @@ export class Soundscape {
         for (let i = 0; i < 3; i++) play('plank2', 0.3, i * 0.21, 1.5 + 0.05 * i, 2400, 0.5)
         play('latch', 0.16, 1.15, 0.9)
         break
+      case 'candle':
+        play('snow1', 0.3, 0, 2, 9200, 0.24)
+        play('puff', 0.15, 0.12, 0.9, 2600, 0.5)
+        break
       case 'post':
-        play('latch', 0.12, 0, 1.4)
-        play('puff', 0.14, 0.16, 1.4, 6200, 0.5)
-        play('shut', 0.12, 0.32, 1.7, 2600, 0.3)
+        play('latch', 0.3, 0, 1.4)
+        play('puff', 0.27, 0.16, 1.4, 6200, 0.5)
+        play('shut', 0.28, 0.32, 1.7, 2600, 0.3)
         break
       case 'bell':
-        // The same clapper from high up, slowed down to the size of a church bell.
-        for (let i = 0; i < 5; i++) play('clink', 0.42 - 0.03 * i, i * 1.7, 0.14, 1500, 2.6)
+        this.toll()
         break
       case 'note':
         // Three short strokes of a pencil.
@@ -598,6 +648,31 @@ export class Soundscape {
     }
   }
 
+  // Four strokes from the tower, heard through the boards of its floor.
+  private bell?: AudioBuffer
+  private toll() {
+    const c = this.ctx
+    if (!this.bell) {
+      const data = bronze(c.sampleRate)
+      this.bell = c.createBuffer(1, data.length, c.sampleRate)
+      this.bell.getChannelData(0).set(data)
+    }
+    for (let i = 0; i < 4; i++) {
+      const source = c.createBufferSource(),
+        gain = c.createGain(),
+        floor = c.createBiquadFilter()
+      source.buffer = this.bell
+      floor.frequency.value = 2600
+      gain.gain.value = 0.72 - 0.05 * i
+      source.connect(floor).connect(gain).connect(this.effects)
+      source.onended = () => {
+        this.pending.delete(source)
+        gain.disconnect()
+      }
+      this.pending.add(source)
+      source.start(c.currentTime + 0.35 + i * 1.9)
+    }
+  }
   handle(held: Held) {
     // A muted brush of cloth, then contact with the newly raised prop.
     this.play('puff', 0.062, 0.75 * variation(), 0, 0.11, 2400, 0.48)
@@ -950,8 +1025,10 @@ export class Soundscape {
     } else if (this.engine) this.stopEngine()
     const { x, z, yaw } = v
     const room = roomAt(x, z)
-    const opening = room === 'refuge' ? this.refugeOpen : room && s.door[room]
-    const door = room === 'refuge' ? shelterDoor : room ? targets[room] : undefined
+    const guest = room === 'guest' ? houseAt(x, z) : undefined
+    const opening = guest ? visiting.open === guest.house.id : room === 'refuge' ? this.refugeOpen : room && room !== 'guest' && s.door[room]
+    const [guestX, guestZ] = guest ? outward(guest.house, guest.door.u, guest.door.v) : [0, 0]
+    const door: Point | undefined = guest ? [guestX, guest.house.y + 1.5, guestZ] : room === 'refuge' ? shelterDoor : room && room !== 'guest' ? targets[room] : undefined
     const doorway = door && opening ? 1 / (1 + 0.18 * Math.hypot(x - door[0], z - door[2]) ** 1.65) : 0
     const leak = room ? 0.129 + 0.58 * doorway : 1
     const water = v.mode === 'dip'
@@ -969,9 +1046,10 @@ export class Soundscape {
     const reflection = (1 - 0.37 * doorway) * (1 + 0.26 * clamp(1 - edge, 0, 1))
     adjust(
       this.rooms.cabin.send.gain,
-      room === 'cabin' ? 0.28 * reflection : room === 'refuge' ? 0.226 * reflection : 0,
+      room === 'cabin' ? 0.28 * reflection : guest?.style === 'church' ? 0 : room === 'guest' ? 0.25 * reflection : room === 'refuge' ? 0.226 * reflection : 0,
       c,
     )
+    adjust(this.rooms.church.send.gain, guest?.style === 'church' ? 0.21 : 0, c)
     adjust(this.rooms.sauna.send.gain, room === 'sauna' ? 0.235 * reflection : 0, c)
     const speed = clamp(windSpeed, 0, 4)
     const open = exposure(x, z)
@@ -996,7 +1074,7 @@ export class Soundscape {
     const howl = clamp((speed - 1.1) / 1.6, 0, 1)
     move(
       this.flue,
-      room === 'cabin' || room === 'refuge' ? 1.9 * howl * (0.45 + 0.55 * Math.min(1, gusting * 2.4)) : 0,
+      room === 'cabin' || room === 'refuge' || room === 'guest' ? 1.9 * howl * (0.45 + 0.55 * Math.min(1, gusting * 2.4)) : 0,
       212 + 34 * speed + 58 * gusting,
       0,
     )
@@ -1021,6 +1099,13 @@ export class Soundscape {
         (direct + (indirect - direct) * path.blend) * 0.79,
       )
     }
+    // Every parlour of the village has a fire in its oven.
+    const mouth = guest?.pieces.find((p) => p.kind === 'oven' || p.kind === 'kiuas')
+    if (guest && mouth) {
+      const [a, b] = outward(guest.house, mouth.u, mouth.v)
+      const far = Math.hypot(x - a, z - b)
+      move(this.oven, 0.95 / (1 + 0.14 * far ** 1.64), 9000 / (1 + 0.16 * far), side(v, [a, 0, b]) * 0.79)
+    } else move(this.oven, 0, 900, 0)
     const phase = Math.floor((time * 3.7 - 0.81) / (Math.PI * 2))
     if (v.mode === 'float' && v.speed > 0.24 && this.stroke !== phase) {
       for (const sign of [-1, 1])

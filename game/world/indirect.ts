@@ -64,11 +64,11 @@ vec3 contactShade(vec3 p,vec3 n){
   if(indoors||sauna||hut){
     // The pendant dominates the rug, the near stove catches the tongs,
     // and a candle throws a long soft shadow across the table.
-    delta=(sauna?vec3(-1.002,2.706,-5.745):mix(vec3(3.78,2.817,.24),vec3(8.45,2.817,1.42),smoothstep(6.6,7.5,world.x)))-world;
-    vec3 wick=(sauna?vec3(-.565,1.447,-4.946):vec3(5.84,1.662,.15))-world;
+    delta=(sauna?vec3(-11.602,2.706,-2.045):mix(vec3(3.78,2.817,.24),vec3(8.45,2.817,1.42),smoothstep(6.6,7.5,world.x)))-world;
+    vec3 wick=(sauna?vec3(-11.165,1.447,-1.246):vec3(5.84,1.662,.15))-world;
     float table=(sauna?1.:min(1.,doorLight.w))*(1.-smoothstep(.19,.781,dot(wick,wick)));
     delta=mix(delta,wick,table);
-    vec3 flame=(sauna?vec3(-3.54,.95,-6.49):vec3(1.96,1.05,-1.28))-world;
+    vec3 flame=(sauna?vec3(-14.14,.95,-2.79):vec3(1.96,1.05,-1.28))-world;
     float fire=(sauna?fireLight.y*3.3:fireLight.z*1.77);
     float lit=smoothstep(.0,.7,fire)*(1.-smoothstep(.44,2.34,dot(flame,flame)));
     delta=mix(delta,flame,lit*(1.-smoothstep(.11,.46,flame.z)));

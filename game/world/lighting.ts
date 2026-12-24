@@ -1,3 +1,4 @@
+import { lodging } from './lodging.ts'
 import { Group, Scene, SpotLight, Vector3, Vector4 } from '../engine/index.ts'
 import { propLighting } from './propLight.ts'
 import { occupancy } from '../engine/volume.ts'
@@ -166,15 +167,6 @@ WindowRay porchRay(vec3 p,bool sauna){
  float shade=smoothstep(.145,.51,delta.y/max(.01,dist));
  float power=(sauna?1.16:2.41)*shade*(1.-smoothstep(4.2,6.9,dist))/(1.+.115*dist*dist);
  return WindowRay(delta/max(dist,.001),t*dist,mask*power*smoothstep(.05,.3,pane.z-p.z));
-}
-// Off-axis light from the sauna porch enters the west-facing cottage
-// window. The outer and inner jambs clip the oblique column of light.
-float westWindow(vec3 p){
- vec3 lamp=vec3(-6.2,2.29,-3.52);
- float t=clamp((p.x+3.2)/(p.x-lamp.x),0.,1.);
- vec2 hit=mix(p.zy,lamp.zy,t)-vec2(-.15,1.505);
- float beam=framedPane(hit,vec2(.86,.665),(p.zy-lamp.zy)/(p.x-lamp.x),.009+.019*t);
- return beam*(1.-smoothstep(.61,.81,abs(hit.x)))*smoothstep(.0,.26,p.x+3.2);
 }
 // Trace a short cone back to the pane. The indoor occupancy field
 // contains the radio, stove and furniture but no moving shadow map.
@@ -434,10 +426,17 @@ if(refuge){
   center=hutOrigin;
   boxSize=vec3(2.5,3.93,2.);
 }
+enterGuest(worldSurface,center,boxSize);
 `
 
 const matte = `
-if(refuge) {
+if(guesting){
+  vec3 off=worldSurface-center;
+  vec3 edge=vec3(boxSize.x-abs(off.x),off.y,boxSize.z-abs(off.z))+.43*abs(surfaceNormal);
+  float corner=nearEdge(edge.x)*nearEdge(edge.y)*nearEdge(edge.z);
+  lightSum.indirectDiffuse=(.36*lightSum.indirectDiffuse+albedo*(vec3(.13,.088,.054)+.05*skyLight))*corner;
+  lightSum.indirectSpecular*=.6*corner;
+}else if(refuge) {
   vec3 edge=vec3(2.411-abs(hut.x),hut.y,1.91-abs(hut.z))+.43*abs(surfaceNormal);
   float corner=nearEdge(edge.x)*nearEdge(edge.y)*nearEdge(edge.z);
   lightSum.indirectDiffuse=(.31*lightSum.indirectDiffuse+vec3(.061,.033,.017)*albedo)*corner;
@@ -495,13 +494,6 @@ if(refuge) {
     float transmission=porch.mask;
     if(fineLight&&!mirrored)transmission*=windowVisibility(cabinField,saunaField,saunaRoom,cell+n*.045,porch.axis,porch.reach);
     direct(n,eye,porch.axis,vec3(1.,.554,.22)*transmission*(saunaRoom?2.6:6.3));
-  }
-  if(!saunaRoom){
-    float warm=westWindow(cell);
-    if(warm>.001){
-      vec3 delta=vec3(-6.2,2.29,-3.52)-cell;
-      direct(n,eye,normalize(delta),vec3(1.,.467,.148)*warm*3.18/(1.+.034*dot(delta,delta)));
-    }
   }
   width2=oldWidth;
   lightSum.directDiffuse*=mix(.94,contact,.69);
@@ -623,7 +615,7 @@ if(worldSurface.y<3.37&&worldSurface.x>-12.&&worldSurface.x<16.&&abs(worldSurfac
   bounce+=vec3(1.,.395,.117)*wrap*(1.12+.53*fireLight.z)/(1.+distance2*.68);
   // Diminishing light from the rows of bulbs underneath the eaves.
   vec3 cRay=vec3(clamp(p.x,1.03,9.77),3.02,4.02)-p;
-  vec3 sRay=vec3(clamp(p.x,-4.16,-.24),2.46,-3.07)-p;
+  vec3 sRay=vec3(clamp(p.x,-14.76,-10.84),2.46,.63)-p;
   vec3 lampRay=dot(cRay,cRay)<dot(sRay,sRay)?cRay:sRay;
   bounce+=vec3(.96,.414,.101)*max(.12,dot(n,normalize(lampRay)))/(1.+1.53*dot(lampRay,lampRay));
   // A lantern's metal base interrupts the cone directly below the flame.
@@ -685,11 +677,11 @@ export const roomShader = {
   functions: rooms + panes + illumination + propLighting,
   shade:
     roomInfo +
-    '\n    illuminate(surfaceNormal,eye,interior||refuge,center,boxSize);\n  ' +
+    '\n    illuminate(surfaceNormal,eye,interior||refuge||guesting,center,boxSize);\n  ' +
     matte +
     'else ' +
     yardLighting +
-    '\n propShadows(worldSurface,surfaceNormal,eye,interior||refuge);',
+    '\n propShadows(worldSurface,surfaceNormal,eye,interior||refuge||guesting);',
   // Snow and foliage have no indoor receivers. Keeping the same
   // yard path preserves all window spill, voxel contacts and prop shadows.
   exterior: `
@@ -707,7 +699,7 @@ export const roomShader = {
 export const arrivalLight =
   roomInfo +
   `
-    illuminate(surfaceNormal,eye,interior||refuge,center,boxSize);
+    illuminate(surfaceNormal,eye,interior||refuge||guesting,center,boxSize);
     if(interior||refuge){
       vec3 offset=refuge?hut:cell;
       float contact=nearEdge(boxSize.x-abs(offset.x)+abs(surfaceNormal.x)*.38)
@@ -718,7 +710,7 @@ export const arrivalLight =
     }else ` +
   yardLighting +
   `
-    propShadows(worldSurface,surfaceNormal,eye,interior||refuge);
+    propShadows(worldSurface,surfaceNormal,eye,interior||refuge||guesting);
   `
 export function lightRooms(
   scene: Scene,
@@ -753,6 +745,7 @@ export function lightRooms(
     ...roomShader,
     uniforms: {
       ...fields,
+      ...lodging.uniforms,
       fineLight,
       bounced,
       fireLight,

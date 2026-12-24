@@ -33,6 +33,7 @@ import { understory } from './understory.ts'
 import { wildlife } from './wildlife.ts'
 import { swimmer } from './swimmer.ts'
 import { terrainLoad } from './terrainLoad.ts'
+import { houseAt } from '../interiors.ts'
 import { koskela } from './koskela.ts'
 import { grove, snowAtlas } from './grove.ts'
 import { factoryOptics, sensorFov, shoulderCamera } from '../camera.ts'
@@ -248,7 +249,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
       const move = envelope(progress, 0.29, 0.69)
       const target =
         id === 'ladle'
-          ? [-3.162, 1.836, -7.05]
+          ? [-13.762, 1.836, -3.35]
           : id === 'water'
             ? [-9.5, 0.42, -10.85]
             : id === 'chop'
@@ -292,7 +293,8 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     const indoor =
       inHome(pos.x, pos.z, 'cabin') ||
       inHome(pos.x, pos.z, 'sauna') ||
-      (Math.abs(pos.x + 26) < 2.56 && pos.z > 88.92 && pos.z < 93.1)
+      (Math.abs(pos.x + 26) < 2.56 && pos.z > 88.92 && pos.z < 93.1) ||
+      !!houseAt(pos.x, pos.z)
     const relight = (lights: number) => {
       const map = renderer.shadowMap
       map.needsUpdate = lights === -1 || map.needsUpdate === true ? true : Number(map.needsUpdate) | lights
@@ -339,7 +341,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     parting.value = parted
     if (tracks.animate(t, weather, pos.x, pos.z, s.fuel.pit, dt, riding ? view?.sled : undefined)) relight(1)
     grass(t, weather.wind)
-    town(t, pos.x, pos.z, weather)
+    town(t, pos.x, pos.y, pos.z, weather)
     const veil = weather.cover ** 2
     const aurora = (0.5 + 0.32 * Math.sin(0.065 * t) + 0.18 * Math.sin(0.17 * t)) * (1 - veil)
     const { blue, peach, midnight } = weather.light
@@ -423,7 +425,9 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
         ? 'cabin'
         : inHome(pos.x, pos.z, 'sauna')
           ? 'sauna'
-          : indoor
+          : houseAt(pos.x, pos.z)
+            ? 'cabin'
+            : indoor
             ? 'refuge'
             : 'outdoors',
     )

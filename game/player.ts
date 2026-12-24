@@ -1,3 +1,4 @@
+import { houseAt } from './interiors.ts'
 import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
 import { gait } from './thumbs.ts'
@@ -412,6 +413,7 @@ export class Player {
     const warm =
       (inHome(x, z, 'sauna') && heat > 35) ||
       (inHome(x, z, 'cabin') && fuel.hearth > 0) ||
+      !!houseAt(x, z) ||
       // Kaarna's small stove never goes out.
       (Math.abs(x - forestCabin.x) < forestCabin.w / 2 && Math.abs(z - forestCabin.z) < forestCabin.d / 2) ||
       (Math.hypot(x - pitX, z - pitZ) < 3.6 && fuel.pit > 0)
