@@ -272,8 +272,8 @@ export function outposts(
   seat(cove.x, 0.395, -9.19, 1.79)
   post(cove.x - 0.97, 0.395, -9.7, 0.479)
   post(cove.x + 0.97, 0.395, -9.7, 0.479)
-  jetty(landing.x, -53.94, 41)
-  for (const sign of [-1, 1]) post(landing.x + sign * 0.98, 0.395, -45.38, 0.58)
+  jetty(landing.x, landing.z - 6.94, 41)
+  for (const sign of [-1, 1]) post(landing.x + sign * 0.98, 0.395, landing.z + 1.62, 0.58)
   // A striped timber daymark and its lantern gallery on the skerry.
   const { x, z } = signal,
     y = isleSnow(x, z)
@@ -386,7 +386,7 @@ export function outposts(
   for (let j = 0; j < 48; j++) {
     const a = (tau * j) / 48,
       u = landing.x + 12.4 * Math.sin(a),
-      v = -61 + 9.62 * Math.cos(a)
+      v = signal.z + 9.62 * Math.cos(a)
     if (Math.abs(u - landing.x) < 2.91 || isleRadius(u, v) < 0.885) continue
     const r = 0.4 + rand() * 0.84
     boulder(b, p, u, -0.02, v, r, 0.62)

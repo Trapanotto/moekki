@@ -181,7 +181,7 @@ export function horizon(scene: Scene, m: Maps, p: Palette, pines: Texture) {
     firs: Stand[] = []
   // Equal steps in distance per ring give the near treeline most of the
   // individuals. The slopes behind it only have to read as a dense pile.
-  for (let i = 0; i < 24500; i++) {
+  for (let i = 0; i < 32000; i++) {
     const r = 100 + 179 * rnd() ** 0.82,
       a = tau * rnd()
     const x = r * Math.sin(a),
@@ -204,9 +204,9 @@ export function horizon(scene: Scene, m: Maps, p: Palette, pines: Texture) {
   }
   // Saplings and snowed-in brush close the gaps at the foot of the forest.
   const low = sequence(5147)
-  for (let i = 0, n = 0; i < 40000 && n < 3600; i++) {
+  for (let i = 0, n = 0; i < 60000 && n < 3600; i++) {
     const a = tau * low(),
-      r = 100 + 90 * low()
+      r = 100 + 130 * low()
     const x = r * Math.sin(a),
       z = -r * Math.cos(a)
     const inland = farShore(x, z)

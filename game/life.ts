@@ -1,7 +1,7 @@
 import { type Anchor, type Evening, type Slot, bank, cosy, nightFire, rackSize, slots, tick } from './evening.ts'
 import { type Berth, type Player, type TravelMode } from './player.ts'
 import { floor, eye, type Point, type FocusTarget } from './grounds.ts'
-import { isleSnow, radius, signal } from './region.ts'
+import { isleSnow, offing, radius, signal } from './region.ts'
 import { allKinds, freshRecords, restoreRecords } from './records.ts'
 import { until, winter } from './almanac.ts'
 import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
@@ -181,9 +181,11 @@ export class Stay {
       a.dish = x.dish
       if (valid(x.simmer, 22)) a.simmer = Math.max(0, x.simmer)
     }
+    // Evenings saved before the skerry moved out into the lake.
+    const moved = (z: number) => (z < -44 && z > -76 ? z - offing : z)
     const pos = x.anchor as Anchor
     if (pos && valid(pos.x, radius) && valid(pos.z, radius) && valid(pos.pitch, 1.48) && valid(pos.yaw, 1e7))
-      a.anchor = pos
+      a.anchor = { ...pos, z: moved(pos.z) }
     for (const slot of slots) {
       const m = (x.placed as Stay['placed'])?.[slot]
       if (
@@ -197,6 +199,7 @@ export class Stay {
         m.quantity > (slot === 'wood' || slot === 'lamp' ? 1 : 3)
       )
         continue
+      m.pos[2] = moved(m.pos[2])
       if (slot === 'lamp' ? s.lamp : slot !== 'wood' && s[slot]) continue
       a.props.restore(slot, m, x.swing !== true)
     }

@@ -2,7 +2,7 @@ import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
 import { gait } from './thumbs.ts'
 import { Snowmobile } from './snowmobile.ts'
-import { pathDistance, coast, cove, forestCabin, inReach, isBoardwalk, isleRadius, landing, navigable, docked, eastBerth, atEast, openWater, waterLimit } from './region.ts'
+import { pathDistance, coast, cove, forestCabin, inReach, isBoardwalk, isleRadius, landing, navigable, docked, eastBerth, atEast, openWater, waterLimit, northLimit } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
 import {
   commit,
@@ -68,7 +68,7 @@ export const ladderFoot = { x: -6.21, z: -12.68 }
 const overWater = (x: number, z: number) =>
   z < coast(x) - 1 &&
   Math.abs(x) < waterLimit &&
-  z > -waterLimit &&
+  z > -northLimit &&
   isleRadius(x, z) > 1.03 &&
   deckHeight(x, z) === undefined
 export type Action = (id: Target, variant?: Variant) => void | (() => void)
@@ -192,6 +192,7 @@ export class Player {
   }
   saved = { x: start.x, z: start.z, yaw: start.yaw, pitch: start.pitch }
   rowing = 0
+  private glide = 0
   fishing: Fishing
   private aim = 0
   private lower = 0
@@ -984,7 +985,10 @@ export class Player {
       v.yaw -= h * dt * 1.23
       this.turningBack = Math.max(0, this.turningBack - dt)
       this.drifting = f ? 0 : this.drifting + dt
-      this.rowing = approach(this.rowing, f * 2.76, 2.7, dt)
+      // Long straight pulls bring the boat up to speed for the open lake.
+      const steady = f > 0.7 && Math.abs(h) < 0.35 && this.rowing > 2
+      this.glide = Math.max(0, Math.min(1, this.glide + dt * (steady ? 0.2 : -0.9)))
+      this.rowing = approach(this.rowing, f * 2.76 * (1 + 0.6 * this.glide), 2.7, dt)
       const nx = x - Math.sin(yaw) * dt * this.rowing,
         nz = z - Math.cos(yaw) * dt * this.rowing
       if (!inReach(x, z) && !atEast(x, z)) this.departing = false
@@ -993,7 +997,7 @@ export class Player {
         z = nz
       } else this.rowing = 0
       v.boat = [x, z, yaw]
-      v.speed = Math.abs(this.rowing) / 2.76
+      v.speed = Math.min(1, Math.abs(this.rowing) / 2.76)
       v.x = x
       v.z = z
       v.y = 1.12 + sway * 0.028 * Math.sin(this.s.seconds * 1.91)

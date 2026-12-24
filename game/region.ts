@@ -4,15 +4,19 @@ export type XZ = readonly [number, number]
 export const radius = 140
 export const forestCabin = { x: -26, z: 91, w: 5, d: 4, floor: 4.5 }
 export const waterLimit = 88
-export const island = { x: -8.2, z: -61, rx: 13, rz: 10 }
-export const landing = { x: island.x, z: -47 }
+export const northLimit = 155
+// The skerry was surveyed close to the yard and later moved out into the
+// open lake as a whole. Its relief is still described in the old frame.
+export const offing = 67
+export const island = { x: -8.2, z: -61 - offing, rx: 13, rz: 10 }
+export const landing = { x: island.x, z: -47 - offing }
 export const docked = { x: landing.x - 2.05, z: landing.z - 1.15 }
 // The rowing boat may also wait beside the eastern jetty.
 export const eastBerth = { x: 46.88, z: -7.6 }
 export const headland = { x: -44, z: -15 }
 export const summit = { x: 4, z: 54 }
 export const cove = { x: 49, z: 0 }
-export const signal = { x: -4, z: -61 }
+export const signal = { x: -4, z: -61 - offing }
 export const sat = (x: number) => Math.min(1, Math.max(0, x))
 export function ease(x: number) {
   const u = sat(x)
@@ -32,14 +36,18 @@ export function coast(x: number) {
   )
 }
 export const northCoast = (x: number) =>
-  -106 - 8 * Math.sin(x * 0.082) - 2.22 * Math.sin(x * 0.46) - 1.33 * Math.cos(x * 0.29)
+  -106 -
+  offing -
+  8 * Math.sin(x * 0.082) - 2.22 * Math.sin(x * 0.46) - 1.33 * Math.cos(x * 0.29)
 export function isleRadius(x: number, z: number) {
   const a = (x - island.x) / island.rx,
     b = (z - island.z) / island.rz
+  z += offing
   return Math.hypot(a, b) + 0.024 * Math.sin(x * 0.79 + z * 0.42) + 0.031 * Math.sin(x * 0.39 - z * 0.73)
 }
 export function isleSnow(x: number, z: number) {
   const r = isleRadius(x, z)
+  z += offing
   const bank = ease((1.035 - r) * 2.25)
   const mound =
     0.8 +
@@ -286,7 +294,7 @@ export function pathDistance(x: number, z: number, bins = trails) {
 }
 export function isBoardwalk(x: number, z: number) {
   return (
-    (Math.abs(x - landing.x) < 1.04 && z >= -53.94 && z < -45.35) ||
+    (Math.abs(x - landing.x) < 1.04 && z >= landing.z - 6.94 && z < landing.z + 1.65) ||
     (Math.abs(x - cove.x) < 1.04 && z > -9.7 && z < 2.9)
   )
 }
@@ -300,22 +308,22 @@ export function inReach(x: number, z: number) {
 export function openWater(x: number, z: number) {
   return (
     Math.abs(x) < waterLimit &&
-    z > -waterLimit &&
+    z > -northLimit &&
     z < coast(x) - 1.35 &&
     isleRadius(x, z) > 1.1 &&
     (Math.abs(x + 8.2) > 1.34 || z < -14.35) &&
-    (Math.abs(x - landing.x) > 1.3 || z > -45.05 || z < island.z) &&
+    (Math.abs(x - landing.x) > 1.3 || z > landing.z + 1.95 || z < island.z) &&
     (Math.abs(x - cove.x) > 1.3 || z < -9.98)
   )
 }
 export function navigable(x: number, z: number) {
   return (
     Math.abs(x) < waterLimit &&
-    z > -waterLimit &&
+    z > -northLimit &&
     z < coast(x) - 1.91 &&
     (x < -10.21 || x > -6.18 || z < -15.84) &&
     isleRadius(x, z) > 1.19 &&
-    (Math.abs(x - landing.x) > 1.98 || z > -43.54 || z < island.z) &&
+    (Math.abs(x - landing.x) > 1.98 || z > landing.z + 3.46 || z < island.z) &&
     (Math.abs(x - cove.x) > 2.05 || z < -11.5)
   )
 }

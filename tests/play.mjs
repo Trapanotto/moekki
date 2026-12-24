@@ -331,15 +331,15 @@ try {
       await page.evaluate(() => {
         const p = window.inspectGame.player
         p.keys.add('KeyW')
-        for (let i = 0; i < 930; i++) p.update(1 / 60, false)
+        for (let i = 0; i < 1900; i++) p.update(1 / 60, false)
         p.keys.clear()
       })
       await ready()
       await press('e')
       await ready()
       assert.equal(await mode(), 'walk')
-      assert.ok((await position()).z < -45)
-      await walk([-8.2, -58], [-8.2, -48])
+      assert.ok((await position()).z < -112)
+      await walk([-8.2, -125], [-8.2, -115])
       await use('boat', [docked.x, 0.56, docked.z])
       assert.equal(await mode(), 'float')
     }

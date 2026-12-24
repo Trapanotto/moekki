@@ -1,3 +1,4 @@
+import { island, offing } from '../region.ts'
 import {
   BackSide,
   BufferAttribute,
@@ -345,7 +346,7 @@ export function heavens(scene: Scene, sky: Texture) {
   const disturbances = new Ripples()
   const boat = { value: new Vector4(-10.25, -12.74, 0, 0) }
   scene.add(iceFloes(field, climate, daylight, boat))
-  const water = new LakeMirror(new PlaneGeometry(370, 191), {
+  const water = new LakeMirror(new PlaneGeometry(370, 260), {
     textureWidth: 1280,
     textureHeight: 720,
     shader: {
@@ -445,11 +446,12 @@ export function heavens(scene: Scene, sky: Texture) {
         diffuse=mix(diffuse,vec3(.095,.157,.244),cover*cover*smoothstep(2.,38.,d)*.72);
         vec3 result=diffuse+fresnel*(reflections?c:vec3(.033,.066,.111))+foam+vec3(.028,.054,.077)*waves.z;
         // A ragged shelf of milk-blue shore ice with a translucent leading lip.
-        if(p.y>-35. || length(p-vec2(-8.2,-61.))<16.){
+        if(p.y>-35. || length(p-vec2(-8.2,${island.z.toFixed(1)}))<16.){
           float outer=-10.-19.*exp(-pow(abs(p.x+47.)/14.,2.))+9.*exp(-pow(abs(p.x-49.)/15.,2.))
                      -10.*exp(-pow(abs(p.x-76.)/11.,2.))+2.1*sin(p.x*.14);
           float bank=mix(-9.55+max(0.,-p.x-5.)*.6,outer,smoothstep(14.,35.,abs(p.x)))+sin(.6*p.x)*.46+sin(.18*p.x);
-          float island=length((p-vec2(-8.2,-61.))/vec2(13.,10.))+.024*sin(dot(p,vec2(.79,.42)))+.031*sin(dot(p,vec2(.39,-.73)));
+          vec2 skerry=p+vec2(0.,${offing.toFixed(1)});
+          float island=length((skerry-vec2(-8.2,-61.))/vec2(13.,10.))+.024*sin(dot(skerry,vec2(.79,.42)))+.031*sin(dot(skerry,vec2(.39,-.73)));
           float depth=min(bank-p.y,(island-.9)*10.);
           float edgeNoise=noise(p*3.54)+.26*noise(p*13.93)+.091*noise(p*61.);
           // Fast ice grows into sheltered coves but stays narrow beside
@@ -521,7 +523,7 @@ export function heavens(scene: Scene, sky: Texture) {
   water.margin = 0.105
   water.renderOrder = 5
   water.rotation.x = -half
-  water.position.z = -66
+  water.position.z = -100.5
   scene.add(water)
   const waterMat = water.material as ShaderMaterial
   waterMat.uniforms.reflections = water.reflections

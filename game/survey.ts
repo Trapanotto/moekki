@@ -2,6 +2,7 @@ import {
   coast,
   headland,
   island,
+  landing,
   summit,
   signal,
   paths,
@@ -191,8 +192,8 @@ export function survey(
   )
   line(
     [
-      [-8.2, -54],
-      [-8.2, -46],
+      [landing.x, landing.z - 7],
+      [landing.x, landing.z + 1],
     ],
     '#f5be75',
     1.41,
@@ -224,14 +225,14 @@ export function survey(
     ctx.lineWidth = 0.38
     ctx.stroke()
   }
-  label('Leuchtfeuerinsel', -8, -75)
+  label('Leuchtfeuerinsel', 32, island.z + 2)
   label('Kap', -45, -21)
   label('Ostbucht', 51, -15)
   label('Hütte', 9, -7)
   label('Höhe', 12, 62)
   label('Kaarna', forestCabin.x, forestCabin.z + 8)
   label('Moor', mire.x + 13, mire.z + 3, '#a9d5e0', 4.4)
-  label('S E E', 35, -47, '#96ccdd', 5.6)
+  label('S E E', 30, -66, '#96ccdd', 5.6)
   label('N', 76, -73, '#dfefeb', 4.2)
   line(
     [

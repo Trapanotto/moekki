@@ -210,7 +210,7 @@ test('the lake, jetties, porches, open doors and cabin interiors never accept a 
     [-2.2, -6],
     [-8.2, -11],
     [49, -4],
-    [-8, -61],
+    [-8, -128],
     [-26, 91],
     [65, -40],
     [110, 110],
