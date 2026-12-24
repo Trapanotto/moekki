@@ -33,12 +33,45 @@ import { curtain } from './textiles.ts'
 import { interior } from './cottage.ts'
 import { flames, lantern, vapor } from './hearth.ts'
 
-function glazing() {
+function glazing(sauna: boolean) {
   // The yard was planted with the numbers an older window picture drew.
   for (let i = 0; i < 47520; i++) random()
   // The far wall of a lit room. The glass shifts it against the frame.
   const tex = painted(512, 256, (c) => {
     const r = sequence(3307)
+    if (sauna) {
+      // Dark panelling, two pale benches and one small lamp in the ceiling.
+      c.fillStyle = '#3a2012'
+      c.fillRect(0, 0, 512, 256)
+      for (let y = 18; y < 256; y += 14) {
+        c.fillStyle = `rgba(${r() < 0.5 ? '120,74,42' : '22,10,5'},${0.1 + 0.2 * r()})`
+        c.fillRect(0, y, 512, 12)
+        c.fillStyle = 'rgba(12,5,2,.6)'
+        c.fillRect(0, y + 12, 512, 2)
+      }
+      c.fillStyle = '#1b0d06'
+      c.fillRect(0, 0, 512, 20)
+      for (const [x, y, w] of [
+        [40, 132, 330],
+        [90, 176, 350],
+      ]) {
+        c.fillStyle = 'rgba(10,4,2,.7)'
+        c.fillRect(x, y + 9, w, 34)
+        for (let k = 0; k < 3; k++) {
+          c.fillStyle = `rgb(${150 + 24 * r()},${98 + 14 * r()},56)`
+          c.fillRect(x, y + k * 3.4, w, 2.4)
+        }
+      }
+      c.globalCompositeOperation = 'lighter'
+      const glow = c.createRadialGradient(262, 40, 4, 262, 70, 170)
+      glow.addColorStop(0, 'rgba(255,190,110,.6)')
+      glow.addColorStop(0.3, 'rgba(210,120,54,.3)')
+      glow.addColorStop(1, 'rgba(120,50,14,0)')
+      c.fillStyle = glow
+      c.fillRect(0, 0, 512, 256)
+      c.globalCompositeOperation = 'source-over'
+      return
+    }
     const wall = c.createLinearGradient(0, 0, 0, 256)
     wall.addColorStop(0, '#54240f')
     wall.addColorStop(0.24, '#a9612c')
@@ -101,7 +134,7 @@ function glazing() {
     map: tex,
     transparent: true,
     opacity: 0.72,
-    color: new Color(2.92, 1.94, 1.21),
+    color: sauna ? new Color(2.1, 1.42, 0.92) : new Color(2.92, 1.94, 1.21),
     side: FrontSide,
     depthWrite: false,
   })
@@ -134,7 +167,7 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       shader.uniforms.seam = seam
     }
   }
-  const pane = glazing()
+  const pane = glazing(sauna)
   const icy = sequence(sauna ? 5519 : 5503)
   const condensation = glassSurface(pane, id)
   const slope = 0.57,

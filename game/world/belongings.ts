@@ -24,7 +24,7 @@ import type { Grip } from '../grasp.ts'
 import { forestCabin } from '../region.ts'
 import { restPose, restScale, restRotation } from './carry.ts'
 import { hands, knit, reachingHand } from './hands.ts'
-import { wilderness, cabinBedTarget, cabinDoorTarget } from './wilderness.ts'
+import { wilderness, cabinBedTarget, cabinBookTarget, cabinDoorTarget } from './wilderness.ts'
 import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
 
 export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, world: Grounds) {
@@ -46,6 +46,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     { id: 'gloves', pos: gloveTarget, half: [0.082, 0.059, 0.155], range: 1.9 },
     entrance,
     { id: 'refuge', pos: cabinBedTarget, half: [0.51, 0.242, 1.13] },
+    { id: 'hutbook', pos: cabinBookTarget, half: [0.2, 0.05, 0.17] },
   ]
   const base = new Group()
   scene.add(base)

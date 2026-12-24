@@ -35,6 +35,8 @@ export type TimberEvent = 'chop' | 'crack' | 'thud' | 'limb' | 'split'
 // Places of the trees that an earlier evening has cut. The forest may be
 // thinned out later, but never there, or their wood would disappear.
 export const remembered: { x: number; z: number }[] = []
+export const kept = (x: number, z: number) =>
+  remembered.some((t) => Math.abs(t.x - x) < 0.02 && Math.abs(t.z - z) < 0.02)
 export function recall(felled: unknown) {
   remembered.length = 0
   if (!Array.isArray(felled)) return

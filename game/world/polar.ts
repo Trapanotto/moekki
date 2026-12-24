@@ -383,15 +383,21 @@ export function heavens(scene: Scene, sky: Texture) {
         float nearWave=1.-smoothstep(3.,23.,d);
         vec2 k=p*vec2(1.31,4.65);
         float wind=noise(p*.418+time*.218);
-        float n=noise(k+vec2(time*.23,time*.44))-.5;
-        n+=.55*(noise(k*2.47-vec2(.17,.67)*time)-.5);
-        n+=.47*(noise(k*vec2(6.3,5.8)+time*.62)-.5)*(.41+nearWave);
+        // Close by, short ripples cross each other. Only distance and the low
+        // angle draw them out into parallel lines.
+        float close=1.-smoothstep(8.,42.,d);
+        vec2 q=mat2(.883,.469,-.469,.883)*p,q2=mat2(.755,-.656,.656,.755)*p;
+        float n=mix(noise(k+vec2(time*.23,time*.44)),noise(q*vec2(1.7,2.9)+vec2(time*.23,time*.44)),close)-.5;
+        n+=.55*(mix(noise(k*2.47-vec2(.17,.67)*time),noise(q2*vec2(4.1,6.6)-vec2(.17,.67)*time),close)-.5);
+        n+=.47*(mix(noise(k*vec2(6.3,5.8)+time*.62),noise(q*vec2(12.,17.)+time*.62),close)-.5)*(.41+nearWave);
+        // Calm patches lie like glass between the breaths of wind.
+        n*=.38+.8*smoothstep(.3,.68,noise(p*vec2(.05,.085)+time*.013));
         n+=.077*sin(p.x*5.+p.y*17.+time*2.44+wind*9.3);
         // The finest chop only roughens the surface. Were it to bend the
         // mirror image as well, trees would fold into marbled loops.
         float smoothN=n;
         n+=.059*sin(p.y*37.-p.x*8.-time*2.7+wind*11.8)*nearWave;
-        n+=.127*(noise(vec2(21.,97.)*p+time*1.37)-.5)*nearWave;
+        n+=.127*(noise(vec2(31.,52.)*q2+time*1.37)-.5)*nearWave;
         // Two crossing swell trains travel at different phase speeds.
         float swell=sin(dot(p,vec2(1.1,3.4))+time*2.85)+.47*sin(dot(p,vec2(3.86,-1.2))-time*3.3);
         float force=.685+wind*.47+lakeWind*.19;
@@ -420,8 +426,8 @@ export function heavens(scene: Scene, sky: Texture) {
         c+=vec3(.88,.865,.72)*(.14*glow+.83*spark)*(1.-cover)*(1.-daylight.x);
         // Stretched highlights from both lanterns on the dock.
         if(abs(p.x+8.2)<10.&&abs(p.y+14.)<11.){
-          c+=lanternTrail(ray,vec3(-7.2,1.136,-14.),world)
-            +lanternTrail(ray,vec3(-9.2,1.136,-14.),world);
+          c+=1.7*(lanternTrail(ray,vec3(-7.2,1.136,-14.),world)
+            +lanternTrail(ray,vec3(-9.2,1.136,-14.),world));
         }
         // Schlick for water: two per cent straight down, a mirror at the horizon.
         float fresnel=.02+.98*pow(1.-clamp(dot(v,normal),0.,1.),5.);

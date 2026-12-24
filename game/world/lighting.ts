@@ -331,9 +331,11 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
   // Snow outside makes the lower portion of the pane an extended source.
   // Bounce this onto the ceiling and sill, retaining the actual sky hue.
   c+=sky*throughPane*(.14+.34*abs(n.y));
-  c+=entryLight(vec3(p.x,p.y,(sauna?1.8:2.8)-p.z),vec3(n.xy,-n.z),sauna?doorLight.y:doorLight.x,.58,sky);
+  c+=entryLight(vec3(p.x,p.y,(sauna?1.8:2.8)-p.z),vec3(n.xy,-n.z),sauna?doorLight.y:doorLight.x,.58,
+    // At night the bulbs under the porch roof outshine the sky at this door.
+    sauna?mix(vec3(.2,.105,.045),sky,min(1.,2.*skyLight.b)):sky);
   if(sauna){
-    c+=vec3(.092,.046,.017);
+    c+=vec3(.15,.078,.03);
     float high=segmentDistance(p-vec3(1.97,1.396,-.12),1.32);
     float low=segmentDistance(p-vec3(1.94,.936,-.12),1.31);
     float foot=segmentDistance(p-vec3(.955,.614,-.12),1.34);
@@ -342,10 +344,10 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
     float spill=wall*(1.8*exp(-6.*max(0.,high-.106))+1.7*exp(-9.*max(0.,low-.106)));
     float bottom=exp(-max(foot-.13,0.)*6.)*(1.-smoothstep(.41,.70,p.y));
     c+=vec3(1.,.499,.175)*(spill*1.38+bottom*1.79+.32*exp(-high*1.54));
-    c+=sky*1.23*windowFill(p-vec3(.05,1.45,-1.69),n,vec2(.87,.59));
+    c+=sky*.62*windowFill(p-vec3(.05,1.45,-1.69),n,vec2(.87,.59));
     c+=vec3(.124,.063,.027)*max(n.y,0.)*exp(-abs(p.y-.79)*1.5);
     // The barrel and stone floor return a narrow cool edge from the lake.
-    c+=sky*(1.26+.15*mistFilm)*windowFill((p-vec3(-2.09,1.4,.25)).zyx,n.zyx,vec2(.53,.55));
+    c+=sky*(.7+.15*mistFilm)*windowFill((p-vec3(-2.09,1.4,.25)).zyx,n.zyx,vec2(.53,.55));
   }else{
     // Downward light through the pendant shade, and the softer return
     // from its brass lip, reflected by the rug and the table top.
@@ -467,7 +469,7 @@ if(refuge) {
     contact*=1.-.72*under;
   }
   if(bounced)lightSum.indirectDiffuse=(lightSum.indirectDiffuse*.14+
-    albedo*(bounceLight(cell,n,saunaRoom)*1.22+vec3(.05,.029,.015)))*contact;
+    albedo*(bounceLight(cell,n,saunaRoom)*(saunaRoom?vec3(1.95,1.62,1.3):vec3(1.22))+vec3(.05,.029,.015)))*contact;
   else lightSum.indirectDiffuse*=.17*contact;
   // Evaluate the narrow, cool key separately from the diffuse room return.
   // The grid is shared by the visible volume and its footprint on surfaces.
@@ -477,7 +479,10 @@ if(refuge) {
   if(moon>0. && dot(n,sunAxis)>0.){
     float reach=paneReach(cell,sunAxis,saunaRoom);
     if(fineLight&&!mirrored)moon*=windowVisibility(cabinField,saunaField,saunaRoom,cell+n*.049,sunAxis,reach);
-    direct(n,eye,sunAxis,sunTint*moon*(saunaRoom?1.36:1.73));
+    // Wool and linen scatter moonlight. They must not sparkle like frost.
+    vec3 gloss=lightSum.directSpecular;
+    direct(n,eye,sunAxis,sunTint*moon*(saunaRoom?1.1:1.05));
+    lightSum.directSpecular=mix(lightSum.directSpecular,gloss,.9*smoothstep(.6,.82,surfaceRoughness));
   }
   // A finite aperture keeps the specular from becoming a subpixel
   // flash on the kettle. Retain the actual material's roughness.

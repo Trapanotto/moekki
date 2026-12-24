@@ -77,10 +77,24 @@ export const guestbook = [
   '1988 · Drei Tage Sturm, dann Stille.',
   '2011 · Wieder hier. Das Licht brennt noch.',
 ]
+// The book on the table in Kaarna. Walkers have left their lines in it.
+export const hutbook = [
+  '1969 · Der Ofen zieht gut. Holz liegt hinten.',
+  '1981 · Mit Skiern vom See herauf. Zwei Stunden, kein Mensch.',
+  '1993 · Zwei Nächte Nebel. Wir haben gelesen.',
+  '2007 · Nachts ein Fuchs auf der Veranda. Er hatte es nicht eilig.',
+  '2016 · Wer das liest: Tee ist in der Dose.',
+]
 export const lines = ['Still hier. Genau richtig.', 'Der Kaffee war noch warm.', 'Ich komme wieder.']
 // Somebody reads the first entry and leaves a line below it.
 export const reply = (r: Records, day: number) =>
-  r.log.length === 1 && r.signed < day ? ['Das Licht lasse ich an. A.'] : []
+  r.signed >= day
+    ? []
+    : r.log.length === 1
+      ? ['Das Licht lasse ich an. A.']
+      : r.log.filter((line) => line.startsWith('Tag ')).length === 3 && !r.log.some((line) => line.endsWith('Kaffee mit. A.'))
+        ? ['Drei Mal schon. Nächstes Mal bringst du Kaffee mit. A.']
+        : []
 export function sign(r: Records, day: number, clock: string, frost: number, sky: string, line = '') {
   if (r.signed === day) return false
   r.log.push(...reply(r, day))
@@ -112,10 +126,10 @@ export function summary(r: Records) {
 // The long trail from the eastern shore across the mire, behind Kaarna and
 // back along the western slope. Either end starts the clock.
 export const gates = [
-  { x: 58, z: 20, r: 6 },
-  { x: mire.x, z: mire.z, r: 24 },
-  { x: 6, z: 106, r: 14 },
-  { x: -54, z: 23, r: 6 },
+  { x: 58, z: 20, r: 6, name: 'Ostufer' },
+  { x: mire.x, z: mire.z, r: 24, name: 'Moor' },
+  { x: 6, z: 106, r: 14, name: 'Hinter Kaarna' },
+  { x: -54, z: 23, r: 6, name: 'Westhang' },
 ]
 export class Course {
   private next = -1
@@ -124,8 +138,11 @@ export class Course {
   // or the way home would count as another ride.
   private home = -1
   time = 0
+  // The gate passed in the last update, for a split time on the way.
+  split = ''
   // Returns 'start' when the clock begins and the seconds at the far end.
   update(x: number, z: number, speed: number, dt: number): 'start' | number | undefined {
+    this.split = ''
     const inside = (i: number) => Math.hypot(x - gates[i].x, z - gates[i].z) < gates[i].r
     const last = gates.length - 1
     // Stopping at the far end opens the gate for a timed way back.
@@ -152,6 +169,7 @@ export class Course {
         this.reset()
         return seconds
       }
+      this.split = gates[this.next].name
       this.next += this.way
     }
     return before ? undefined : 'start'

@@ -228,6 +228,8 @@ try {
   await focus('door')
   await shot('winter-kaarna')
   await press('e')
+  // The visitor may first take a step back from the swinging leaf.
+  await page.waitForFunction(() => window.inspectGame.stay.door || window.inspectGame.grasp.active)
   await handsFree()
   await path([[forestCabin.x, forestCabin.z]])
   await page.evaluate(() => {
@@ -238,7 +240,8 @@ try {
   await focus('refuge')
   await shot('winter-waldhuette')
   await press('e')
-  await page.click('#evening')
+  // It is day by now. Only a rest until the morning is a night in the hut.
+  await page.click('#morning')
   await page.waitForFunction(() => window.inspectGame.stay.black === 0)
   await path([
     [forestCabin.x, 87.46],

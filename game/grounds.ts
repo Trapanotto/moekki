@@ -12,6 +12,7 @@ import {
   isleRadius,
   isleSnow,
   docked,
+  eastBerth,
 } from './region.ts'
 export type Point = [number, number, number]
 export const homes = {
@@ -97,8 +98,14 @@ export function snow(x: number, z: number, relief = 1) {
   const base = Math.min(surface, 0.3 + Math.max(0, Math.abs(x - dockX) - 1.06, z + 5.3) * 0.44)
   const mix = ease((Math.hypot(x, z) - 13) / 11)
   if (!mix) return base
+  // The ground drops away below Kaarna's floor, or fresh snow would rise
+  // through the boards.
+  const pit = ease(
+    Math.min(forestCabin.w / 2 - Math.abs(x - forestCabin.x), forestCabin.d / 2 - Math.abs(z - forestCabin.z)) / 0.45,
+  )
   const outer =
-    hills(x, z, dist) +
+    hills(x, z, dist) -
+    0.42 * pit +
     relief * (0.039 * Math.sin(1.21 * x + 0.42 * z) * Math.cos(z * 1.12) + 0.019 * Math.sin(x * 3 + z * 2.4))
   return base + (outer - base) * mix
 }
@@ -134,7 +141,7 @@ export function deckHeight(x: number, z: number) {
     }
   }
 }
-export type Box = { x: number; z: number; w: number; d: number; door?: Door; low?: boolean }
+export type Box = { x: number; z: number; w: number; d: number; door?: Door; low?: boolean; post?: boolean }
 export type FocusTarget = { id: string; pos: Point; half: Point; range?: number }
 const deckBoxes: Box[] = [
   ...doors.map((id) => {
@@ -183,6 +190,7 @@ const openDoors = {
 } satisfies Record<Door, Point>
 const openHalf: Point = [0.14, 1.064, 0.585]
 const dockedPoint: Point = [docked.x, 0.56, docked.z]
+const eastPoint: Point = [eastBerth.x, 0.56, eastBerth.z]
 
 // Slab intersection in metres along the aim ray. Compare actual front
 // faces so a prop behind the target cannot steal the interaction.
@@ -309,7 +317,7 @@ export class Grounds {
   // The sled occupies an oriented rectangle, not a point or a large
   // circle. Test all four separating axes against the same obstacle bins
   // used by walking. This catches narrow posts between the ski tips.
-  sledBlocked(x: number, z: number, yaw: number, s: Evening) {
+  sledBlocked(x: number, z: number, yaw: number, s: Evening, posts = true) {
     const c = Math.cos(yaw),
       sn = Math.sin(yaw)
     const width = 0.59,
@@ -322,6 +330,7 @@ export class Grounds {
       ez = b * width + a * length
     if (Math.hypot(x, z) + 1.56 > radius) return true
     const hits = (o: Box) => {
+      if (o.post && !posts) return false
       const dx = o.x - x,
         dz = o.z - z
       const w = o.w * 0.5,
@@ -386,7 +395,7 @@ export class Grounds {
       const target = stations[i] ?? extra?.[i - stations.length] ?? this.vehicle!.target
       const { id, pos, half, range = 2.68 } = target
       const open = (id === 'cabin' || id === 'sauna') && s.door[id] ? id : null
-      const [a, b, c] = open ? openDoors[open] : id === 'boat' && z < -40 ? dockedPoint : pos
+      const [a, b, c] = open ? openDoors[open] : id === 'boat' && z < -40 ? dockedPoint : id === 'boat' && x > 30 ? eastPoint : pos
       const dx = a - x,
         dy = b - y,
         dz = c - z

@@ -23,6 +23,7 @@ import {
   footpathDistance,
   routeDistance,
   rampHeight,
+  runout,
   mireEdge,
   signal,
   forestCabin,
@@ -34,7 +35,7 @@ import { sway } from './sway.ts'
 import { woodlandWind } from './wind.ts'
 import { daylit } from './woodlight.ts'
 import type { Plant, Woods } from './woods.ts'
-import { Timber, remembered, type Wood } from '../timber.ts'
+import { Timber, kept, type Wood } from '../timber.ts'
 import { outposts } from './outposts.ts'
 import { spoor } from './spoor.ts'
 
@@ -47,12 +48,13 @@ type Tree = {
   a: number
   tint: number
   lying?: Matrix4 | null
+  young?: boolean
 }
 // The first forest ended here. Its random stream must not see later trails.
 const elder = 109
 // Keep the snowmobile route, its ramps and the open mire free of trunks.
 const cleared = (x: number, z: number) =>
-  routeDistance(x, z) < 2.75 || mireEdge(x, z) < 0.98 || rampHeight(x, z) > 0
+  routeDistance(x, z) < 2.75 || mireEdge(x, z) < 0.98 || rampHeight(x, z) > 0 || (runout(x, z) && !kept(x, z))
 const randTree = () => {
   const rng = sequence(65123)
   const list: Tree[] = []
@@ -99,7 +101,8 @@ const randTree = () => {
 // its own aspect, tint, lean and wind phase. The same roots are used by
 // the distant silhouette and by the geometry close to the walker.
 function crown() {
-  const rand = sequence(771)
+  const rand = sequence(771),
+    shoot = sequence(5113)
   const sprays = []
   for (let l = 0; l < 17; l++) {
     const f = l / 16
@@ -128,6 +131,32 @@ function crown() {
         )
       }
       sprays.push(geo)
+      // At eye level a single fan looks like a torn sheet. Side shoots leave
+      // the rib to the left and right, each turned a little differently.
+      if (f > 0.46) continue
+      for (let k = 0; k < 5; k++) {
+        const u = 0.24 + 0.125 * k + 0.05 * shoot()
+        const side = (k + j) % 2 ? 1 : -1
+        const long = reach * (0.6 - 0.36 * u) * (0.8 + 0.4 * shoot())
+        const turn = a + side * (0.55 + 0.45 * shoot())
+        const roll = 0.35 + 0.75 * shoot()
+        const rib =
+          y + u * reach * (0.048 + 0.17 * f - 0.13 * Math.sin(u * Math.PI)) - 0.031 * u * (1 - f)
+        const twig = new PlaneGeometry(1, 1, 3, 2)
+        const at = twig.attributes.position
+        for (let q = 0; q < at.count; q++) {
+          const s = at.getX(q) + 0.5,
+            v = at.getY(q)
+          const wide = long * v * (0.72 - 0.34 * s) * Math.cos(roll)
+          at.setXYZ(
+            q,
+            Math.cos(a) * u * reach + Math.cos(turn) * long * s + Math.sin(turn) * wide,
+            rib + long * (0.34 * v * Math.sin(roll) - 0.16 * v * v + 0.05 * s - 0.15 * s * s),
+            Math.sin(a) * u * reach + Math.sin(turn) * long * s - Math.cos(turn) * wide,
+          )
+        }
+        sprays.push(twig)
+      }
     }
   }
   // Three upright sprays carry the leading shoot past the last whorl.
@@ -171,7 +200,7 @@ export function backcountry(
     roots.get(k)!.push(t)
   }
   const crowded = (x: number, z: number, h: number) => {
-    if (remembered.some((t) => Math.abs(t.x - x) < 0.02 && Math.abs(t.z - z) < 0.02)) return false
+    if (kept(x, z)) return false
     for (const dx of [-4, 0, 4])
       for (const dz of [-4, 0, 4])
         if (
@@ -200,6 +229,37 @@ export function backcountry(
     shade(t.x, t.z, 0.9 + t.w * 0.3, 0.52)
     return false
   })
+  // Seedlings stand in loose families on the open slopes. They give the wide
+  // snow a scale and leave the view down to the water free.
+  const nursery = sequence(5533)
+  for (let i = 0, n = 0; i < 260 && n < 230; i++) {
+    const cx = 210 * (nursery() - 0.5),
+      cz = 118 * nursery()
+    const size = 2 + Math.floor(nursery() * 4)
+    for (let k = 0; k < size; k++) {
+      const x = cx + 5 * (nursery() - 0.5),
+        z = cz + 5 * (nursery() - 0.5),
+        h = 0.55 + 1.35 * nursery() ** 2,
+        a = tau * nursery(),
+        tone = 0.72 + 0.4 * nursery()
+      if (
+        Math.hypot(x, z) < 19 ||
+        z < shore(x) + 3 ||
+        footpathDistance(x, z) < 1.7 ||
+        cleared(x, z) ||
+        Math.hypot(x - headland.x, z - headland.z) < 5.5 ||
+        Math.hypot(x - cove.x, z) < 7 ||
+        Math.hypot(x - summit.x, z - summit.z) < 6.5 ||
+        Math.hypot(x - forestCabin.x, z - forestCabin.z) < 7.5 ||
+        crowded(x, z, h)
+      )
+        continue
+      const t: Tree = { x, z, h, y: snow(x, z) - 0.08 * h, w: h * (0.5 + 0.12 * nursery()), a, tint: tone, young: true }
+      trees.push(t)
+      root(t)
+      n++
+    }
+  }
   shade(forestCabin.x, forestCabin.z - 0.9, 5.02, 0.85)
   for (const side of [-1, 1]) shade(forestCabin.x + 2.278 * side, forestCabin.z - 3.283, 0.7, 0.53)
   const clock = { value: new Vector2() }
@@ -321,7 +381,7 @@ export function backcountry(
   // buries the uphill side.
   const seated = (x: number, y: number, z: number, r: number) => {
     const low = Math.min(snow(x + r, z), snow(x - r, z), snow(x, z + r), snow(x, z - r))
-    return y - 0.06 * r - Math.min(0.9 * r, 0.95 * Math.max(0, y - low))
+    return y - 0.2 * r - Math.min(0.9 * r, 0.95 * Math.max(0, y - low))
   }
   trees.forEach((tree) => {
     const { x, z, w } = tree
@@ -329,6 +389,11 @@ export function backcountry(
       index = seat.get(tree)!
     for (let j = 0; j < 2; j++) far.setColorAt(index * 2 + j, tint(tree, true))
     const gone = cleared(x, z) || squeezed.has(tree)
+    if (tree.young) {
+      shade(x, z, 0.16 + 0.5 * w, 0.42)
+      erect(tree)
+      return
+    }
     if (gone) tree.lying = null
     else {
       grows(tree, 0.0174, 'spruce')((m) => {
@@ -351,7 +416,7 @@ export function backcountry(
       if (footpathDistance(u, v) < 1.83 || z < -40 || gone || cleared(u, v)) return
       const base = snow(u, v)
       boulder(stones.at(u, v), p, u, seated(u, base, v, r), v, r)
-      shade(u, v, 1.4 * r, 0.76)
+      shade(u, v, 1.4 * r, 0.12 + 0.64 * Math.min(1, r / 0.42) ** 1.5)
       if (r > 0.5) grounds.scatter(u, v, 1.35 * r)
     }
   })
@@ -400,7 +465,7 @@ export function backcountry(
     const low = view(x, z)
     // Only stunted birches grow at the edge of the wet peat.
     const bog = mireEdge(x, z)
-    if (bog < 0.82 || rampHeight(x, z) > 0 || routeDistance(x, z) < 2.7) continue
+    if (bog < 0.82 || rampHeight(x, z) > 0 || (runout(x, z) && !kept(x, z)) || routeDistance(x, z) < 2.7) continue
     const h = low || bog < 1.05 ? 0.7 + 0.9 * size : 2.6 + 5.6 * size ** 1.3
     if (crowded(x, z, h)) continue
     root({ x, z, h })
@@ -471,7 +536,7 @@ export function backcountry(
   const sedge = mergeGeometries(shoots)
   const tussocks = new Map<string, Matrix4[]>()
   let n = 0
-  for (let k = 0; k < 5100 && n < 1350; k++) {
+  for (let k = 0; k < 7600 && n < 1750; k++) {
     const x = (grass() - 0.5) * 177
     const d = k < 1200 ? grass() ** 2 * 3.77 : grass() * 82
     const z = shore(x) + d
@@ -481,7 +546,7 @@ export function backcountry(
       distance < 1.16 ||
       // Sedge stands in patches and leaves long stretches of shore bare.
       (d < 4 && Math.sin(x * 0.37 + 1.3) + 0.7 * Math.sin(x * 0.91) < 0.15) ||
-      (d > 3 && distance > 3 && grass() > 0.24) ||
+      (d > 3 && distance > 3 && Math.sin(x * 0.23 + 2) * Math.cos(z * 0.19) + 0.9 * grass() < 0.62) ||
       (Math.abs(x - 49) < 1.58 && z < 4) ||
       routeDistance(x, z) < 1.16
     )

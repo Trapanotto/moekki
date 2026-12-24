@@ -144,7 +144,7 @@ void main(){
          float visible=bath?passage(saunaField,cell,entry.axis,entry.reach):
                             passage(cabinField,cell,entry.axis,entry.reach);
          float forward=max(0.,dot(ray,entry.axis));
-         cold+=fraction*entry.mask*visible*(.59+forward*forward)*(.81+humidity);
+         cold+=fraction*entry.mask*visible*(.59+forward*forward)*(.81+humidity)*(bath?.35:1.);
        }
      }
      // The warm column fans out from the smaller near light. Its

@@ -7,6 +7,8 @@ export const waterLimit = 88
 export const island = { x: -8.2, z: -61, rx: 13, rz: 10 }
 export const landing = { x: island.x, z: -47 }
 export const docked = { x: landing.x - 2.05, z: landing.z - 1.15 }
+// The rowing boat may also wait beside the eastern jetty.
+export const eastBerth = { x: 46.88, z: -7.6 }
 export const headland = { x: -44, z: -15 }
 export const summit = { x: 4, z: 54 }
 export const cove = { x: 49, z: 0 }
@@ -61,10 +63,21 @@ export function mireEdge(x: number, z: number) {
 // Packed snow ramps. Yaw follows the vehicle convention, so the lip points
 // along (-sin, -cos). Length and height are metres.
 export const ramps = [
-  { x: 84.3, z: 83, yaw: Math.atan2(0.5657, -0.8246), height: 1.12, length: 7 },
-  { x: 8.5, z: 30, yaw: 0.04, height: 1.35, length: 7 },
-  { x: -87.6, z: 60, yaw: 0, height: 1, length: 6.5 },
+  { x: 84.3, z: 83, yaw: Math.atan2(0.5657, -0.8246), height: 1.12, length: 7, free: 40 },
+  { x: 8.5, z: 30, yaw: 0.04, height: 1.35, length: 7, free: 23 },
+  { x: -87.6, z: 60, yaw: 0, height: 1, length: 6.5, free: 42 },
 ]
+// No trunk stands where a jump comes down, nor on the first metres after it.
+export function runout(x: number, z: number, wide = 3) {
+  return ramps.some((r) => {
+    const s = Math.sin(r.yaw),
+      c = Math.cos(r.yaw),
+      dx = x - r.x,
+      dz = z - r.z
+    const along = -dx * s - dz * c
+    return along > 0 && along < r.free && Math.abs(dx * c - dz * s) < wide
+  })
+}
 export function rampHeight(x: number, z: number) {
   for (const r of ramps) {
     const dx = x - r.x,
@@ -276,6 +289,9 @@ export function isBoardwalk(x: number, z: number) {
     (Math.abs(x - landing.x) < 1.04 && z >= -53.94 && z < -45.35) ||
     (Math.abs(x - cove.x) < 1.04 && z > -9.7 && z < 2.9)
   )
+}
+export function atEast(x: number, z: number) {
+  return Math.hypot(x - eastBerth.x, z - eastBerth.z) < 4.35
 }
 export function inReach(x: number, z: number) {
   return Math.hypot(x - docked.x, z - docked.z) < 4.35

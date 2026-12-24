@@ -181,6 +181,7 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
     if (width < h * 0.072) return false
     const limits = shelter(x, z, radius)
     const variation = sequence(Math.round(x * 7741 + z * 33123))
+    const shoot = sequence(Math.round(x * 4177 + z * 9311) + 5)
     const levels = 13 + Math.ceil(h * 1.24)
     const taper = h * 0.0132
     const lean = (rand() - 0.5) * width * 0.13
@@ -227,6 +228,24 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
         matrices.push(mat)
         const c = (0.72 + 0.54 * f) * (0.63 + 0.55 * rand()) * (1 + 0.26 * Math.cos(a + 0.52))
         colors.push(new Color(0.205 * c, 0.334 * c, 0.511 * c))
+        // One flat spray cannot fill a long bough at eye level. Side shoots
+        // spread from its rib, so it is dense from below and from the tip.
+        if (origin - y > 3.1 || l < 0.7) continue
+        for (let k = 0; k < 5; k++) {
+          const u = 0.24 + 0.14 * k + 0.05 * shoot()
+          const side = (k + i) % 2 ? 1 : -1
+          const size = (0.56 - 0.34 * u) * (0.82 + 0.36 * shoot())
+          const rib = spine(u)
+          const twig = new Matrix4()
+            .makeRotationFromEuler(
+              new Euler(0.5 * shoot() - 0.25, -side * (0.62 + 0.42 * shoot()), 0.08 - 0.22 * shoot(), 'YXZ'),
+            )
+            .scale(new Vector3(size, size * 0.86, size))
+          twig.setPosition(u, rib.y - 0.17 * u * (1 - u), rib.z)
+          matrices.push(new Matrix4().multiply(mat, twig))
+          const g = c * (0.8 + 0.36 * shoot())
+          colors.push(new Color(0.205 * g, 0.334 * g, 0.511 * g))
+        }
       }
     }
     return true

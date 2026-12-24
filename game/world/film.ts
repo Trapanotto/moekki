@@ -171,8 +171,9 @@ export function film(renderer: Renderer, camera: PerspectiveCamera) {
           scatter(vec3(2.11,.985,5.6),ray,stop,.73)*.059+
           scatter(vec3(-1.12,1.18,7.93),ray,stop,.76)*.059);
         if(pos.z< -3.||ray.z<-.4){
-          fog+=honey*.021*(scatter(vec3(-7.2,1.12,-14.),ray,stop,.63)+
-            scatter(vec3(-9.2,1.12,-14.),ray,stop,.63));
+          // Black water behind the pier lamps must stay black.
+          fog+=vec3(1.,.62,.3)*.012*(scatter(vec3(-7.2,1.12,-14.),ray,stop,.3)+
+            scatter(vec3(-9.2,1.12,-14.),ray,stop,.3));
         }
         fog+=vec3(1.,.275,.06)*weather.z*scatter(vec3(-2.7,.932,1.2),ray,stop,.88)*.103;
         c+=fog*(.72+1.36*depth)*outside;

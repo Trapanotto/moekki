@@ -19,6 +19,8 @@ export type Situation = {
   room: boolean
   speed: number
   ashore: boolean
+  // The home jetty is a few strokes away.
+  near?: boolean
 }
 export type Button = {
   id: string
@@ -145,7 +147,7 @@ export function layout(s: Situation): Button[] {
     return [
       s.ashore
         ? { id: 'main', at: 'main', code: 'KeyE', icon: 'enterIcon', label: 'Anlegen' }
-        : { id: 'home', at: 'c', code: 'KeyE', icon: 'back', label: 'Zum Steg', confirm: 'Sicher?' },
+        : { id: 'home', at: 'c', code: 'KeyE', icon: 'back', label: 'Zum Steg', ...(s.near ? {} : { confirm: 'Sicher?' }) },
     ]
   const word = verb(s.action)
   const use: Button[] = word

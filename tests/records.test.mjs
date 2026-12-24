@@ -2,11 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Course, freshRecords, gates, landed, lapped, leapt, lines, reply, restoreRecords, sign, summary } from '../game/records.ts'
 import { chapters } from '../game/library.ts'
-import { route } from '../game/region.ts'
+import { isBoardwalk, route } from '../game/region.ts'
 import { Grounds, dockX, eye, floor } from '../game/grounds.ts'
 import { Player } from '../game/player.ts'
 import { arrive, encode, restore } from '../game/evening.ts'
 import { Stay, idea } from '../game/life.ts'
+import { until } from '../game/almanac.ts'
 
 const visitor = () => new Player(arrive(), new Grounds(), () => {}, () => {})
 
@@ -96,6 +97,57 @@ test('a boat is offered only where it lies, and comes home overnight', () => {
   p.returnBoat()
   assert.deepEqual(p.view.boat, home)
   assert.equal(p.label(), 'Ins Boot steigen')
+})
+
+test('the boat may land at the eastern jetty and wait there', () => {
+  const p = visitor()
+  Object.assign(p.view, { x: dockX - 0.7, z: -12.6, y: floor(dockX - 0.7, -12.6) + eye, yaw: Math.PI / 2, pitch: -0.75 })
+  p.interact()
+  for (let i = 0; i < 90; i++) p.update(1 / 60, false)
+  assert.equal(p.view.mode, 'float')
+  p.view.boat = [46.4, -11.8, 0]
+  p.update(1 / 60, false)
+  assert.equal(p.label(), 'Am Oststeg anlegen')
+  p.interact()
+  for (let i = 0; i < 90; i++) p.update(1 / 60, false)
+  assert.equal(p.view.mode, 'walk')
+  assert.ok(isBoardwalk(p.view.x, p.view.z))
+  const [x, z] = p.view.boat
+  p.view.yaw = Math.atan2(p.view.x - x, p.view.z - z)
+  p.view.pitch = Math.atan2(0.52 - p.view.y, Math.hypot(p.view.x - x, p.view.z - z))
+  assert.equal(p.label(), 'Ins Boot steigen')
+  const berth = p.view.boat
+  p.view.boat = [-10.25, -12.74, 0]
+  assert.equal(p.focus(), undefined, 'no prompt over empty water')
+  p.view.boat = berth
+  p.interact()
+  for (let i = 0; i < 90; i++) p.update(1 / 60, false)
+  assert.equal(p.view.mode, 'float')
+  // The direct way back ends at the home jetty, where the evening began.
+  assert.match(p.label(), /Hüttensteg/)
+  p.interact()
+  for (let i = 0; i < 90; i++) p.update(1 / 60, false)
+  assert.ok(Math.hypot(p.view.x - dockX, p.view.z + 12.6) < 2)
+  assert.equal(p.boatHere, true)
+})
+
+test('the trail calls out split times and the hosts answer the guest book twice', () => {
+  const c = new Course(),
+    splits = []
+  const there = gates.map((g) => [g.x, g.z])
+  c.update(...there[0], 9, 0.1)
+  for (let i = 1; i < there.length; i++)
+    for (let k = 1; k <= 200; k++) {
+      const t = k / 200
+      c.update(there[i - 1][0] * (1 - t) + there[i][0] * t, there[i - 1][1] * (1 - t) + there[i][1] * t, 9, 0.05)
+      if (c.split) splits.push(c.split)
+    }
+  assert.deepEqual(splits, ['Moor', 'Hinter Kaarna'])
+  const r = freshRecords()
+  for (const day of [1, 2, 3]) sign(r, day, '18:00', -12, 'Bedeckt')
+  assert.match(reply(r, 4)[0], /Kaffee/)
+  sign(r, 4, '18:00', -12, 'Bedeckt')
+  assert.deepEqual(reply(r, 5), [])
 })
 
 test('a running jump clears the bench at the end of the pier, a walk does not', () => {
@@ -212,6 +264,18 @@ test('a night in Kaarna leaves the firewood by the lake alone', () => {
   s.fuel.hearth = 100
   stay.sleep(s, 'refuge', 9)
   assert.equal(s.rack, 9)
+  // A rest from the evening until the next evening includes a night, a nap
+  // from noon does not.
+  for (const [hour, counts] of [
+    [20, true],
+    [12, false],
+  ]) {
+    const v = arrive(),
+      rest = new Stay()
+    v.seconds += until(rest.time(v), hour)
+    rest.sleep(v, 'refuge', 18)
+    assert.equal(rest.notes.includes('refuge'), counts, String(hour))
+  }
   const evening = new Stay()
   evening.sleep(arrive(), 'sleep', 18)
   assert.ok(!evening.notes.includes('sleep'))

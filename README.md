@@ -26,8 +26,8 @@ Der Build erzeugt die Website in `dist` und die eigenständige HTML-Datei mit ei
 
 - **Westen** · Am Kap steht ein offener Unterstand mit Blick auf den See. Hinter der Landzunge biegt ein Waldweg Richtung Kaarna ab.
 - **Süden** · Folge dem mittleren Pfad bergauf. Vom Steinmann siehst du über die Dächer bis zur Leuchtfeuerinsel. Auf der Ostseite der Anhöhe beginnt der zweite Weg nach Kaarna.
-- **Osten** · Hinter dem Wald liegt der Oststeg. Auf der Bank kannst du sitzen, Kaffee trinken und angeln.
-- **Norden** · Steige am Hüttensteg ins Boot und rudere mit **W** geradeaus. Am Anleger drückst du **E**, um an Land zu gehen. Schau für die Rückfahrt auf das Boot, steig mit **E** ein und rudere nach Süden oder kehre mit **E** direkt zur Hütte zurück. Schwimmst du statt zu rudern, bleibt das Boot liegen. In der nächsten Nacht rudert es ein Nachbar zurück. Neben der Tür des Leuchtturms hängt ein Kasten mit einem Gästebuch. Mit **E** schlägst du es auf und trägst einmal am Tag einen Satz ein. Manchmal antwortet jemand.
+- **Osten** · Hinter dem Wald liegt der Oststeg. Auf der Bank kannst du sitzen, Kaffee trinken und angeln. Auch mit dem Boot kannst du dort mit **E** anlegen.
+- **Norden** · Steige am Hüttensteg ins Boot und rudere mit **W** geradeaus. Am Anleger drückst du **E**, um an Land zu gehen. Schau für die Rückfahrt auf das Boot, steig mit **E** ein und rudere nach Süden oder kehre mit **E** direkt zur Hütte zurück. Schwimmst du statt zu rudern, bleibt das Boot liegen. In der nächsten Nacht rudert es ein Nachbar zurück. Neben der Tür des Leuchtturms hängt ein Kasten mit einem Gästebuch. Mit **E** schlägst du es auf und trägst einmal am Tag einen Satz ein. Manchmal antwortet jemand. In Kaarna liegt auf dem Tisch ein Hüttenbuch mit Zeilen früherer Gäste.
 
 ## Dein erster Abend
 
@@ -67,7 +67,7 @@ Setz dich aufs Sofa oder ans Fenster und schlag mit **R** ein Buch auf. Sechs ku
 
 ## Mit dem Schneemobil auf die Anhöhe
 
-Dreh dich am Start nach rechts. Beim Wegweiser steht ein rotes Schneemobil. Geh nah an den Sitz und drücke **E**. Die Instrumente leuchten auf. Der Hang vor dir führt in Richtung Anhöhe. Mit **K** öffnest du die Wanderkarte. Ein roter Punkt zeigt den aktuellen Parkplatz. Mit gedrückter **Umschalttaste** erreichst du auf dem Moor rund 55 km/h. Über Schanzen und steile Kuppen hebt das Schneemobil ab. Streifst du mit einer Kufe einen Baum, lenkt er dich ab. Bei einem frontalen Aufprall federt es zurück. Das Tagebuch merkt sich deinen weitesten Sprung. An den Wegweisern „SUO“ am Ostufer und „METSÄ“ am Westhang startet eine Uhr. Fahr ohne abzusteigen durch Moor und Wald bis zum anderen Ende, dann steht deine Zeit im Tagebuch. Halte dort kurz an, um auch den Rückweg zu messen. Der Browser speichert den Standort auch dann, wenn du den Abend während der Fahrt beendest.
+Dreh dich am Start nach rechts. Beim Wegweiser steht ein rotes Schneemobil. Geh nah an den Sitz und drücke **E**. Die Instrumente leuchten auf. Der Hang vor dir führt in Richtung Anhöhe. Mit **K** öffnest du die Wanderkarte. Ein roter Punkt zeigt den aktuellen Parkplatz. Mit gedrückter **Umschalttaste** erreichst du auf dem Moor rund 55 km/h. Über Schanzen und steile Kuppen hebt das Schneemobil ab. Streifst du mit einer Kufe einen Baum, lenkt er dich ab. Bei einem frontalen Aufprall federt es zurück. An den Pfosten am Wegrand rutscht es vorbei. Das Tagebuch merkt sich deinen weitesten Sprung. An den Wegweisern „SUO“ am Ostufer und „METSÄ“ am Westhang startet eine Uhr. Unterwegs siehst du die laufende Zeit, deine Bestzeit und zwei Zwischenzeiten. Fahr ohne abzusteigen durch Moor und Wald bis zum anderen Ende, dann steht deine Zeit im Tagebuch. Halte dort kurz an, um auch den Rückweg zu messen. Der Browser speichert den Standort auch dann, wenn du den Abend während der Fahrt beendest.
 
 ![Blick über den beleuchteten Lenker zum Höhenweg](docs/lenker.jpg)
 

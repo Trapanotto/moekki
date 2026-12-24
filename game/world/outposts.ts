@@ -27,7 +27,7 @@ export function outposts(
     lantern(b, p, scene, x, y + h, z)
     lights.push([x, y + h + 0.19, z])
     shade(x, z, 0.58, 0.79)
-    grounds.scatter(x, z, 0.21)
+    grounds.scatter(x, z, 0.21).post = true
   }
   const heartwood = p.dark.clone()
   heartwood.color.set('#b89977')

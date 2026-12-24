@@ -15,11 +15,13 @@ import { ease, forestCabin } from '../region.ts'
 import { Batch, half, light, luminous, painted, sequence, type Palette } from './kit.ts'
 import { lantern } from './hearth.ts'
 import { enamelMug } from './cottage.ts'
+import { drift } from './porch.ts'
 
 const { x, z, floor: y, w, d } = forestCabin
 const hinge = 0.65,
   front = -d / 2 - 0.043
 export const cabinBedTarget: Point = [x - 1.807, y + 0.531, z + 0.35]
+export const cabinBookTarget: Point = [x + 0.17, y + 0.83, z + 1.454]
 export function cabinDoorTarget(open: boolean): Point {
   const a = open ? -1.54 : 0
   return [x + hinge * (1 - Math.cos(a)), y + 1.067, z + front + hinge * Math.sin(a)]
@@ -277,6 +279,13 @@ function shell(root: Group, b: Batch, p: Palette) {
     b.board(bark(i), 0, h, 2, 5.58, 0.204, 0.2, 0.018)
   }
   b.board(p.rail, 0, 2.366, -2, 1.303, 0.48, 0.203)
+  // Wind drives powder onto the outer boards. The way to the door is swept.
+  const fallen = { ...p, snow: p.snow.clone() }
+  fallen.snow.color.set('#c9d5e6')
+  for (const s of [-1, 1]) {
+    drift(b, fallen, 2.2 * s, -0.12, -3.6, 2.5, 0.62, 0.19, -0.13 * s, 0, 3 + s)
+    drift(b, fallen, 2.72 * s, -0.09, -2.8, 2.3, 0.42, 0.24, half, 0, 6 + s)
+  }
   const trim = p.ash.clone()
   trim.color.set('#9f7c61')
   b.board(trim, 0, 2.151, -2.009, 1.506, 0.08, 0.249)

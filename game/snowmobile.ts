@@ -352,8 +352,11 @@ export class Snowmobile {
       // Only the edge of a ski caught? Then the nose is thrown aside and
       // keeps some way on. A square hit bounces back off the bumper.
       let glance = 0
+      // A trail post gives way far enough to slip past it even head-on.
+      const post = !this.world.sledBlocked(p.x + dx, p.z + dz, p.yaw + angle, this.evening, false)
+      const reach = post ? [-0.16, 0.16, -0.32, 0.32, -0.5, 0.5, -0.7, 0.7] : [-0.16, 0.16, -0.32, 0.32]
       if (speed > 2.5 && p.speed > 0)
-        for (const side of [-0.16, 0.16, -0.32, 0.32]) {
+        for (const side of reach) {
           const x = p.x + dx + Math.cos(p.yaw) * side,
             z = p.z + dz - Math.sin(p.yaw) * side
           const ahead = Math.sign(distance) * 0.5

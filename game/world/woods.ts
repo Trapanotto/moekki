@@ -16,6 +16,7 @@ import {
   type Scene,
   type Texture,
 } from '../engine/index.ts'
+import { snow } from '../grounds.ts'
 import { sequence, tau, type Palette } from './kit.ts'
 import { daylit } from './woodlight.ts'
 import { woodlandWind } from './wind.ts'
@@ -142,7 +143,9 @@ function sprays() {
           const b = aim + side * (0.16 + 0.62 * r()),
             n = 15 + 13 * r()
           const g = (0.42 + 0.6 * r()) * (0.72 + 0.5 * Math.min(1, Math.max(0, (y + 26 - sy) / 44)))
-          c.strokeStyle = `rgb(${[88, 112, 80].map((v) => Math.round(v * g)).join()})`
+          // Every fourth needle is white with rime.
+          const pale = (j * 44 + k) % 4 === 0 ? [168, 186, 194] : [88, 112, 80]
+          c.strokeStyle = `rgb(${pale.map((v) => Math.round(v * g)).join()})`
           c.lineWidth = 1.35
           c.beginPath()
           c.moveTo(sx, sy)
@@ -150,19 +153,24 @@ function sprays() {
           c.stroke()
         }
       }
-      if (r() > 0.66) continue
-      // The pad sags between the shoots. Needle tips stick out of it.
-      const wide = 27 + 18 * r(),
-        lean = (r() - 0.5) * 9,
-        tilt = (r() - 0.5) * 0.3
-      for (let k = 0; k < 260; k++) {
-        const u = (r() * 2 - 1) * Math.sqrt(r()),
-          lift = (1 - u * u) * 17 * Math.sqrt(k / 260) * (0.7 + 0.3 * r())
+      // Snow settles in a few large pillows across neighbouring tufts and
+      // leaves the rest green. The second cell carries none at all.
+      if (left > 1024 || tufts.indexOf(tufts.find((t) => t[0] === x && t[1] === y)!) % 3 !== 1) continue
+      const wide = 46 + 44 * r(),
+        high = 13 + 17 * r(),
+        lean = (r() - 0.5) * 14,
+        tilt = (r() - 0.5) * 0.4,
+        wave = tau * r()
+      for (let k = 0; k < 900; k++) {
+        const u = r() * 2 - 1
+        const top = high * Math.sqrt(1 - u * u) * (0.78 + 0.22 * Math.sin(u * 7 + wave))
+        const lift = top * Math.sqrt(k / 900) * (0.75 + 0.25 * r())
+        const sag = 4 * u * u + 4 * Math.sin(u * 11 + wave) + 3 * Math.sin(u * 23 + 2 * wave)
         // Blue-grey below, bright along the crown.
-        const v = 0.56 + 0.4 * (lift / 17) + 0.05 * r()
+        const v = 0.6 + 0.36 * (lift / high) + 0.05 * r()
         c.fillStyle = `rgb(${[230, 240, 252].map((q) => Math.round(q * v)).join()})`
         c.beginPath()
-        c.arc(x + lean + u * wide, y - 6 - lift + u * u * 11 + tilt * u * wide, 1.8 + 2.4 * r(), 0, tau)
+        c.arc(x + lean + u * wide, y - 4 - lift + sag * (1 - lift / high) + tilt * u * wide, 1.8 + 2.4 * r(), 0, tau)
         c.fill()
       }
       for (let k = 0; k < 3; k++) {
@@ -322,10 +330,10 @@ function birch(seed: number, stems: number) {
     wood.tube(
       Array.from({ length: steps }, (_, i) => at(i / (steps - 1))),
       Array.from({ length: steps }, (_, i) => girth(i / (steps - 1))),
-      9,
+      12,
       (f, up) => {
         // Rough black bark at the foot, brown wood in the crown.
-        const foot = Math.exp(-f * 19),
+        const foot = Math.exp(-f * 11),
           crown = Math.max(0, (f - 0.68) / 0.32) ** 1.3
         const k = (1 - 0.7 * foot) * (1 + 0.12 * up)
         return [k * (1 - 0.6 * crown), k * (1 - 0.68 * crown), k * (1 - 0.66 * crown)]
@@ -344,11 +352,12 @@ function birch(seed: number, stems: number) {
           .clone()
           .addScaledVector(out, reach * (t + 0.07 * (Math.sin(t * 6 + i) - Math.sin(i))))
           .add(vec(0, reach * (rise * t * 1.25 - 0.62 * t ** 2.4), 0))
-      const thin = girth(f) * 0.47 + 0.0011
+      const thin = girth(f) * 0.36 + 0.0011
       wood.tube(
         // The limb flares into a collar where it leaves the stem.
         [0, 0.05, 0.13, 0.32, 0.6, 1].map(p),
-        [Math.min(girth(f) * 0.9, thin * 1.7), thin * 1.35, thin, thin * 0.75, thin * 0.52, 0.0008],
+        // It starts well inside, so that no cut end shows on the bark.
+        [thin * 0.7, thin * 1.32, thin * 1.08, thin * 0.75, thin * 0.52, 0.0008],
         6,
         // Snow and rime lie on the upper side of each limb.
         (_, up) => (up > 0 ? [0.86, 0.92, 1] : [0.46, 0.44, 0.47]),
@@ -386,7 +395,7 @@ function pine(seed: number, young: boolean) {
   wood.tube(
     Array.from({ length: 14 }, (_, i) => at(i / 13)),
     Array.from({ length: 14 }, (_, i) => girth(i / 13)),
-    9,
+    12,
     (f) => {
       // The bark turns from grey plates to thin copper in the upper half.
       const k = Math.min(1, Math.max(0, (f - 0.26) / 0.3))
@@ -423,11 +432,50 @@ function pine(seed: number, young: boolean) {
         // Tilted planes give the cloud a top when seen from a hill.
         const wide = vec(-Math.sin(b) * 0.42, 1, Math.cos(b) * 0.42).multiplyScalar(size * 1.12)
         const start = heart.clone().addScaledVector(axis, -0.5).addScaledVector(wide, -0.47)
-        needles.card(start, axis, wide, r() < 0.5 ? 2 : 3, 0.74 + 0.36 * f, k % 2 > 0)
+        needles.card(start, axis, wide, k % 2 ? 3 : 2, 0.74 + 0.36 * f, k % 2 > 0)
       }
     }
   }
   return [wood.build(), needles.build()] as const
+}
+
+// Radii in units of the stem. The lee side lies higher and reaches further.
+function drift() {
+  const pos: number[] = [],
+    uv: number[] = [],
+    col: number[] = [],
+    index: number[] = []
+  const rings = [
+    [0.7, 0.95, 0.66],
+    [1.12, 0.8, 0.72],
+    [1.7, 0.45, 0.84],
+    [2.5, 0.14, 0.93],
+    [3.5, -0.22, 0.97],
+  ]
+  const n = 22
+  rings.forEach(([radius, high, light], j) => {
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * tau
+      const lee = 0.5 + 0.5 * Math.cos(a - 0.8)
+      const wave = 1 + 0.1 * Math.sin(a * 3 + j) + 0.07 * Math.sin(a * 5 + 2)
+      const r = j ? radius * wave * (0.8 + 0.42 * lee) : radius
+      pos.push(Math.cos(a) * r, high * (high > 0 ? 0.35 + 0.65 * lee : 1) * wave, Math.sin(a) * r)
+      uv.push(1.15 - j * 0.29, 0)
+      col.push(light * 0.97, light * 0.985, light)
+      if (i && j) {
+        const k = pos.length / 3 - 1,
+          q = k - n - 1
+        index.push(q - 1, q, k - 1, q, k, k - 1)
+      }
+    }
+  })
+  const g = new Geometry()
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+  g.setAttribute('color', new Float32BufferAttribute(col, 3))
+  g.setIndex(index)
+  g.computeVertexNormals()
+  return g
 }
 
 // A young birch is a handful of rimed whips, with no crown yet.
@@ -504,7 +552,15 @@ export function woods(scene: Scene, p: Palette) {
       '/*pigment*/',
       `/*pigment*/
       float lod=max(0.,log2(max(length(dFdx(st)*vec2(2048.,512.)),length(dFdy(st)*vec2(2048.,512.)))));
-      diffuseColor.a*=1.+.06*min(lod,4.);
+      if(st.x>.5)diffuseColor.a*=1.+.06*min(lod,4.);
+      else{
+        // Rimed twigs thin out into a grey haze, they never close to leaves.
+        vec2 fleck=floor(st*vec2(2048.,512.)/11.);
+        float gap=fract(sin(dot(fleck,vec2(12.99,78.23)))*4375.85);
+        float off=smoothstep(1.,2.8,lod);
+        diffuseColor.a*=mix(1.,.5+.85*gap,off);
+        diffuseColor.rgb*=1.-.14*off;
+      }
       // A card seen from its edge smears into scratches. Let it go.
       vec3 face=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
       diffuseColor.a*=smoothstep(.04,.24,abs(dot(face,normalize(vViewPosition))));`,
@@ -522,6 +578,7 @@ export function woods(scene: Scene, p: Palette) {
   const tones = { birch: [0.37, 0.44, 0.53], pine: [0.29, 0.385, 0.49], sapling: [0.4, 0.46, 0.54] }
   const list = { birch: [] as Plant[], pine: [] as Plant[], sapling: [] as Plant[] }
   function finish() {
+    collars()
     const m = new Matrix4(),
       scale = new Vector3()
     for (const kind of ['birch', 'pine', 'sapling'] as const) {
@@ -570,6 +627,48 @@ export function woods(scene: Scene, p: Palette) {
     const plant: Plant = { x, y, z, h, a, tint }
     list[kind].push(plant)
     return plant
+  }
+  // Wind packs a low collar of snow against every stem. It follows the slope,
+  // so no trunk ends in a clean cut on the ground.
+  const powder = p.snow.clone()
+  powder.vertexColors = true
+  powder.transparent = true
+  powder.depthWrite = false
+  powder.customize = (s) => {
+    s.fragmentShader = s.fragmentShader.replace(
+      '/*pigment*/',
+      `/*pigment*/
+      vec2 bed=worldSurface.xz;
+      vec3 grainy=texture(map,bed*.42).rgb;
+      diffuseColor.rgb=vColor.rgb*vec3(.72,.77,.84)*(.75+.35*grainy);
+      // The heap runs out into the terrain without an edge.
+      diffuseColor.a=smoothstep(.04,.8,st.x+.35*(texture(map,bed*.31).g-.6));`,
+    )
+  }
+  const collar = drift()
+  function collars() {
+    const cells = new Map<string, Matrix4[]>()
+    for (const kind of ['birch', 'pine'] as const)
+      for (const t of list[kind]) {
+        const { x, z } = t
+        const r = (kind === 'pine' ? 0.0205 : 0.0175) * t.h,
+          e = 0.35
+        const gx = (snow(x + e, z) - snow(x - e, z)) / (2 * e),
+          gz = (snow(x, z + e) - snow(x, z - e)) / (2 * e)
+        const m = new Matrix4()
+        m.elements.set([r, gx * r, 0, 0, 0, r, 0, 0, 0, gz * r, r, 0, x, snow(x, z), z, 1])
+        const key = Math.floor(x / 44) + ',' + Math.floor(z / 44)
+        if (!cells.has(key)) cells.set(key, [])
+        cells.get(key)!.push(m)
+      }
+    for (const list of cells.values()) {
+      const mesh = new InstancedMesh(collar, powder, list.length)
+      list.forEach((m, i) => mesh.setMatrixAt(i, m))
+      mesh.receiveShadow = true
+      mesh.layers.set(1)
+      mesh.computeBoundingSphere()
+      scene.add(mesh)
+    }
   }
   return {
     birch: add('birch'),

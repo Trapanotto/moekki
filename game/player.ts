@@ -2,7 +2,7 @@ import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
 import { gait } from './thumbs.ts'
 import { Snowmobile } from './snowmobile.ts'
-import { coast, inReach, isBoardwalk, isleRadius, landing, navigable, docked, openWater, waterLimit } from './region.ts'
+import { coast, cove, forestCabin, inReach, isBoardwalk, isleRadius, landing, navigable, docked, eastBerth, atEast, openWater, waterLimit } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
 import {
   commit,
@@ -279,7 +279,7 @@ export class Player {
   // Where can a swimmer stand up? The ladder, or any low snowy bank.
   landfall(): Anchor | undefined {
     const v = this.view
-    if (this.wading || Math.hypot(v.x - ladderFoot.x, v.z - ladderFoot.z) < 2.2) return this.saved
+    if (this.wading || Math.hypot(v.x - ladderFoot.x, v.z - ladderFoot.z) < 2.9) return this.saved
     let best: Anchor | undefined,
       near = Infinity
     for (let i = 0; i < 20; i++) {
@@ -385,6 +385,8 @@ export class Player {
     const warm =
       (inHome(x, z, 'sauna') && heat > 35) ||
       (inHome(x, z, 'cabin') && fuel.hearth > 0) ||
+      // Kaarna's small stove never goes out.
+      (Math.abs(x - forestCabin.x) < forestCabin.w / 2 && Math.abs(z - forestCabin.z) < forestCabin.d / 2) ||
       (Math.hypot(x - pitX, z - pitZ) < 3.6 && fuel.pit > 0)
     this.chill = Math.max(0, this.chill - dt / (warm ? 14 : inHome(x, z, 'cabin') ? 45 : 110))
   }
@@ -585,7 +587,9 @@ export class Player {
   }
   focus() {
     const { x, y, z, yaw, pitch } = this.view
-    return this.world.focus(this.s, x, y, z, yaw, pitch)
+    const id = this.world.focus(this.s, x, y, z, yaw, pitch)
+    // Beside the eastern jetty there is mostly open water.
+    return id === 'boat' && x > 30 && !this.boatHere ? undefined : id
   }
   extraFocus() {
     const { x, y, z, yaw, pitch, mode } = this.view
@@ -596,21 +600,30 @@ export class Player {
   label() {
     if (this.timer > 0) return ''
     const mode = this.view.mode
-    if (mode === 'float') return this.canLand() ? 'An der Insel anlegen' : 'Zurück zum Hüttensteg'
+    if (mode === 'float')
+      return this.canLand() ? (this.east ? 'Am Oststeg anlegen' : 'An der Insel anlegen') : 'Zurück zum Hüttensteg'
     if (mode === 'dip') return this.landfall() ? 'Aus dem See steigen' : ''
     if (mode === 'ride')
       return Math.abs(this.sled.pose.speed) > 0.25 ? '' : 'Absteigen'
     if (mode !== 'walk') return this.fishing.active ? '' : 'Aufstehen'
     const id = this.focus()
     if (id === 'boat' && !this.boatHere)
-      return this.view.z < -40 ? 'Das Boot liegt am Hüttensteg' : 'Das Boot liegt noch an der Insel'
+      return 'Das Boot liegt ' + this.berth
     return id ? prompt(this.s, id) : ''
   }
   // The boat waits where it was left. Only offer it at that jetty.
   get boatHere() {
     const [bx, bz] = this.view.boat
-    const [x, z] = this.view.z < -40 ? [docked.x, docked.z] : mooring()
+    const [x, z] =
+      this.view.z < -40 ? [docked.x, docked.z] : this.view.x > 30 ? [eastBerth.x, eastBerth.z] : mooring()
     return Math.hypot(bx - x, bz - z) < 3
+  }
+  private get berth() {
+    if (this.view.boat[1] < -40) return 'noch an der Insel'
+    return this.view.boat[0] > 30 ? 'noch am Oststeg' : 'am Hüttensteg'
+  }
+  private get east() {
+    return atEast(this.view.boat[0], this.view.boat[1])
   }
   // A neighbour rows the boat back while everybody sleeps.
   returnBoat() {
@@ -620,7 +633,7 @@ export class Player {
     return away
   }
   private canLand() {
-    return !this.departing && inReach(this.view.boat[0], this.view.boat[1])
+    return !this.departing && (this.east || inReach(this.view.boat[0], this.view.boat[1]))
   }
   mount() {
     const v = this.view
@@ -671,9 +684,13 @@ export class Player {
     this.aim = this.lower = 0
     if (v.mode === 'float') {
       if (this.canLand()) {
-        this.home = this.saved
-        this.saved = { x: landing.x, z: landing.z - 1.1, yaw: 0, pitch: 0.02 }
-        v.boat = [docked.x, docked.z, Math.PI]
+        const east = this.east
+        // Between two far jetties the way home stays the one it was.
+        this.home ??= this.saved
+        this.saved = east
+          ? { x: cove.x, z: eastBerth.z + 0.3, yaw: Math.PI, pitch: 0.02 }
+          : { x: landing.x, z: landing.z - 1.1, yaw: 0, pitch: 0.02 }
+        v.boat = east ? [eastBerth.x, eastBerth.z, 0] : [docked.x, docked.z, Math.PI]
       } else {
         this.saved = this.home ?? this.saved
         this.home = undefined
@@ -729,8 +746,8 @@ export class Player {
     }
     if (id === 'boat' && !this.boatHere)
       return v.z < -40
-        ? 'Das Boot liegt am Hüttensteg. Spring vom Anleger und schwimm hinüber.'
-        : 'Das Boot liegt noch an der Insel. Über Nacht bringt es ein Nachbar zurück.'
+        ? 'Das Boot liegt ' + this.berth + '. Spring vom Anleger und schwimm hinüber.'
+        : 'Das Boot liegt ' + this.berth + '. Über Nacht bringt es ein Nachbar zurück.'
     const intent = plan(this.s, id)
     if (typeof intent === 'string') return intent
     this.action = intent
@@ -751,11 +768,14 @@ export class Player {
       v.mode = out.mode
       v.speed = 0
       if (v.mode === 'float') {
-        this.departing = v.z < -40
+        const east = this.east
+        this.departing = v.z < -40 || east
+        // At the home jetty the next landing decides what home is.
+        if (!this.departing) this.home = undefined
         v.yaw = v.boat[2]
         v.pitch = -0.177
         return this.departing
-          ? 'Nach Süden zur Hütte · E direkt zurück'
+          ? (east ? 'Nach Westen zur Hütte' : 'Nach Süden zur Hütte') + ' · E direkt zurück'
           : 'W S rudern · A D steuern · Geradeaus zur Insel'
       }
       if (v.mode === 'dip') {
@@ -880,7 +900,7 @@ export class Player {
       this.rowing = approach(this.rowing, f * 2.76, 2.7, dt)
       const nx = x - Math.sin(yaw) * dt * this.rowing,
         nz = z - Math.cos(yaw) * dt * this.rowing
-      if (!inReach(x, z)) this.departing = false
+      if (!inReach(x, z) && !atEast(x, z)) this.departing = false
       if (navigable(nx, nz)) {
         x = nx
         z = nz

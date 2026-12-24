@@ -2,7 +2,7 @@ import type { Weather } from '../weather.ts'
 import { spindrift } from './spindrift.ts'
 import { bursts } from './burst.ts'
 import { lumber } from './lumber.ts'
-import { Timber } from '../timber.ts'
+import { Timber, kept } from '../timber.ts'
 import type { Sled } from '../snowmobile.ts'
 import {
   DataTexture,
@@ -52,7 +52,7 @@ import { berryBeds, willows } from './understory.ts'
 import { boulder, mineral, Scree } from './mineral.ts'
 import { banks, lakesidePath } from './snowbanks.ts'
 import { Batch, sequence, random, type Maps, type Palette } from './kit.ts'
-import { island, northCoast, isleSnow, isleRadius } from '../region.ts'
+import { island, northCoast, isleSnow, isleRadius, runout } from '../region.ts'
 import { backcountry } from './backcountry.ts'
 import { horizon } from './horizon.ts'
 import { pasture } from '../reindeer.ts'
@@ -121,6 +121,8 @@ export function snowAtlas(p: Palette) {
         .replace(
           '/*pigment*/',
           `/*pigment*/
+      // The photographed powder carries its own shadows. Relief does that here.
+      diffuseColor.rgb*=mix(vec3(1.),textureLod(map,st,9.).rgb/max(texel.rgb,vec3(.12)),.5);
       vec4 foot=texture(tracks,printUV(worldSurface.xz));
       float lane=smoothstep(.19,.71,foot.g-foot.b);
       float lip=smoothstep(.19,.71,foot.r-foot.b);
@@ -156,10 +158,10 @@ export function snowAtlas(p: Palette) {
       stampColor=mix(stampColor,iceTint,lane);
       stampColor=mix(stampColor,vec3(1.21,1.27,1.34),lip);
       diffuseColor.rgb*=mix(vec3(1.),stampColor,foot.a);
-      diffuseColor.rgb*=1.+nearSnow*(crust-.66)*.3;
+      diffuseColor.rgb*=1.+nearSnow*(crust-.66)*.2;
       diffuseColor.rgb*=mix(vec3(1.),vec3(.899,.93,.969),compacted);
       diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.62,.72),glaze)*(1.-.41*wet);
-      float reliefHeight=nearSnow*(edge*(.027+.013*mantle.x)+(.0082*crust+.0022*dust.r)*(1.-.68*compacted))*(1.-.72*wet);
+      float reliefHeight=nearSnow*(edge*(.027+.013*mantle.x)+(.0104*crust+.0022*dust.r)*(1.-.68*compacted))*(1.-.72*wet);
       // Beyond the reach of single grains, wind crust and soft pockets
       // still break up an open slope. Mipmaps fade them with distance.
       vec2 windward=vec2(soil.x*.83+soil.y*.56,soil.y*.83-soil.x*.56);
@@ -362,7 +364,7 @@ export async function grove(
     const size = height * (0.35 + random() * 0.19)
     const angle = random() * Math.PI
     const tint = random() < 0.38 ? shade : spruce
-    if (lakeView(x, z)) return
+    if (lakeView(x, z) || runout(x, z, 2.2)) return
     if (Math.hypot(x, z) < 17) {
       if (!branches.plant(x, y, z, height, size * (height < 3 ? 0.746 : 0.55))) return
       const reflectedWidth = Math.min(1.7 * clearance(x, z), size * 0.964)
@@ -475,8 +477,9 @@ export async function grove(
     const clear = Math.abs(loop - 1) > 0.42 + r * 0.7
     random()
     if (clear) {
-      shadeUnder(x, z, 0.21 + r * 1.5, 0.86)
-      boulder(stones.at(x, z), p, x, y - r * (r < 0.35 ? 0.24 : 0.08), z, r)
+      // A pebble under the snow throws hardly any shade.
+      shadeUnder(x, z, 0.21 + r * 1.5, 0.12 + 0.74 * Math.min(1, r / 0.42) ** 1.5)
+      boulder(stones.at(x, z), p, x, y - r * (r < 0.35 ? 0.42 : 0.26), z, r)
       edges.rock(x, z, r)
       if (r > 0.45) grounds.add(x, z, r * 1.26, r * 1.04)
     }
@@ -519,7 +522,7 @@ export async function grove(
       h = 3.4 + random() * 7
     // The old model took this many draws from the shared stream.
     for (let k = 0; k < 95 * 3 + 22 * 17; k++) random()
-    if (hidden) continue
+    if (hidden || (runout(x, z) && !kept(x, z))) continue
     shadeUnder(x, z, 0.6, 0.6)
     const box = grounds.scatter(x, z, 0.25)
     if (h > 5.2 || Math.hypot(x, z) > 13) {

@@ -107,6 +107,7 @@ export class Stay {
   // Both hands carry one tool at most.
   tool?: 'shovel' | 'axe'
   // How the last night went. The app greets the sleeper with it.
+  signedToday = false
   woke: '' | 'warm' | 'cold' | 'unlit' = ''
   get shovel() {
     return this.tool === 'shovel'
@@ -213,7 +214,9 @@ export class Stay {
       case 'door':
         return this.door ? 'Kaarna schließen' : 'Kaarna betreten'
       case 'logbook':
-        return 'Ins Leuchtturmbuch schreiben'
+        return this.signedToday ? 'Im Leuchtturmbuch lesen' : 'Ins Leuchtturmbuch schreiben'
+      case 'hutbook':
+        return 'Im Hüttenbuch blättern'
       case 'gloves':
         return this.glovesOff ? 'Handschuhe anziehen' : 'Handschuhe ablegen'
       case 'cook':
@@ -370,6 +373,7 @@ export class Stay {
     if (this.dish >= 0) this.simmer = Math.min(22, this.simmer + Math.min(s.fuel.hearth, dt))
   }
   sleep(s: Evening, place: 'sleep' | 'refuge', to: number) {
+    const night = until(this.time(s), 3) < until(this.time(s), to)
     const elapsed = until(this.time(s), to)
     const lit = s.fuel.hearth > 0
     // Nobody feeds the stove by the lake during a night in Kaarna.
@@ -384,7 +388,8 @@ export class Stay {
     this.boots.reset()
     s.lamp = false
     s.stale = true
-    if (place === 'refuge' || to === 9) this.remember(place)
+    // An afternoon nap is not yet a night. A rest past three o'clock is.
+    if (to === 9 || (place === 'refuge' && night)) this.remember(place)
     return elapsed
   }
 }

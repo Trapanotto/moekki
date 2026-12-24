@@ -3,7 +3,7 @@ import { touchControls } from './touch.ts'
 import { fingerWords, verb } from './thumbs.ts'
 import './ui.css'
 import { Grasp } from './grasp.ts'
-import { Course, allKinds, guestbook, landed, lapped, leapt, lines, reply, sign, summary } from './records.ts'
+import { Course, allKinds, guestbook, hutbook, landed, lapped, leapt, lines, reply, sign, stopwatch, summary } from './records.ts'
 import { chapters } from './library.ts'
 import { recall } from './timber.ts'
 import { Stay, bedside, dishes, idea, memories } from './life.ts'
@@ -581,6 +581,7 @@ async function run() {
     noted = note
     toastEnd = player.s.seconds + (note ? 4 : 3.7)
   }
+  const page = 'Im Tagebuch · '
   const written = () => [...player.s.memories, ...stay.notes]
   // Every new page of the diary announces itself with a stroke of the pencil.
   function chronicle() {
@@ -591,7 +592,7 @@ async function run() {
       for (const id of pages)
         if (!known.has(id)) {
           known.add(id)
-          entries.push('Im Tagebuch · ' + titles[id])
+          entries.push(page + titles[id])
           if (id === 'coffee') diaryTip = player.s.seconds + 26
           if (known.size === 10) entries.push('Der Abend füllt sich.')
           if (known.size === 20) entries.push('Du kennst den See nun gut.')
@@ -604,7 +605,17 @@ async function run() {
     const free = toastEnd - (noted ? 0 : 1.6)
     const busy = player.timer > 0 && !player.fishing.active
     if (!entries.length || busy || player.s.seconds < free || player.photo || minimal || grasp.active || stay.black) return
-    toast(entries.shift(), true)
+    // Several pages written at once share one note.
+    const fresh = entries.filter((line) => line.startsWith(page))
+    if (fresh.length > 1 && entries[0].startsWith(page)) {
+      const rest = entries.filter((line) => !line.startsWith(page))
+      const more = fresh.length - 2
+      toast(
+        page + fresh.slice(-2).map((line) => line.slice(page.length)).join(' · ') + (more ? ' · und ' + more + ' mehr' : ''),
+        true,
+      )
+      entries.splice(0, entries.length, ...rest)
+    } else toast(entries.shift(), true)
     audio?.detail('note')
   }
   function inventory() {
@@ -677,7 +688,7 @@ async function run() {
         worded(inventory()) || 'Am Hackklotz vor der Hütte kannst du Holz spalten.'
     }
     if (id === 'reading') turnPage(0)
-    if (id === 'logbook') guests()
+    if (id === 'logbook') guests(player.view.z > 0)
     if (id && id !== 'pack') get('return').focus()
   }
   function turnPage(step: number) {
@@ -704,17 +715,19 @@ async function run() {
     cup()
     if (!player.s.coffee) get('return').focus()
   }
-  function guests() {
+  function guests(hut = false) {
     const today = winter(stay.time(player.s)).day
+    const signed = stay.records.signed === today
+    get('bookTitle').textContent = hut ? 'Hüttenbuch Kaarna' : 'Leuchtturmbuch'
     get('entries').replaceChildren(
-      ...[...guestbook, ...stay.records.log, ...reply(stay.records, today)].map((line) => {
+      ...(hut ? hutbook : [...guestbook, ...stay.records.log, ...reply(stay.records, today)]).map((line) => {
         const row = document.createElement('p')
         row.textContent = line
         return row
       }),
     )
-    get('lines').hidden = stay.records.signed === today
-    get('signed').hidden = !get('lines').hidden
+    get('lines').hidden = hut || signed
+    get('signed').hidden = hut || !signed
   }
   get('nextChapter').onclick = () => turnPage(1)
   get('sipReading').onclick = sipReading
@@ -841,6 +854,24 @@ async function run() {
     grasp.begin(stay, player, 'mouse')
     return true
   }
+  let aside: { z: number; at: number; time: number } | undefined,
+    stuck = 0
+  // Clear the arc of Kaarna's door, then open or close it.
+  function stepAside(dt: number) {
+    if (!aside) return
+    const v = player.view,
+      left = aside.z - aside.at
+    aside.time += dt
+    // Somebody already pressing forward must not undo the step.
+    const z = aside.at + clamp(left, -2.1 * dt, 2.1 * dt)
+    if (v.mode !== 'walk' || aside.time > 1.1 || world.grounds.blocked(v.x, z, player.s)) {
+      aside = undefined
+      toast('Tritt einen Schritt aus dem Türbogen.')
+    } else if (Math.abs(left) < 0.01) {
+      aside = undefined
+      grasp.fixture('door')
+    } else v.z = aside.at = z
+  }
   let rest: 'sleep' | 'refuge' = 'sleep',
     destination = 9
   const fade = get('sleepFade')
@@ -899,6 +930,8 @@ async function run() {
         ? 'Das Boot liegt wieder am Steg. Danke, Nachbar.'
         : weather.density > 0.35
           ? 'Über Nacht ist Schnee gefallen. Deine Spuren sind fort.'
+          : rest === 'refuge'
+            ? 'Rauch steht über Kaarna. Der See liegt still unter dir.'
           : rest === 'sleep' && player.s.fuel.hearth
             ? 'Im Ofen glimmt noch ein Scheit.'
             : weather.cover < 0.45
@@ -962,13 +995,16 @@ async function run() {
           pause('supper')
           return
         }
-      } else if (id === 'logbook') {
+      } else if (id === 'logbook' || id === 'hutbook') {
         pause('logbook')
         return
       } else if (id === 'drawer' || id === 'cupboard' || id === 'door' || id === 'gloves') {
         const v = player.view
-        if (id === 'door' && Math.abs(v.x + 26) < 0.8 && v.z > 87.6 && v.z < 89.29) {
-          toast('Tritt einen Schritt aus dem Türbogen.')
+        // The leaf swings out over the veranda. Whoever stands there takes a
+        // step back first.
+        if (id === 'door' && Math.abs(v.x + 26) < 1 && v.z > 87.38 && v.z < 89.29) {
+          player.stop()
+          aside = { z: v.z > 88.72 ? 89.42 : 87.34, at: v.z, time: 0 }
           return
         }
         grasp.fixture(id)
@@ -1055,6 +1091,7 @@ async function run() {
   get('return').onclick = back
   get('reset').onclick = () => showPanel('restart')
   get('confirm').onclick = () => {
+    aside = undefined
     state = null
     grasp.active = undefined
     stay = new Stay()
@@ -1412,7 +1449,8 @@ async function run() {
       running: fishing.running,
       room: s.fish < 3,
       speed: player.sled.pose.speed,
-      ashore: action.startsWith('An der Insel'),
+      ashore: action.endsWith(' anlegen'),
+      near: v.mode === 'float' && Math.hypot(v.x + 10.25, v.z + 12.74) < 6,
     })
     if (player.photo) {
       touch.update(situation())
@@ -1421,6 +1459,7 @@ async function run() {
     const angling = v.mode === 'pier' || v.mode === 'jetty'
     const extra = player.extraFocus()
     const chance = treeInReach()
+    if (extra === 'logbook') stay.signedToday = stay.records.signed === winter(stay.time(s)).day
     const moving = grasp.active?.kind === 'move' && !!stay.holding
     if (moving && get('toast').textContent) get('toast').textContent = ''
     const action = grasp.active
@@ -1458,6 +1497,8 @@ async function run() {
         ? bindings.text(
             'Mausrad Abstand   ·   Umschalt + Mausrad drehen   ·   Umschalt + E kräftig anstoßen   ·   Q zurück',
           )
+        : hints.checked && v.mode === 'ride' && course.time > 0 && s.seconds >= toastEnd
+          ? 'Durch Moor und Wald   ·   ' + stopwatch(course.time) + (stay.records.lap ? '   ·   Bestzeit ' + stopwatch(stay.records.lap) : '')
         : !hints.checked || angling || s.seconds < toastEnd
           ? ''
           : touch.active && v.mode !== 'walk' && (v.mode !== 'bench' || (s.water > 0 && s.heat >= hot))
@@ -1523,12 +1564,20 @@ async function run() {
           }
           tick(player.s, step, weather.wind)
           player.update(step, optics.movement * 0.01, !!grasp.active)
+          stepAside(step)
           if (player.view.mode === 'walk' && player.view.speed > 0.5) walked += step
           if (player.view.mode === 'ride' && player.photo) {
             // The clock waits for the photographer.
           } else if (player.view.mode === 'ride') {
             const { x, z, speed } = player.sled.pose
             const mark = course.update(x, z, Math.abs(speed), step)
+            // Full throttle against a trunk leads nowhere.
+            stuck = Math.abs(speed) < 0.12 && player.keys.has('KeyW') ? stuck + step : 0
+            if (stuck > 1) {
+              stuck = -5
+              toast('Festgefahren · S halten und zurücksetzen')
+            }
+            if (course.split) toast(course.split + ' · ' + stopwatch(course.time))
             if (mark === 'start') toast('Die Uhr läuft · Durch Moor und Wald')
             else if (mark) {
               toast(lapped(stay.records, mark, x < 0))

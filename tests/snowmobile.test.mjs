@@ -145,6 +145,20 @@ test('a trunk in front of the bonnet throws the sled back and never lets it thro
   assert.ok(m.z > 34)
 })
 
+test('a trail post never stops the sled dead', () => {
+  const { p, m, g } = route()
+  assert.equal(p.sled.restore({ x: 0, z: 44, yaw: 0 }), true)
+  g.scatter(0, 31, 0.21).post = true
+  let slowest = Infinity
+  for (let i = 0; i < 60 * 5 && m.z > 27; i++) {
+    p.sled.advance(1 / 60, 1, 0, false, true)
+    assert.ok(!g.sledBlocked(m.x, m.z, m.yaw, p.s))
+    if (m.z < 33.5) slowest = Math.min(slowest, m.speed)
+  }
+  assert.ok(m.z <= 27, 'passed the post')
+  assert.ok(slowest > 1.5, String(slowest))
+})
+
 test('a trunk at the tip of one ski deflects the sled, which keeps moving', () => {
   for (const x of [-0.55, 0.55]) {
     const { p, m, g } = route()
