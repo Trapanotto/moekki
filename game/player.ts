@@ -385,8 +385,8 @@ export class Player {
   fed = 0
   private comfort = 0
   eat(comfort: number) {
+    this.comfort = this.fed ? Math.max(this.comfort, comfort) : comfort
     this.fed = 300
-    this.comfort = comfort
   }
   private thaw(dt: number) {
     if (!this.chill) return
@@ -756,7 +756,8 @@ export class Player {
       cut || (v.mode === 'float' && Math.hypot(from.x - this.saved.x, from.z - this.saved.z) > 4)
     this.transfer = { from, time: 0, far }
     // Getting up or climbing out never turns the head.
-    const { yaw, pitch, mode } = v
+    const { mode } = v,
+      { yaw, pitch } = from
     Object.assign(v, this.saved)
     if (!cut && mode !== 'float' && mode !== 'ride' && mode !== 'walk') {
       v.yaw = yaw
@@ -939,8 +940,10 @@ export class Player {
     this.yawInput = 0
     const push = Math.hypot(this.stick.x, this.stick.y)
     // On the snowmobile the stick only steers. Its throttle is a button.
-    const h = clamp(k('KeyD') - k('KeyA') + this.stick.x, -1, 1),
-      f = clamp(k('KeyW') - k('KeyS') + (v.mode === 'ride' ? 0 : this.stick.y), -1, 1)
+    // The legs wait until the sleeper is out of bed.
+    const up = Number(!this.rising)
+    const h = up * clamp(k('KeyD') - k('KeyA') + this.stick.x, -1, 1),
+      f = up * clamp(k('KeyW') - k('KeyS') + (v.mode === 'ride' ? 0 : this.stick.y), -1, 1)
     if (v.mode === 'ride') {
       const m = this.sled.pose
       const yaw = m.yaw,
@@ -968,7 +971,7 @@ export class Player {
       let [x, z, yaw] = v.boat
       yaw -= h * dt * 1.23
       v.yaw -= h * dt * 1.23
-      this.turningBack = f ? 0 : Math.max(0, this.turningBack - dt)
+      this.turningBack = Math.max(0, this.turningBack - dt)
       this.drifting = f ? 0 : this.drifting + dt
       this.rowing = approach(this.rowing, f * 2.76, 2.7, dt)
       const nx = x - Math.sin(yaw) * dt * this.rowing,

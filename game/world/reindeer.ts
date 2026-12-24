@@ -948,6 +948,8 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
 
 export function reindeer(scene: Scene, _p: Palette, grounds: Grounds) {
   // Trees, buildings, water and the parked snowmobile are in the way.
+  const others = grounds.solids.length
+  const own = new Set<(typeof grounds.solids)[number]>()
   const free = (x: number, z: number) =>
     !grounds.stone(x, z) &&
     !inHome(x, z, 'cabin', 1.6) &&
@@ -955,10 +957,11 @@ export function reindeer(scene: Scene, _p: Palette, grounds: Grounds) {
     z > shore(x) + 2.5 &&
     Math.hypot(x - pasture.x, z - pasture.z) < 24 &&
     !grounds.vehicle?.contains(x, z) &&
-    !grounds.solids.some((b) => b.w > 0.8 && Math.abs(x - b.x) < b.w / 2 + 0.7 && Math.abs(z - b.z) < b.d / 2 + 0.7)
+    !grounds.solids.some((b) => !own.has(b) && Math.abs(x - b.x) < b.w / 2 + 0.7 && Math.abs(z - b.z) < b.d / 2 + 0.7)
   const move = herd(free),
     cow = animal(scene, grounds, false),
     calf = animal(scene, grounds, true)
+  for (const b of grounds.solids.slice(others)) own.add(b)
   return (
     t: number,
     dt: number,

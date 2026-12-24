@@ -5,6 +5,7 @@ import { isleSnow, radius, signal } from './region.ts'
 import { allKinds, freshRecords, restoreRecords } from './records.ts'
 import { until, winter } from './almanac.ts'
 import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
+import { lumiFull, lumiLit } from './lumi.ts'
 import { BootSnow } from './thaw.ts'
 export const memories = {
   stir: 'Am Herd den Kochlöffel geschwungen',
@@ -30,6 +31,9 @@ export const memories = {
   fox: 'Ein Fuchs auf dem Hof',
   hare: 'Ein Schneehase am Ufer',
   stars: 'Acht Sternbilder über dem See gefunden',
+  tea: 'Tee am Ofen von Kaarna',
+  glow: 'Dampfend aus der Sauna in den Schnee',
+  lumi: 'Eine Lumilyhty im Hof angezündet',
 }
 type Note = keyof typeof memories
 const titles: Record<Slot, string> = {
@@ -93,6 +97,7 @@ export function idea(s: Evening, stay: Stay) {
   if (!stay.notes.includes('logbook')) return 'Rudere zur Insel. Am Leuchtturm liegt ein Buch für Gäste.'
   if (!stay.notes.includes('trail'))
     return 'Fahr mit dem Schneemobil vom Ostufer durch Moor und Wald bis zum Westhang. Am Wegweiser startet die Uhr.'
+  if (!stay.notes.includes('lumi')) return 'Im Hof liegt ein Ring aus Schneebällen. Schichte daraus eine Laterne und zünde die Kerze an.'
   if (!stay.notes.includes('stars'))
     return 'In klaren Nächten stehen acht Sternbilder über dem See. Orion zeigt sich um Mitternacht tief im Süden.'
   return 'Du hast alle Zeit der Welt.'
@@ -126,6 +131,8 @@ export class Stay {
   meal = 0
   served = 0
   walk = 0
+  // Rings of the snow lantern in the yard. One more step lights the candle.
+  lumi = 1
   // The constellation in view, or -1.
   gaze = -1
   // Where the boat was last tied up.
@@ -154,8 +161,8 @@ export class Stay {
     if (!this.notes.includes(k)) this.notes.push(k)
   }
   serialize() {
-    const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag } = this
-    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, swing: true }
+    const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi } = this
+    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, swing: true }
   }
   static restore(raw: unknown, s: Evening) {
     const a = new Stay()
@@ -164,6 +171,7 @@ export class Stay {
     for (const k of ['drawer', 'cupboard', 'door', 'glovesOff'] as const) a[k] = x[k] === true
     a.records = restoreRecords(x.records)
     if (valid(x.lag, s.seconds) && x.lag > 0) a.lag = x.lag
+    if (Number.isInteger(x.lumi) && valid(x.lumi, lumiLit)) a.lumi = Math.max(1, x.lumi)
     if (x.gear === 'ski' || x.gear === 'shoe') a.gear = x.gear
     if ((x.tool === 'axe' || x.tool === 'shovel') && !s.held && !s.lamp) a.tool = x.tool
     if (x.boat === 'isle' || x.boat === 'east') a.boat = x.boat
@@ -257,6 +265,14 @@ export class Stay {
         return this.signedToday ? 'Im Leuchtturmbuch lesen' : 'Ins Leuchtturmbuch schreiben'
       case 'hutbook':
         return 'Im Hüttenbuch blättern'
+      case 'tea':
+        return this.meal ? '' : 'Tee eingießen'
+      case 'lumi':
+        return this.lumi === lumiLit
+          ? 'Kerze löschen'
+          : this.lumi === lumiFull
+            ? 'Kerze anzünden'
+            : 'Schneelaterne · Schneebälle schichten'
       case 'gloves':
         return this.glovesOff ? 'Handschuhe anziehen' : 'Handschuhe ablegen'
       case 'cook':
@@ -408,6 +424,33 @@ export class Stay {
     this.served = served
     return 'Hyvää ruokahalua · Guten Appetit'
   }
+  // The tin in Kaarna is never empty and the pot stands on the stove.
+  tea() {
+    const first = !this.notes.includes('tea')
+    this.remember('tea')
+    this.meal = mealTime
+    this.served = 2
+    return first ? 'Der Tee aus der Dose. Er schmeckt nach Rauch und Johannisbeere.' : 'Heißer Tee. Draußen knackt der Wald.'
+  }
+  stackSnow() {
+    if (this.lumi === lumiLit) {
+      this.lumi = lumiFull
+      return
+    }
+    this.lumi++
+    if (this.lumi < lumiFull) return
+    if (this.lumi === lumiFull) return 'Die Lumilyhty steht. Jetzt fehlt nur noch das Licht.'
+    const first = !this.notes.includes('lumi')
+    this.remember('lumi')
+    return first ? 'Das Licht scheint durch den Schnee. Hyvää joulua.' : undefined
+  }
+  // Heat stored under the skin, from 0 to 1. It steams off in the frost.
+  glow = 0
+  bask(dt: number, heat: number, outside: boolean) {
+    if (heat > 0) this.glow = Math.min(1, this.glow + (dt * heat) / 25)
+    else this.glow = Math.max(0, this.glow - dt / (outside ? 75 : 150))
+    if (outside && this.glow > 0.6 && !this.notes.includes('glow')) this.remember('glow')
+  }
   advance(s: Evening, dt: number, clockRate = 1) {
     this.lag += dt * (1 - clockRate)
     this.meal = Math.max(0, this.meal - dt)
@@ -428,6 +471,7 @@ export class Stay {
     s.radio = 0
     this.spills.length = 0
     this.boots.reset()
+    this.glow = 0
     s.lamp = false
     s.stale = true
     // An afternoon nap is not yet a night. A rest past three o'clock is.

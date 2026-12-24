@@ -1,16 +1,18 @@
+import { lumiFull } from './lumi.ts'
 import type { Player } from './player.ts'
 import type { Stay } from './life.ts'
 import type { Placement } from './physics.ts'
 import type { Slot } from './evening.ts'
 import { type Point, clamp } from './grounds.ts'
 
-export type Fixture = 'drawer' | 'cupboard' | 'door' | 'gloves' | 'stir'
+export type Fixture = 'drawer' | 'cupboard' | 'door' | 'gloves' | 'stir' | 'lumi'
 const fixtureTime: Record<Fixture, number> = {
   drawer: 0.77,
   cupboard: 0.88,
   door: 1.035,
   gloves: 1.52,
   stir: 2.1,
+  lumi: 2.3,
 }
 type Device = 'keyboard' | 'mouse'
 type Interaction = 'move' | 'stow' | 'set' | 'fixture' | 'withdraw'
@@ -210,6 +212,10 @@ export class Grasp {
         } else if (id === 'stir') {
           this.notify(stay.stir(p.s))
           this.sound(id)
+        } else if (id === 'lumi') {
+          const candle = stay.lumi >= lumiFull
+          this.notify(stay.stackSnow())
+          this.sound(id, candle)
         } else {
           stay[id] = !stay[id]
           if (id === 'drawer') stay.remember('drawer')

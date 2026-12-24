@@ -17,6 +17,7 @@ import { durations, envelope, grasp, smooth, type Gesture } from '../gesture.ts'
 import type { Evening } from '../evening.ts'
 import { chopX, chopZ, homes, pitX, pitZ, targets, clamp, type Point } from '../grounds.ts'
 import { Batch, glow, tau, type Palette } from './kit.ts'
+import { helping, mealTime } from '../life.ts'
 import { hands } from './hands.ts'
 import { alignGrip, approachGrip, contactPhase, lampRotation } from './grasp.ts'
 import { coffeeKit } from './coffeeKit.ts'
@@ -262,7 +263,30 @@ export function rituals(
       kettle.quaternion.slerpQuaternions(rest, rotation, pickup)
       kettle.scale.setScalar(1 + (0.573 * rig.scale.x - 1) * pickup)
     }
-    dine(t, meal && !a ? meal.time : 0, meal?.dish ?? 0, sway)
+    const tea = meal?.dish === 2 && !a
+    dine(t, meal && !a && !tea ? meal.time : 0, meal?.dish ?? 0, sway)
+    if (tea && rig.visible) {
+      // Three sips from the enamel mug, held like the coffee.
+      const { count, share } = helping(meal.time)
+      const up = envelope(meal.time / mealTime, 0.13, 0.88),
+        sip = envelope(share, 0.42, 0.62)
+      const wide = Math.max(1, 0.85 / camera.aspect)
+      cup.visible = true
+      cup.position.set(
+        0.139 * clamp(camera.aspect / 1.56, 0.44, 1.23) * (1 - sip) + 0.018 * sip,
+        -0.177 * wide + 0.071 * sip + sway - 0.4 * (1 - up),
+        -0.442 * wide + 0.216 * sip,
+      )
+      cup.rotation.set(0.078 + 0.5 * sip, -0.12 * (1 - sip), 0.013 * Math.sin(t * 2.7))
+      const left = 1 - (Math.max(0, count - 1) + smooth(0.35, 0.6, share)) / 3
+      surface.visible = left > 0.02
+      surface.rotation.x = -cup.rotation.x * 0.68
+      surface.rotation.z = -cup.rotation.z
+      surface.scale.z = 1.013 / Math.cos(surface.rotation.x)
+      surface.position.y = Math.min(-0.039 + 0.078 * left, 0.053 - 0.056 * Math.abs(Math.tan(surface.rotation.x)))
+      steam(t, 0.3 * left)
+      hold(right, t, sip)
+    }
     if (!rig.visible || !v || (meal && !a)) return
     // Until the previous object has cleared the frame, its rig still owns
     // the hands. An already lit lamp or a raised mug stays in the grip.

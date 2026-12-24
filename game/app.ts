@@ -3,7 +3,7 @@ import { touchControls } from './touch.ts'
 import { fingerWords, reports, verb } from './thumbs.ts'
 import './ui.css'
 import { Grasp } from './grasp.ts'
-import { Course, allKinds, allStars, charted, guestbook, hutbook, landed, lapped, leapt, lines, reply, sign, stopwatch, summary } from './records.ts'
+import { Course, allKinds, allStars, charted, guestbook, hutlines, landed, lapped, leapt, lines, reply, sign, stopwatch, summary } from './records.ts'
 import { figures, gazed } from './stars.ts'
 import { chapters } from './library.ts'
 import { forestCabin } from './region.ts'
@@ -276,6 +276,7 @@ async function run() {
       },
     )
   let player: Player = makePlayer()
+  let dripping = 0
   const nearSled = (kind: Burst, power: number, reach: number) => {
     const { x, y, z, yaw } = player.sled.pose
     world.burst(kind, x - Math.sin(yaw) * reach, y, z - Math.cos(yaw) * reach, power, yaw)
@@ -765,7 +766,7 @@ async function run() {
     const signed = stay.records.signed === today
     get('bookTitle').textContent = hut ? 'Hüttenbuch Kaarna' : 'Leuchtturmbuch'
     get('entries').replaceChildren(
-      ...(hut ? hutbook : [...guestbook, ...stay.records.log, ...reply(stay.records, today)]).map((line) => {
+      ...(hut ? hutlines(stay.records, stay.notes) : [...guestbook, ...stay.records.log, ...reply(stay.records, today)]).map((line) => {
         const row = document.createElement('p')
         row.textContent = line
         return row
@@ -993,7 +994,7 @@ async function run() {
     }
   }
   function use(key?: 'sip' | 'lamp' | 'ladle') {
-    if (player.photo || stay.black || stay.digging || stay.chopping || grasp.active) return
+    if (player.photo || stay.black || stay.digging || stay.chopping || player.rising || grasp.active) return
     const id = !key && player.extraFocus()
     if (id) {
       if (id === 'snowmobile') {
@@ -1044,6 +1045,14 @@ async function run() {
           pause('supper')
           return
         }
+      } else if (id === 'tea') {
+        if (stay.meal) return
+        toast(stay.tea())
+        audio?.detail('tea')
+        player.chill = 0
+        player.eat(0.2)
+        save()
+        return
       } else if (id === 'beacon') {
         audio?.detail('locked')
         toast('Abgeschlossen. Der Wärter kommt im Mai wieder.')
@@ -1051,7 +1060,7 @@ async function run() {
       } else if (id === 'logbook' || id === 'hutbook') {
         pause('logbook')
         return
-      } else if (id === 'drawer' || id === 'cupboard' || id === 'door' || id === 'gloves') {
+      } else if (id === 'drawer' || id === 'cupboard' || id === 'door' || id === 'gloves' || id === 'lumi') {
         const v = player.view
         // The leaf swings out over the veranda. Whoever stands there takes a
         // step back first.
@@ -1066,6 +1075,8 @@ async function run() {
       save()
       return
     }
+    // The hands hold a bowl or a mug.
+    if (stay.tool && stay.meal && !key && !player.focus()) return
     if (stay.shovel && !key && !player.focus() && !player.timer && player.view.mode === 'walk') {
       stay.digging = 1
       return
@@ -1531,7 +1542,6 @@ async function run() {
       room: s.fish < 3,
       speed: player.sled.pose.speed,
       ashore: action.endsWith(' anlegen'),
-      near: v.mode === 'float' && Math.hypot(v.x + 10.25, v.z + 12.74) < 6,
     })
     if (player.photo) {
       touch.update(situation())
@@ -1733,6 +1743,19 @@ async function run() {
         save()
       }
       stargaze(dt)
+      if (playing) {
+        const room = roomAt(player.view.x, player.view.z)
+        const hot = room === 'sauna' ? clamp((player.s.heat - 45) / 25, 0, 1) : 0
+        stay.bask(dt, hot, !room && player.view.mode !== 'dip')
+        if (player.view.mode === 'dip') stay.glow = Math.max(0, stay.glow - dt / 40)
+        // Whoever comes out of the lake drips for a while.
+        const before = dripping
+        dripping = player.view.mode === 'dip' ? 6 : Math.max(0, dripping - dt)
+        if (dripping && player.view.mode === 'walk' && Math.floor(before * 5) !== Math.floor(dripping * 5)) {
+          const { x, z } = player.view
+          world.burst('trickle', x, floor(x, z), z, (dripping / 6) ** 2)
+        }
+      }
       if (playing && player.observe(nearby, dt)) {
         save()
       }

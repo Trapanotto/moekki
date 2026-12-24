@@ -1,7 +1,7 @@
 import { Float32BufferAttribute, Geometry, Points, ShaderMaterial, type Scene } from '../engine/index.ts'
 import { sequence, tau } from './kit.ts'
 
-export type Burst = 'chips' | 'crown' | 'powder' | 'splash' | 'drip'
+export type Burst = 'chips' | 'crown' | 'powder' | 'splash' | 'drip' | 'trickle'
 const room = 1400
 
 // One ring of particles for every short event: wood chips, snow that lets
@@ -128,6 +128,14 @@ export function bursts(scene: Scene) {
             puff ? 1.8 : 9,
             puff ? 2.7 : 0.9,
           )
+        }
+      else if (kind === 'trickle')
+        // Lake water runs off arms and hair. Each drop ends on the ground.
+        for (let i = 0; i < 9 * power; i++) {
+          const a = tau * rand(),
+            r = 0.2 + 0.24 * rand(),
+            h = 0.5 + 0.75 * rand()
+          grain(3, [x + r * Math.sin(a), y + h, z + r * Math.cos(a)], [0, 0, 0], Math.sqrt((2 * h) / 9.8), 0.006 + 0.008 * rand(), 9.8, 0.1, 0.24 * rand())
         }
       else
         for (let i = 0; i < (kind === 'splash' ? 110 : 12) * power; i++) {

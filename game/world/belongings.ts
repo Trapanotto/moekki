@@ -24,8 +24,9 @@ import type { Grip } from '../grasp.ts'
 import { forestCabin } from '../region.ts'
 import { restPose, restScale, restRotation } from './carry.ts'
 import { hands, knit, reachingHand } from './hands.ts'
-import { wilderness, cabinBedTarget, cabinBookTarget, cabinDoorTarget } from './wilderness.ts'
+import { wilderness, cabinBedTarget, cabinBookTarget, cabinDoorTarget, cabinPotTarget } from './wilderness.ts'
 import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
+import { lumilyhty } from './lumilyhty.ts'
 import { settledSnow } from './snowbanks.ts'
 import { track } from './snowfield.ts'
 
@@ -41,6 +42,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   const liquids = { coffee: new Liquid('coffee'), water: new Liquid('water') }
   const room = keepsakes(scene, p, world)
   const forest = wilderness(scene, p, world)
+  const lumi = lumilyhty(scene, p, world)
   const entrance: FocusTarget = { id: 'door', pos: cabinDoorTarget(false), half: [0.65, 1.06, 0.06] }
   const drawer: FocusTarget = { id: 'drawer', pos: drawerTarget, half: [0.34, 0.116, 0.114] }
   const cupboard: FocusTarget = { id: 'cupboard', pos: cupboardTarget, half: [0.24, 0.35, 0.1] }
@@ -50,7 +52,9 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     cupboard,
     { id: 'gloves', pos: gloveTarget, half: [0.082, 0.059, 0.155], range: 1.9 },
     entrance,
+    lumi.target,
     { id: 'refuge', pos: cabinBedTarget, half: [0.51, 0.242, 1.13] },
+    { id: 'tea', pos: cabinPotTarget, half: [0.17, 0.14, 0.17] },
     { id: 'hutbook', pos: cabinBookTarget, half: [0.2, 0.05, 0.17] },
   ]
   const base = new Group()
@@ -391,6 +395,8 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     const angle = forest.update(dt, stay.door)
     reach()
     // Circle the spoon below the rim only after the hand reaches the handle.
+    const snowy = lumi.update(t, dt, stay.lumi, view, grasp)
+    if (grasp?.fixture === 'lumi' && view && !photo) reach(snowy, grasp.progress, 'knob', Math.PI)
     const stirring = grasp?.fixture === 'stir'
     const phase = stirring ? clamp((grasp.progress - 0.4) / 0.34, 0, 1) : 0
     const spin = phase * phase * (3 - 2 * phase) * Math.PI * 2
@@ -407,7 +413,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       flow = 0
       swirl = 0
     }
-    if (grasp?.fixture && grasp.fixture !== 'gloves' && grasp.fixture !== 'stir' && view && !photo) {
+    if (grasp?.fixture && grasp.fixture !== 'gloves' && grasp.fixture !== 'stir' && grasp.fixture !== 'lumi' && view && !photo) {
       const f = grasp.fixture
       if (f === 'door') {
         const vx = forestCabin.x + 0.65,
@@ -585,7 +591,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         thigh.position.set(0, 0.194 + 0.366 * Math.cos(shinAngle), 0.015 + 0.366 * Math.sin(shinAngle))
         thigh.rotation.x = thighAngle
       }
-    rig.visible = !!view && !grasp && !!stay.tool && !photo && view.mode === 'walk'
+    rig.visible = !!view && !grasp && !!stay.tool && !stay.meal && !photo && view.mode === 'walk'
     if (!rig.visible) return places
     tool.visible = stay.shovel
     axe.visible = !stay.shovel

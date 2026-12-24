@@ -83,12 +83,20 @@ export const guestbook = [
   '2011 · Wieder hier. Das Licht brennt noch.',
 ]
 // The book on the table in Kaarna. Walkers have left their lines in it.
-export const hutbook = [
+const hutbook = [
   '1969 · Der Ofen zieht gut. Holz liegt hinten.',
   '1981 · Mit Skiern vom See herauf. Zwei Stunden, kein Mensch.',
   '1993 · Zwei Nächte Nebel. Wir haben gelesen.',
   '2007 · Nachts ein Fuchs auf der Veranda. Er hatte es nicht eilig.',
   '2016 · Wer das liest: Tee ist in der Dose.',
+]
+// What you did out here ends up in the hut's book as well.
+export const hutlines = (r: Records, notes: readonly string[]) => [
+  ...hutbook,
+  ...(notes.includes('refuge') ? ['Dieser Winter · Eine Nacht hier geschlafen. Der Ofen zieht immer noch gut.'] : []),
+  ...(notes.includes('tea') ? ['Dieser Winter · Die Teedose ist noch halb voll.'] : []),
+  ...(r.lap ? ['Dieser Winter · Durch Moor und Wald in ' + stopwatch(r.lap) + '. Wer ist schneller?'] : []),
+  ...(r.stars.length ? ['Dieser Winter · Von der Veranda aus ' + (r.stars.length > 1 ? r.stars.length + ' Sternbilder' : 'ein Sternbild') + ' gefunden.'] : []),
 ]
 export const lines = ['Still hier. Genau richtig.', 'Der Kaffee war noch warm.', 'Ich komme wieder.']
 // Somebody reads the first entry and leaves a line below it.

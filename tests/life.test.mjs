@@ -4,6 +4,7 @@ import { arrive } from '../game/evening.ts'
 import { Grounds, floor, eye } from '../game/grounds.ts'
 import { winter, until } from '../game/almanac.ts'
 import { Stay, helping, mealTime } from '../game/life.ts'
+import { hutlines } from '../game/records.ts'
 import { Player } from '../game/player.ts'
 
 function visit(x = 0, z = 24) {
@@ -142,4 +143,25 @@ test('a meal is three spoonfuls, one after the other, within the time set aside 
   }
   assert.deepEqual([...seen], [1, 2, 3])
   assert.equal(last, 4)
+})
+
+test('skin warmed in the sauna steams in the frost and cools down again', () => {
+  const stay = new Stay()
+  for (let i = 0; i < 60 * 30; i++) stay.bask(1 / 60, 1, false)
+  assert.equal(stay.glow, 1)
+  assert.ok(!stay.notes.includes('glow'))
+  stay.bask(1 / 60, 0, true)
+  assert.ok(stay.notes.includes('glow'))
+  for (let i = 0; i < 60 * 80; i++) stay.bask(1 / 60, 0, true)
+  assert.equal(stay.glow, 0)
+})
+test('tea in Kaarna keeps the hands busy, and the hut book remembers the winter', () => {
+  const stay = new Stay()
+  assert.match(stay.tea(), /Dose/)
+  assert.equal(stay.meal, mealTime)
+  assert.equal(stay.label('tea'), '')
+  const before = hutlines(new Stay().records, []).length
+  const lines = hutlines({ ...stay.records, lap: 150, stars: ['a', 'b'] }, ['refuge', 'tea'])
+  assert.equal(lines.length, before + 4)
+  assert.match(lines.at(-1), /2 Sternbilder/)
 })

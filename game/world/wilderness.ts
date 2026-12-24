@@ -22,6 +22,7 @@ const hinge = 0.65,
   front = -d / 2 - 0.043
 export const cabinBedTarget: Point = [x - 1.807, y + 0.531, z + 0.35]
 export const cabinBookTarget: Point = [x + 0.17, y + 0.83, z + 1.454]
+export const cabinPotTarget: Point = [x + 1.629, y + 1.0, z + 1.026]
 export function cabinDoorTarget(open: boolean): Point {
   const a = open ? -1.54 : 0
   return [x + hinge * (1 - Math.cos(a)), y + 1.067, z + front + hinge * Math.sin(a)]
@@ -93,12 +94,13 @@ function lee(b: Batch, p: Palette) {
     b.board(p.black, px, ground(px, 2.3) + 0.86, 2.21, 0.086, 0.07, 0.03, 0.004, 0, -0.09, lean)
   }
   for (const [px, pz, long, yaw] of [
-    [-1.2, 2.22, 2.9, 0],
-    [1.35, 2.24, 2.6, 0],
-    [2.72, 0.7, 2.7, half],
-    [2.7, -0.9, 1.7, half],
-    [-2.72, 0.6, 2.9, half],
-    [-2.7, -1, 1.6, half],
+    // Clear of the inner face of the logs, or the snow lies in the room.
+    [-1.2, 2.46, 2.9, 0],
+    [1.35, 2.47, 2.6, 0],
+    [2.95, 0.7, 2.7, half],
+    [2.94, -0.9, 1.7, half],
+    [-2.95, 0.6, 2.9, half],
+    [-2.94, -1, 1.6, half],
   ])
     drift(b, p, px, ground(px, pz) - 0.06, pz, long, 0.4, 0.27, yaw, 0, px + pz)
 }

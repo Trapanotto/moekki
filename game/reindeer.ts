@@ -152,7 +152,13 @@ export function herd(free: (x: number, z: number) => boolean = () => true) {
       const { x, z, yaw } = way.at(proposed - i * gap)
       const dx = viewer.x - (x + 0.12 * scale * Math.cos(yaw))
       const dz = viewer.z - (z - 0.12 * scale * Math.sin(yaw))
-      return Math.max(Math.abs(dx), Math.abs(dz)) < 0.38 * scale + 0.22
+      // The head reaches well past the shoulders and has a box of its own.
+      const hx = viewer.x - (x + 0.98 * scale * Math.cos(yaw))
+      const hz = viewer.z - (z - 0.98 * scale * Math.sin(yaw))
+      return (
+        Math.max(Math.abs(dx), Math.abs(dz)) < 0.38 * scale + 0.22 ||
+        Math.max(Math.abs(hx), Math.abs(hz)) < 0.25 * scale + 0.24
+      )
     })
     if (blocked) speed = 0
     else distance = proposed

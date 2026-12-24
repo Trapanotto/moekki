@@ -132,7 +132,6 @@ export function touchControls(canvas: HTMLCanvasElement, host: Host) {
       pointer = -1,
       code = '',
       timer = 0,
-      sure = 0,
       startY = 0,
       lastX = 0,
       lastY = 0,
@@ -160,16 +159,6 @@ export function touchControls(canvas: HTMLCanvasElement, host: Host) {
       startY = lastY = e.clientY
       lastX = e.clientX
       fold(false)
-      if (now.confirm && performance.now() > sure) {
-        sure = performance.now() + 3000
-        text.textContent = now.confirm
-        const label = now.label
-        setTimeout(() => {
-          if (now?.label === label) text.textContent = label
-        }, 3000)
-        return
-      }
-      sure = 0
       if (now.act) {
         const act = now.act
         host.act(act)
@@ -212,7 +201,6 @@ export function touchControls(canvas: HTMLCanvasElement, host: Host) {
         el.dataset.code = b.code ?? ''
         use.setAttribute('href', '#' + b.icon)
         text.textContent = b.label
-        sure = 0
       },
     }
     made.set(id, entry)

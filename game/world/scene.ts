@@ -2,12 +2,14 @@ import {
   Color,
   DirectionalLight,
   FogExp2,
+  Group,
   HemisphereLight,
   PerspectiveCamera,
   Renderer,
   Scene,
 } from '../engine/index.ts'
 import { parting } from './woodlight.ts'
+import { vapor } from './hearth.ts'
 import { clamp, Grounds, inHome, start, floor, eye, type Point } from '../grounds.ts'
 import type { Evening, Held, Mode } from '../evening.ts'
 import type { Weather } from '../weather.ts'
@@ -164,6 +166,9 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
   const exhale = breath(scene, camera)
   const dust = motes(scene)
   const bathe = swimmer(camera, materials)
+  const aura = new Group()
+  scene.add(aura)
+  const haze = vapor(aura, [0, 0, 0], 0.62, 0.5, 0xdfe6ee)
   const animate = rituals(camera, materials, yard, house, steamHouse)
   const receiver = cabinRadio(scene, materials)
   const herd = reindeer(scene, materials, grounds)
@@ -381,6 +386,10 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
       action,
     )
     bathe(view, t, dt, photo)
+    // Steam comes off somebody who walks out of the sauna into the frost.
+    const bare = view && !photo && !indoor && view.mode === 'walk' ? stay.glow * Math.min(1, -weather.light.frost / 8) : 0
+    aura.position.set(pos.x - 0.55 * Math.sin(pos.yaw), pos.y - 0.95, pos.z - 0.55 * Math.cos(pos.yaw))
+    haze(t, 0.62 * bare * (1 - 0.7 * Math.min(1, (view?.speed ?? 0) / 3)), weather.wind)
     cast(stay, home(stay, s, t, dt, view, photo, grip, alpha))
     dust(t, pos.x, pos.z, lens.available && optics.shafts)
     exhale(view, dt, weather.wind, photo || (indoor && !(s.warmth < 9 && inHome(pos.x, pos.z, 'cabin'))) || fishing.active || !!action || !fine, s.lamp)

@@ -19,8 +19,6 @@ export type Situation = {
   room: boolean
   speed: number
   ashore: boolean
-  // The home jetty is a few strokes away.
-  near?: boolean
 }
 export type Button = {
   id: string
@@ -31,7 +29,6 @@ export type Button = {
   act?: string
   repeat?: boolean
   lift?: boolean
-  confirm?: string
   // A touch counts as one short press, however long the finger rests.
   brief?: boolean
   tone?: 'warn'
@@ -70,6 +67,7 @@ const verbs: [RegExp, string][] = [
   [/Kanne legen/, 'Einlegen'],
   [/buch schreiben/, 'Eintragen'],
   [/^Weiterschlagen/, 'Schlagen'],
+  [/^Schneelaterne/, 'Schichten'],
   [/See steigen/, 'Aussteigen'],
   [/Insel anlegen/, 'Anlegen'],
 ]
@@ -84,7 +82,7 @@ export function verb(action: string) {
 }
 const pictures: [RegExp, string][] = [
   [/Spalten|Fällen|Schlagen|Entasten/, 'axeIcon'],
-  [/Trinken|Einschenken|Mahlen|Aufsetzen/, 'cupIcon'],
+  [/Trinken|Einschenken|Eingießen|Mahlen|Aufsetzen/, 'cupIcon'],
   [/Anzünden|Nachlegen|Einlegen|Kochen|Umrühren/, 'flameIcon'],
   [/Hinsetzen|Ausruhen|Schlafen/, 'sitIcon'],
   [/Füllen|Baden|Aufguss/, 'dropIcon'],
@@ -153,7 +151,7 @@ export function layout(s: Situation): Button[] {
     return [
       s.ashore
         ? { id: 'main', at: 'main', code: 'KeyE', icon: 'enterIcon', label: 'Anlegen' }
-        : { id: 'home', at: 'c', code: 'KeyE', icon: 'back', label: 'Zum Steg', ...(s.near ? {} : { confirm: 'Sicher?' }) },
+        : { id: 'home', at: 'c', code: 'KeyE', icon: 'back', label: 'Zum Steg' },
     ]
   const word = verb(s.action)
   const use: Button[] = word
@@ -212,6 +210,7 @@ const words: [RegExp, string][] = [
   [/^E · (.*) · X · Ausrüstung$/, '$1'],
   [/ Mit E aufnehmen\.$/, ' Schau hin und tippe auf „Aufnehmen“.'],
   [/ mit E\.$/, '.'],
+  [/^Noch einmal E bringt/, 'Noch einmal tippen bringt'],
   [/Nimm mit X die Axt/, 'Nimm unter „Mehr“ die Axt'],
   [/ · F zum Trinken$/, ''],
   [/Mit F trinkst du einen Schluck\.$/, '„Trinken“ nimmt einen Schluck.'],

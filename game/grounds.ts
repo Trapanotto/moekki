@@ -101,7 +101,7 @@ export function snow(x: number, z: number, relief = 1) {
   // The ground drops away below Kaarna's floor, or fresh snow would rise
   // through the boards.
   const pit = ease(
-    (Math.min(forestCabin.w / 2 - Math.abs(x - forestCabin.x), forestCabin.d / 2 - Math.abs(z - forestCabin.z)) - 0.12) / 0.45,
+    (Math.min(forestCabin.w / 2 - Math.abs(x - forestCabin.x), forestCabin.d / 2 - Math.abs(z - forestCabin.z)) + 0.06) / 0.3,
   )
   const outer =
     hills(x, z, dist) -

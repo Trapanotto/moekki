@@ -528,6 +528,15 @@ export class Soundscape {
         play('pour', 0.31, 0.133, 1.21, 5300, 0.73)
         play('cup', 0.101, 0.744, 0.76)
         break
+      case 'lumi':
+        if (item) play('clink', 0.04, 0, 1.5, 5200, 0.3)
+        else for (const start of [0, 0.19, 0.36, 0.55]) play('puff', 0.085, start, 0.8 + start * 0.3, 2900, 0.5)
+        break
+      case 'tea':
+        play('pour', 0.2, 0.05, 1.5, 6200, 0.5)
+        for (const start of [0.95, 2.1, 3.25]) play('puff', 0.05, start, 1.2, 2600, 0.6)
+        play('cup', 0.12, 4.35, 1.1, 6100)
+        break
       case 'eat':
         play('cup', 0.12, 0.3, 1.21, 6100)
         for (const start of [0.65, 1.8, 2.95]) {
