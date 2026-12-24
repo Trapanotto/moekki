@@ -563,7 +563,7 @@ function fittings(root: Group, b: Batch, p: Palette) {
   const cloth = new Batch()
   drape(p, cloth, 0, 0, 0, 0.493, 0.871, 1.308, p.fabric, p.linen, 0.042)
   const blanket = cloth.finish(root)
-  blanket.position.set(-1.366, 0.606, 1.057)
+  blanket.position.set(-1.336, 0.606, 1.057)
   blanket.rotation.y = Math.PI - 0.041
   b.board(p.smokedLight, 0.131, 0.745, 1.474, 1.774, 0.069, 0.649)
   b.board(p.linen, 0.17, 0.793, 1.454, 0.36, 0.026, 0.285, 0.006, -0.16)

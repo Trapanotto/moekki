@@ -479,7 +479,7 @@ export function heavens(scene: Scene, sky: Texture) {
           ice+=vec3(.2,.26,.3)*cracks*smoothstep(.04,.15,edge);
           ice+=fresnel*(reflections?c:vec3(.033,.066,.111))*.7;
           ice+=vec3(.05,.052,.055)*daylight.x;
-          vec3 powder=(vec3(.3,.41,.575)+vec3(.24,.215,.17)*daylight.x)*(.88+.13*grit+.1*noise(gale*vec2(2.1,7.)));
+          vec3 powder=(vec3(.3,.41,.575)+vec3(.115,.11,.12)*daylight.x)*(.82+.24*grit+.1*noise(gale*vec2(2.1,7.)));
           ice=mix(ice,powder,max(broken,thinSnow));
           result=mix(result,ice+result*.06,slush*.94);
           if(depth>.28&&depth<3.45&&channel>.01){

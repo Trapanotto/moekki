@@ -22,18 +22,20 @@ export function drift(
   for (let i = 0; i < position.count; i++) {
     const a = position.getX(i),
       u = a + seed * 31
-    const edge = Math.min(1, (length * 0.5 - Math.abs(a)) / (r * 1.4))
+    const edge = Math.min(1, (length * 0.5 - Math.abs(a)) / Math.min(length * 0.4, Math.max(r * 1.4, 0.42)))
     const fade = Math.sqrt(Math.max(0, edge * (2 - edge)))
     const mound = 0.896 + 0.12 * Math.sin(2.7 * u) + 0.09 * Math.sin(5.9 * u + 1.3 * Math.sin(1.7 * u)) + 0.03 * Math.cos(12.1 * u)
-    const depth = 1 + 0.16 * Math.cos(3.4 * u) + 0.09 * Math.sin(7.7 * u + Math.cos(2.3 * u))
-    const h = position.getY(i)
+    const depth = 1 + 0.16 * Math.cos(3.4 * u) + 0.09 * Math.sin(7.7 * u + Math.cos(2.3 * u)) + 0.05 * Math.sin(23 * u + 2 * Math.sin(5.1 * u))
+    // Wind and boots flatten the crest.
+    const round = position.getY(i),
+      h = Math.min(round, 0.6) + 0.25 * Math.max(0, round - 0.6)
     position.setXYZ(
       i,
       a,
       height * fade * (mound * h + 0.134 * Math.sin(7 * u) * h * h),
       r * depth * position.getZ(i) * fade,
     )
-    uv.setXY(i, a * 0.56, h * height + position.getZ(i) * r * 0.71)
+    uv.setXY(i, a * 0.56, Math.atan2(position.getZ(i), h * height / r) * r * 0.56)
   }
   g.computeVertexNormals()
   b.add(g, p.snow, x, y, z, 0, yaw, roll)

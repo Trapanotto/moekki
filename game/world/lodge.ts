@@ -134,7 +134,7 @@ function glazing(sauna: boolean) {
     map: tex,
     transparent: true,
     opacity: 0.72,
-    color: sauna ? new Color(2.1, 1.42, 0.92) : new Color(2.92, 1.94, 1.21),
+    color: sauna ? new Color(1.7, 1.2, 0.84) : new Color(2.92, 1.94, 1.21),
     side: FrontSide,
     depthWrite: false,
   })

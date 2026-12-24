@@ -47,7 +47,10 @@ function sheet(w: number, h: number, back: number[], paint: Paint) {
 // one full, one long and thin. The other two cells hold clouds of pine
 // needles under pads of fresh snow.
 function sprays() {
-  return sheet(2048, 512, [142, 150, 163], (c) => {
+  // Painted in units of a 2048 sheet and stored at twice that size, so that
+  // single needles stay thin when a branch hangs in front of the camera.
+  return sheet(4096, 1024, [142, 150, 163], (c) => {
+    c.scale(2, 2)
     const r = sequence(6121)
     const twig = (x: number, y: number, a: number, l: number, w: number, deep: number) => {
       const steps = Math.max(4, Math.round(l / 11))
@@ -108,45 +111,46 @@ function sprays() {
     // gaps between them let the sky through.
     const middle = left + 256
     const tufts: number[][] = []
-    for (let tries = 0; tufts.length < 17 && tries < 900; tries++) {
+    for (let tries = 0; tufts.length < 38 && tries < 2600; tries++) {
       const a = tau * r(),
         d = Math.sqrt(r())
       const x = middle + Math.cos(a) * d * 190,
         y = 268 + Math.sin(a) * d * 122
-      if (tufts.every(([u, v]) => Math.hypot(u - x, (v - y) * 1.35) > 62)) tufts.push([x, y])
+      if (tufts.every(([u, v]) => Math.hypot(u - x, (v - y) * 1.35) > 37)) tufts.push([x, y])
     }
     c.strokeStyle = '#4b3a33'
     for (const [x, y] of tufts) {
       const mx = middle + (x - middle) * 0.45,
         my = 352 + (y - 352) * 0.3
-      c.lineWidth = 5
+      c.lineWidth = 3.4
       c.beginPath()
       c.moveTo(middle, 380)
       c.lineTo(mx, my)
       c.stroke()
-      c.lineWidth = 3
+      c.lineWidth = 1.8
       c.beginPath()
       c.moveTo(mx, my)
-      c.quadraticCurveTo(x, my, x, y + 18)
+      c.quadraticCurveTo(x, my, x, y + 11)
       c.stroke()
     }
     tufts.sort((p, q) => p[1] - q[1])
     for (const [x, y] of tufts) {
-      for (let j = 0; j < 8; j++) {
-        const aim = -Math.PI / 2 + (j / 7 - 0.5) * 4.1 + 0.4 * (r() - 0.5),
-          l = 20 + 17 * r()
-        for (let k = 0; k < 44; k++) {
+      const aged = 0.8 + 0.35 * r()
+      for (let j = 0; j < 7; j++) {
+        const aim = -Math.PI / 2 + (j / 6 - 0.5) * 4.1 + 0.5 * (r() - 0.5),
+          l = 12 + 11 * r()
+        for (let k = 0; k < 40; k++) {
           const t = 0.15 + 0.85 * r(),
             side = k % 2 ? 1 : -1
           const sx = x + Math.cos(aim) * l * t,
-            sy = y + 14 + Math.sin(aim) * l * t * 0.8
+            sy = y + 9 + Math.sin(aim) * l * t * 0.8
           const b = aim + side * (0.16 + 0.62 * r()),
-            n = 15 + 13 * r()
-          const g = (0.42 + 0.6 * r()) * (0.72 + 0.5 * Math.min(1, Math.max(0, (y + 26 - sy) / 44)))
-          // Every fourth needle is white with rime.
-          const pale = (j * 44 + k) % 4 === 0 ? [168, 186, 194] : [88, 112, 80]
+            n = 9 + 8 * r()
+          const g = aged * (0.36 + 0.72 * r()) * (0.72 + 0.5 * Math.min(1, Math.max(0, (y + 17 - sy) / 28)))
+          // Some needles are white with rime, a few have turned yellow.
+          const pale = k % 5 === 0 ? [168, 186, 194] : k % 9 === 0 ? [138, 122, 70] : [88, 112, 80]
           c.strokeStyle = `rgb(${pale.map((v) => Math.round(v * g)).join()})`
-          c.lineWidth = 1.35
+          c.lineWidth = 0.85
           c.beginPath()
           c.moveTo(sx, sy)
           c.lineTo(sx + Math.cos(b) * n, sy + Math.sin(b) * n)
@@ -155,32 +159,33 @@ function sprays() {
       }
       // Snow settles in a few large pillows across neighbouring tufts and
       // leaves the rest green. The second cell carries none at all.
-      if (left > 1024 || tufts.indexOf(tufts.find((t) => t[0] === x && t[1] === y)!) % 3 !== 1) continue
-      const wide = 46 + 44 * r(),
-        high = 13 + 17 * r(),
+      if (left > 1024 || tufts.indexOf(tufts.find((t) => t[0] === x && t[1] === y)!) % 4 !== 1) continue
+      const wide = 34 + 40 * r(),
+        high = 9 + 13 * r(),
         lean = (r() - 0.5) * 14,
         tilt = (r() - 0.5) * 0.4,
         wave = tau * r()
       for (let k = 0; k < 900; k++) {
         const u = r() * 2 - 1
-        const top = high * Math.sqrt(1 - u * u) * (0.78 + 0.22 * Math.sin(u * 7 + wave))
+        const top = high * Math.sqrt(1 - u * u) * (0.62 + 0.24 * Math.sin(u * 6 + wave) + 0.14 * Math.sin(u * 15 + 2 * wave))
         const lift = top * Math.sqrt(k / 900) * (0.75 + 0.25 * r())
         const sag = 4 * u * u + 4 * Math.sin(u * 11 + wave) + 3 * Math.sin(u * 23 + 2 * wave)
         // Blue-grey below, bright along the crown.
         const v = 0.6 + 0.36 * (lift / high) + 0.05 * r()
         c.fillStyle = `rgb(${[230, 240, 252].map((q) => Math.round(q * v)).join()})`
         c.beginPath()
-        c.arc(x + lean + u * wide, y - 4 - lift + sag * (1 - lift / high) + tilt * u * wide, 1.8 + 2.4 * r(), 0, tau)
+        c.arc(x + lean + u * wide, y - 4 - lift + sag * (1 - lift / high) + tilt * u * wide, 1.2 + 1.7 * r(), 0, tau)
         c.fill()
       }
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < 16; k++) {
         const u = r() * 2 - 1,
           sx = x + u * wide,
-          sy = y - 1
-        c.strokeStyle = '#33473a'
+          sy = y - high * 0.5 * r()
+        c.lineWidth = 0.8
+        c.strokeStyle = k % 3 ? '#33473a' : '#7f938c'
         c.beginPath()
         c.moveTo(sx, sy)
-        c.lineTo(sx + u * 9 + 4 * (r() - 0.5), sy - 14 - 12 * r())
+        c.lineTo(sx + u * 7 + 6 * (r() - 0.5), sy - 6 - 9 * r())
         c.stroke()
       }
     }
@@ -555,11 +560,11 @@ export function woods(scene: Scene, p: Palette) {
       if(st.x>.5)diffuseColor.a*=1.+.06*min(lod,4.);
       else{
         // Rimed twigs thin out into a grey haze, they never close to leaves.
-        vec2 fleck=floor(st*vec2(2048.,512.)/11.);
+        vec2 fleck=floor(st*vec2(2048.,512.)/vec2(5.,21.)+vec2(0.,3.*sin(st.x*160.)));
         float gap=fract(sin(dot(fleck,vec2(12.99,78.23)))*4375.85);
         float off=smoothstep(1.,2.8,lod);
-        diffuseColor.a*=mix(1.,.5+.85*gap,off);
-        diffuseColor.rgb*=1.-.14*off;
+        diffuseColor.a*=mix(1.,.2+.95*gap,off);
+        diffuseColor.rgb*=1.-off*(.18+.3*(1.-fract(st.x*4.))+.2*gap);
       }
       // A card seen from its edge smears into scratches. Let it go.
       vec3 face=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
@@ -640,9 +645,9 @@ export function woods(scene: Scene, p: Palette) {
       `/*pigment*/
       vec2 bed=worldSurface.xz;
       vec3 grainy=texture(map,bed*.42).rgb;
-      diffuseColor.rgb=vColor.rgb*vec3(.72,.77,.84)*(.75+.35*grainy);
+      diffuseColor.rgb=vColor.rgb*vec3(.67,.725,.8)*(.75+.35*grainy);
       // The heap runs out into the terrain without an edge.
-      diffuseColor.a=smoothstep(.04,.8,st.x+.35*(texture(map,bed*.31).g-.6));`,
+      diffuseColor.a=smoothstep(.0,1.,st.x+.35*(texture(map,bed*.31).g-.6));`,
     )
   }
   const collar = drift()
@@ -656,7 +661,7 @@ export function woods(scene: Scene, p: Palette) {
         const gx = (snow(x + e, z) - snow(x - e, z)) / (2 * e),
           gz = (snow(x, z + e) - snow(x, z - e)) / (2 * e)
         const m = new Matrix4()
-        m.elements.set([r, gx * r, 0, 0, 0, r, 0, 0, 0, gz * r, r, 0, x, snow(x, z), z, 1])
+        m.elements.set([r, gx * r, 0, 0, 0, r, 0, 0, 0, gz * r, r, 0, x, snow(x, z) + 0.025, z, 1])
         const key = Math.floor(x / 44) + ',' + Math.floor(z / 44)
         if (!cells.has(key)) cells.set(key, [])
         cells.get(key)!.push(m)

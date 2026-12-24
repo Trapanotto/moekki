@@ -478,9 +478,10 @@ export async function grove(
     random()
     if (clear) {
       // A pebble under the snow throws hardly any shade.
-      shadeUnder(x, z, 0.21 + r * 1.5, 0.12 + 0.74 * Math.min(1, r / 0.42) ** 1.5)
-      boulder(stones.at(x, z), p, x, y - r * (r < 0.35 ? 0.42 : 0.26), z, r)
-      edges.rock(x, z, r)
+      shadeUnder(x, z, 0.21 + r * 1.5, 0.05 + 0.81 * Math.min(1, r / 0.42) ** 2)
+      // Smaller stones vanish under half a metre of snow.
+      if (r > 0.29) boulder(stones.at(x, z), p, x, y - r * (r < 0.35 ? 0.42 : 0.26), z, r)
+      if (r > 0.29) edges.rock(x, z, r)
       if (r > 0.45) grounds.add(x, z, r * 1.26, r * 1.04)
     }
     const tuftX = x + r * 0.92

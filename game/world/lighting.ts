@@ -328,12 +328,15 @@ vec3 bounceLight(vec3 p,vec3 n,bool sauna){
   float across=sauna?abs(p.x):min(abs(p.x),abs(p.x-parlourPane));
   float throughPane=exp(-across*.95-abs(p.z+(sauna?1.7:2.7))*.83);
   vec3 sky=vec3(.29,.51,.96) * (.32+.52*min(1.,sunTint.b*.29))+.362*skyLight;
+  // The hot room keeps its lamp colour. By night the lake adds little blue.
+  float day=min(1.,.6*skyLight.b);
+  if(sauna)sky*=mix(.42,1.,day);
   // Snow outside makes the lower portion of the pane an extended source.
   // Bounce this onto the ceiling and sill, retaining the actual sky hue.
   c+=sky*throughPane*(.14+.34*abs(n.y));
   c+=entryLight(vec3(p.x,p.y,(sauna?1.8:2.8)-p.z),vec3(n.xy,-n.z),sauna?doorLight.y:doorLight.x,.58,
     // At night the bulbs under the porch roof outshine the sky at this door.
-    sauna?mix(vec3(.2,.105,.045),sky,min(1.,2.*skyLight.b)):sky);
+    sauna?mix(vec3(.2,.105,.045),sky,day):sky);
   if(sauna){
     c+=vec3(.15,.078,.03);
     float high=segmentDistance(p-vec3(1.97,1.396,-.12),1.32);

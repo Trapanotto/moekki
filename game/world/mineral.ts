@@ -91,7 +91,7 @@ ${s.fragmentShader}`
       float cover=smoothstep(.34,.6,ledge+.5*rubble+.42*(texel.g-.5)+.3*(crumbs.r-.62));
       // Lichen, rime in the pits, and a paler, frosted upper edge.
       vec3 stone=texel.rgb*vec3(1.42,1.45,1.5)*(.72+.75*(rubble+.5))+vec3(.05,.058,.07)*vColor.r;
-      diffuseColor.rgb=mix(stone,vec3(.72,.81,.93)*(.5+.34*crumbs.g+.24*soft),cover);`,
+      diffuseColor.rgb=mix(stone,vec3(.5,.585,.72)*(.5+.34*crumbs.g+.24*soft),cover);`,
       )
       .replace('/*finish*/', '/*finish*/\n vec3 facet=cross(dFdx(worldSurface),dFdy(worldSurface));\n facet*=sign(dot(facet,worldNormal))*inversesqrt(max(1.e-20,dot(facet,facet)));\n surfaceNormal=normalize(surfaceNormal+.4*max(0.,1.-vColor.r)*(facet-normalize(worldNormal)));\n grain=mix(grain,.97,cover);\n float lumps=cover*(.012*crumbs.g+.06*soft);\n surfaceNormal=raisedNormal(normalize(mix(surfaceNormal,normalize(worldNormal),.9*cover)),vec2(dFdx(lumps),dFdy(lumps)),.43);')
   }

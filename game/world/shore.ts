@@ -400,8 +400,14 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
     }
   }
   for (const end of [-1, 1]) {
-    drift(b, p, dockX + end * 0.997, 0.362, -9.646, 8.969, 0.174, 0.078, half, 0, end)
-    for (let j = 0; j < 8; j++)
+    // Boots have broken the bank in places.
+    for (const [at, long] of [
+      [-6.63, 2.9],
+      [-9.75, 2.75],
+      [-12.68, 2.6],
+    ])
+      drift(b, p, dockX + end * 0.997, 0.362, at - 0.12 * end, long, 0.16, 0.085, half, 0, end + at)
+    for (let j = 0; j < 8; j += 3)
       drift(
         b,
         p,

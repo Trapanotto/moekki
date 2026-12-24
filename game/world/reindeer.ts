@@ -806,7 +806,7 @@ function animal(scene: Scene, grounds: Grounds, calf: boolean) {
     const base = snow(x, z)
     space.x = x + 0.12 * cos * scale
     space.z = z - 0.12 * sin * scale
-    mesh.position.set(x, base, z)
+    mesh.position.set(x, base - 0.035 * scale, z)
     mesh.rotation.y = yaw
     const dx = viewer.x - x,
       dz = viewer.z - z,

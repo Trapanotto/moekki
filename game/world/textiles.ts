@@ -80,7 +80,8 @@ export function drape(
     const q = Math.max(0, fall) / Math.max(0.001, length - span)
     const a = Math.min(half, Math.max(0, fall / depth))
     const waves = 0.6 * Math.sin(24 * v + 1.5 * q) + 0.4 * Math.sin(37 * v - 0.3 + q) + 0.3 * Math.cos(53 * v)
-    const crease = waves * (0.004 + q * 0.028) + Math.sin(12 * v + 5 * u) * 0.005
+    // Folds hang outwards. Inwards the cloth rests against the bed frame.
+    const crease = Math.max(-0.25, waves) * (0.004 + q * 0.028) + Math.sin(12 * v + 5 * u) * 0.005
     return [
       x + Math.max(0, -fall) - (depth + crease) * Math.sin(a) - q * 0.023,
       y +
