@@ -1,13 +1,13 @@
 import { type Anchor, type Evening, type Slot, bank, cosy, nightFire, rackSize, slots, tick } from './evening.ts'
 import { type Berth, type Player, type TravelMode } from './player.ts'
-import { floor, eye, homes, type Point, type FocusTarget } from './grounds.ts'
+import { floor, eye, himmeliTarget, homes, type Point, type FocusTarget } from './grounds.ts'
 import { callAt, visits } from './village.ts'
 import { chat, houseAt, houseOf, inward, personAt, plans, swing, thingAt, visiting } from './interiors.ts'
 import { isleSnow, offing, radius, signal, village, within } from './region.ts'
 import { allKinds, freshRecords, restoreRecords } from './records.ts'
 import { until, winter } from './almanac.ts'
 import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
-import { type Ledger, carry, freight, job, later, restoreLedger } from './errands.ts'
+import { type Errand, type Ledger, carry, freight, job, later, restoreLedger } from './errands.ts'
 import { lumiFull, lumiLit } from './lumi.ts'
 import { lights, places, vigil, vigilTarget } from './graveyard.ts'
 import { BootSnow } from './thaw.ts'
@@ -58,6 +58,7 @@ export const memories = {
   pair: 'Wollsocken von Kaisa',
   vigil: 'Eine Kerze auf dem Friedhof von Koskela',
   snowball: 'Eine Schneeballschlacht mit Niilo',
+  gift: 'Joulupukkis Himmeli in der Hütte aufgehängt',
 }
 type Note = keyof typeof memories
 const farmhands: Note[] = ['niemela', 'aho', 'rantala']
@@ -68,6 +69,8 @@ const titles: Record<Slot, string> = {
   lamp: 'Laterne',
 }
 export const mealTime = 4.7
+export type Pass = { thing: Errand['thing'] | 'candle'; give: boolean; time: number }
+export const passing = 1.5
 // Which of the three spoonfuls is on its way, and how far it has come.
 export function helping(time: number) {
   const t = Math.max(0, time - 0.65) / 1.15
@@ -84,6 +87,7 @@ export const points: FocusTarget[] = [
   { id: 'beacon', pos: [signal.x, isleSnow(signal.x, signal.z) + 1.25, signal.z + 1.28], half: [0.36, 0.8, 0.1] },
   { id: 'logbook', pos: [signal.x + 0.62, isleSnow(signal.x, signal.z) + 1.3, signal.z + 1.19], half: [0.24, 0.24, 0.13] },
   vigilTarget,
+  himmeliTarget,
   ...visits,
 ]
 // What the thermometer and the stove promise for the night.
@@ -165,6 +169,7 @@ export class Stay {
   remind() {
     if (this.vigil >= places.length) return 'Sechs kleine Flammen stehen nebeneinander. Der Wind geht über die Mauer hinweg.'
     this.vigil++
+    this.pass = { thing: 'candle', give: true, time: 0 }
     this.remember('vigil')
     vigil.now = this.vigil
     return this.vigil === 1
@@ -321,6 +326,8 @@ export class Stay {
         return 'Leuchtturm öffnen'
       case 'vigil':
         return this.vigil < places.length ? 'Eine Kerze anzünden' : 'Innehalten'
+      case 'himmeli':
+        return this.errands.gift === 3 ? 'Das Himmeli anstoßen' : ''
       case 'logbook':
         return this.signedToday ? 'Im Leuchtturmbuch lesen' : 'Ins Leuchtturmbuch schreiben'
       case 'hutbook':
@@ -405,9 +412,12 @@ export class Stay {
     const line = carry(this.errands, found)
     if (personAt(id)) Object.assign(chat, { id, left: 5 })
     const done = this.errands[errand.id] === 3
+    if (next > 1) this.pass = { thing: errand.thing, give: next === 3, time: 0 }
     if (done && errand.note) this.remember(errand.note as Note)
     return { line, sound: next === 1 ? '' : errand.sound, warm: done && next === 3 ? errand.warm : undefined }
   }
+  // Something changes hands: what, which way, and for how long already.
+  pass?: Pass
   // Seconds of the hymn still to come.
   hymn = 0
   play() {

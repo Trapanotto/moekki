@@ -745,6 +745,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
   scene.add(crate)
   let invited = false
   const roomlamps = [0, 1, 2].map(() => light(scene, 0, -60, 0, 0, 9, 0xffb878))
+  let hush = 0
   let shown: Home | undefined,
     before = 0
   function indoors(t: number, dt: number, x: number, y: number, z: number, weather: Weather) {
@@ -790,9 +791,11 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       shown = now
       lodging.set(now?.plan)
     }
+    // While the hymn runs, the lamps of the church step back.
+    hush += (Number(chat.hymn) - hush) * (1 - Math.exp(-dt * 0.9))
     roomlamps.forEach((l, i) => {
       const at = now?.plan.lights[i]
-      l.intensity = at ? (now.plan.style === 'church' ? 20 : now.plan.style === 'sauna' ? 6 : now.plan.style === 'cafe' ? 9 : 12) * (1 + 0.012 * Math.sin(t * 7 + i * 2)) : 0
+      l.intensity = at ? (now.plan.style === 'church' ? 20 - 9 * hush : now.plan.style === 'sauna' ? 6 : now.plan.style === 'cafe' ? 9 : 12) * (1 + 0.012 * Math.sin(t * 7 + i * 2)) : 0
       if (!at) return
       const h = now.plan.house
       const [a, b] = outward(h, at[0], at[2])

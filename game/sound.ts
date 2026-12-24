@@ -606,6 +606,9 @@ export class Soundscape {
         play('puff', 0.27, 0.16, 1.4, 6200, 0.5)
         play('shut', 0.28, 0.32, 1.7, 2600, 0.3)
         break
+      case 'peal':
+        this.toll(0.1, 620)
+        break
       case 'bell':
         this.toll()
         break
@@ -631,6 +634,9 @@ export class Soundscape {
         play('clink', 0.152, 0, 0.87, 7500)
         play('pour', 0.31, 0.133, 1.21, 5300, 0.73)
         play('cup', 0.101, 0.744, 0.76)
+        break
+      case 'straw':
+        for (let i = 0; i < 7; i++) play('latch', 0.045 - 0.004 * i, i * 0.09 + 0.03 * Math.random(), 2.5 + Math.random(), 9000, 0.2, 0.1)
         break
       case 'ring':
         // A thumb bell strikes twice, once each way.
@@ -758,7 +764,8 @@ export class Soundscape {
   }
   // Four strokes from the tower, heard through the boards of its floor.
   private bell?: AudioBuffer
-  private toll() {
+  // From far away only the hum arrives.
+  private toll(loud = 0.72, dark = 2600) {
     const c = this.ctx
     if (!this.bell) {
       const data = bronze(c.sampleRate)
@@ -770,8 +777,8 @@ export class Soundscape {
         gain = c.createGain(),
         floor = c.createBiquadFilter()
       source.buffer = this.bell
-      floor.frequency.value = 2600
-      gain.gain.value = 0.72 - 0.05 * i
+      floor.frequency.value = dark
+      gain.gain.value = loud * (1 - 0.07 * i)
       source.connect(floor).connect(gain).connect(this.effects)
       source.onended = () => {
         this.pending.delete(source)

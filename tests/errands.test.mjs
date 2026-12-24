@@ -95,3 +95,18 @@ test('whoever walks the street keeps to open ground', () => {
   assert.ok(santa.hours[1] - santa.hours[0] > 4)
   for (const { path } of street) for (const [x, z] of path) assert.ok(within(x, z) && snow(x, z) > 0)
 })
+test('Joulupukki has a parcel for the hut, and it is seen changing hands', () => {
+  const stay = new Stay()
+  const him = 'guest-street-' + street.findIndex((s) => s.name === 'Joulupukki')
+  talk(stay, him)
+  assert.match(talk(stay, him).line, /Namen/)
+  assert.equal(stay.label('himmeli'), '')
+  stay.pass = undefined
+  talk(stay, him)
+  assert.deepEqual([stay.pass.thing, stay.pass.give], ['gift', false])
+  assert.match(stay.label('himmeli'), /auspacken/)
+  stay.favour('himmeli')
+  assert.equal(stay.pass.give, true)
+  assert.ok(stay.notes.includes('gift'))
+  assert.match(stay.label('himmeli'), /anstoßen/)
+})

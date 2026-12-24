@@ -61,8 +61,8 @@ export function parcels(wool: (color: string) => Mat) {
     b.add(tube(0.52, 0.67, 0.001), cuff, 0, 0, 0)
     b.add(tube(0.9, 1, 0.001), cuff, 0, 0, 0)
   }
-  const box = (b: Batch, w: number, h: number, d: number, string: Mat) => {
-    b.board(paper, 0, h / 2, 0, w, h, d, 0.006)
+  const box = (b: Batch, w: number, h: number, d: number, string: Mat, wrap: Mat = paper) => {
+    b.board(wrap, 0, h / 2, 0, w, h, d, 0.006)
     b.board(string, 0, h / 2, 0, 0.012, h + 0.005, d + 0.005, 0.002)
     b.board(string, 0, h / 2, 0, w + 0.005, h + 0.005, 0.012, 0.002)
     // A bow with two loops and a label on a thread.
@@ -84,6 +84,7 @@ export function parcels(wool: (color: string) => Mat) {
       b.oval(red, 0, 0.0075, 0.012, 0.013, 0.003, 0.013, 14)
     } else if (kind === 'parcel') box(b, 0.3, 0.17, 0.22, red)
     else if (kind === 'crate') box(b, 0.52, 0.38, 0.4, plain('#d9ccb0'))
+    else if (kind === 'gift') box(b, 0.2, 0.2, 0.2, white, red)
     else if (kind === 'bone') {
       b.stick(white, [-0.09, 0.024, 0], [0.09, 0.024, 0.01], 0.016, 0.016, 12)
       for (const s of [-1, 1]) for (const v of [-1, 1]) b.oval(white, s * 0.1, 0.025, 0.005 + s * 0.005 + v * 0.02, 0.025, 0.023, 0.024, 14)
@@ -117,6 +118,7 @@ const spots: Record<string, [Spot | undefined, Spot | undefined]> = {
     { house: 'rantala', piece: 'table', u: 0.7, v: 0, turn: 1.45 },
   ],
   crate: [{ house: 'post', piece: 'till', u: 1.72, v: 0.62, y: 0, turn: -0.2 }, undefined],
+  gift: [undefined, undefined],
   pair: [{ house: 'salo', piece: 'table', u: -0.7, v: 0, turn: 1.75 }, undefined],
 }
 // Lay everything out in a furnished house. The result shows what is there now.

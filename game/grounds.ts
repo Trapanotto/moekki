@@ -22,6 +22,8 @@ export const homes = {
   cabin: { x: 5.4, z: 0, w: 9.2, d: 5.6, h: 2.88, floor: 0.54, door: -1.4 },
   sauna: { x: -12.8, z: -2.4, w: 4.4, d: 3.6, h: 2.43, floor: 0.44, door: 0 },
 }
+// The hook in the beam of the lake cabin, where a himmeli may hang.
+export const himmeliTarget: FocusTarget = { id: 'himmeli', pos: [5.2, 2.5, 0.5], half: [0.24, 0.32, 0.24] }
 // Middle of the parlour windows, east of the cabin door.
 export const parlourX = 4.45
 // Trees leave a gap between the parlour window and the lake.

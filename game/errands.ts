@@ -1,6 +1,7 @@
 // Small favours for the people of Koskela. Somebody asks, the visitor pockets
 // the thing and brings it to somebody else. The rules, the labels, the map and
 // the things on the tables all read this list.
+import { himmeliTarget } from './grounds.ts'
 import { signal, type XZ } from './region.ts'
 import { houses, letterbox } from './village.ts'
 
@@ -10,7 +11,7 @@ export type Errand = {
   id: string
   // What travels, as the diary calls it.
   item: string
-  thing: 'letter' | 'parcel' | 'crate' | 'socks' | 'bone' | 'pair'
+  thing: 'letter' | 'parcel' | 'crate' | 'socks' | 'bone' | 'pair' | 'gift'
   // Who hands it over and who or what receives it, by the name of the target.
   from: string
   to: string
@@ -121,6 +122,24 @@ export const errands: Errand[] = [
     where: 'mit dem Boot zum Leuchtturm auf der Leuchtfeuerinsel',
     place: [signal.x, signal.z],
     note: 'crate',
+    sound: 'pickup',
+  },
+  {
+    id: 'gift',
+    item: 'Päckchen von Joulupukki',
+    thing: 'gift',
+    from: 'guest-street-3',
+    to: 'himmeli',
+    ask: 'Joulupukki · „Warte. Ganz unten im Sack liegt noch etwas mit deinem Namen.“',
+    take: 'Das Päckchen annehmen',
+    taken: 'Joulupukki · „Aufgemacht wird zu Hause. Häng es an den Haken am Deckenbalken. Hyvää joulua!“',
+    give: 'Das Päckchen auspacken und aufhängen',
+    thanks: 'Ein Himmeli aus Roggenhalmen. Es dreht sich, sobald jemand die Tür aufmacht.',
+    later: 'Joulupukki · „Hängt es? Gut. Mehr Stroh braucht ein Haus an Weihnachten nicht.“',
+    where: 'nach Hause, an den Haken am Deckenbalken der Hütte',
+    place: [himmeliTarget.pos[0], himmeliTarget.pos[2]],
+    note: 'gift',
+    warm: 0.2,
     sound: 'pickup',
   },
   {

@@ -59,7 +59,11 @@ export function graveyard(scene: Scene, p: Palette, set: Set) {
   const rnd = sequence(733)
   const b = new Batch()
   // Dark polished granite. The letters are cut in and gilded.
-  const stone = '#2c2d30'
+  // Some families chose the grey of the bedrock, some the red of Vehmaa.
+  const stone = '#2c2d30',
+    grey = '#6d6f72',
+    red = '#6a3a33'
+  const tones = graves.map((g, i) => (g.shape === 'cross' ? stone : [stone, grey, stone, red, grey, stone, stone][(i * 3 + 1) % 7]))
   const cols = 4,
     rows = 5
   const letters = painted(1024, 1024, (c) => {
@@ -70,7 +74,9 @@ export function graveyard(scene: Scene, p: Palette, set: Set) {
       const x = ((i % cols) + 0.5) * 256,
         y = Math.floor(i / cols) * 204.8
       const last = i === graves.length
-      c.fillStyle = '#cfae6a'
+      c.fillStyle = tones[i] ?? stone
+      c.fillRect(x - 128, y, 256, 204.8)
+      c.fillStyle = tones[i] === grey ? '#17181a' : '#cfae6a'
       c.font = `${last ? 36 : 40}px Georgia`
       c.fillText(name[0], x, y + 62, 226)
       c.font = `${last ? 36 : 27}px Georgia`
@@ -80,7 +86,8 @@ export function graveyard(scene: Scene, p: Palette, set: Set) {
     })
   })
   letters.anisotropy = 8
-  const polished = new SurfaceMaterial({ color: stone, roughness: 0.42 }),
+  const granite = new Map([stone, grey, red].map((color) => [color, new SurfaceMaterial({ color, roughness: color === stone ? 0.42 : 0.6 })]))
+  const black = granite.get(stone)!,
     engraved = new SurfaceMaterial({ map: letters, roughness: 0.34 })
   const plate = (into: Batch, i: number, w: number, h: number, y: number, z: number) => {
     const g = new PlaneGeometry(w, h),
@@ -162,6 +169,7 @@ export function graveyard(scene: Scene, p: Palette, set: Set) {
     const s = new Batch(),
       y = snow(g.x, g.z) - 0.1
     const { w, h } = g
+    const polished = granite.get(tones[i])!
     if (g.shape === 'slab') {
       s.board(p.fieldstone, 0, 0.04, 0, w + 0.16, 0.2, 0.34, 0.02)
       s.board(polished, 0, 0.12 + h / 2, 0, w, h, 0.15, 0.018)
@@ -190,6 +198,8 @@ export function graveyard(scene: Scene, p: Palette, set: Set) {
       for (const e of [-1, 1]) s.board(p.snow, e * (w / 4 + 0.03), h * 0.72 + 0.175, 0.004, w / 2 - 0.07, 0.06, 0.062, 0.025)
     }
     drift(s, p, 0.03, 0.03, -0.04, w + 0.75, 0.42, 0.15, 0, 0, i * 0.7 + 1)
+    // The wind has laid snow over one end of the plinth.
+    if (i % 3) drift(s, p, (i % 2 ? 1 : -1) * w * 0.42, 0.05, 0.15, 0.55, 0.4, 0.13, 0, 0, i * 1.3)
     set(b, s, g.x, y, g.z, facing + 0.05 * (rnd() - 0.5))
     for (const c of g.candles) {
       candle(b, c.x, c.z, c.kind)
@@ -200,6 +210,7 @@ export function graveyard(scene: Scene, p: Palette, set: Set) {
   {
     const { x, z, w, h } = memorial,
       s = new Batch(),
+      polished = black,
       y = snow(x, z) - 0.08
     s.board(p.fieldstone, 0, 0.06, 0, w + 0.4, 0.3, 0.62, 0.03)
     s.board(polished, 0, 0.2 + h / 2, 0, w, h, 0.24, 0.02)
@@ -232,6 +243,62 @@ export function graveyard(scene: Scene, p: Palette, set: Set) {
       b.pole(p.white, x + r * Math.sin(a), y + 0.13, z + r * Math.cos(a), 0.034, 0.16)
       b.pole(p.brass, x + r * Math.sin(a), y + 0.215, z + r * Math.cos(a), 0.037, 0.012)
     }
+  }
+  // Everybody has walked from the aisle to the graves they know.
+  {
+    const pos: number[] = [],
+      uv: number[] = [],
+      index: number[] = []
+    let left = false
+    const walk = (way: [number, number][]) => {
+      for (let i = 1; i < way.length; i++) {
+        const [x0, z0] = way[i - 1],
+          [x1, z1] = way[i]
+        const long = Math.hypot(x1 - x0, z1 - z0),
+          a = Math.atan2(x1 - x0, z1 - z0)
+        for (let d = 0.2; d < long; d += 0.52 + 0.12 * rnd()) {
+          left = !left
+          const off = (left ? 0.1 : -0.1) + 0.05 * (rnd() - 0.5),
+            turn = a + (left ? 0.13 : -0.13) + 0.2 * (rnd() - 0.5)
+          const x = x0 + ((x1 - x0) * d) / long + off * Math.cos(a),
+            z = z0 + ((z1 - z0) * d) / long - off * Math.sin(a)
+          const first = pos.length / 3
+          for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+            const px = x + 0.062 * u * Math.cos(turn) + 0.155 * v * Math.sin(turn),
+              pz = z - 0.062 * u * Math.sin(turn) + 0.155 * v * Math.cos(turn)
+            pos.push(px, snow(px, pz) + 0.014, pz)
+            uv.push(left ? (u + 1) / 2 : (1 - u) / 2, (v + 1) / 2)
+          }
+          index.push(first, first + 2, first + 1, first + 1, first + 2, first + 3)
+        }
+      }
+    }
+    for (const g of graves) {
+      const x = g.x - 0.85 - 0.15 * rnd(),
+        from: [number, number] = [x - 0.6 + 0.4 * rnd(), yard.aisle + Math.sign(g.z - yard.aisle) * 0.5]
+      walk([from, [x, g.z - Math.sign(g.z - yard.aisle) * 0.5], [x + 0.16, g.z]])
+      if (rnd() < 0.6) walk([[x + 0.05, g.z], [x - 0.35, g.z - Math.sign(g.z - yard.aisle) * 0.9], [from[0] - 0.5, from[1]]])
+    }
+    for (let i = 0; i < 5; i++) {
+      const z = yard.aisle + (rnd() - 0.5) * 1.5
+      walk([[lychgate.x + 0.6, lychgate.z + (rnd() - 0.5) * 0.7], [240 + 2 * rnd(), z], [memorial.x - 2 - 0.5 * rnd(), z + 0.6 * (rnd() - 0.5)]])
+    }
+    const g = new Geometry()
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
+    g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2))
+    g.setIndex(index)
+    g.computeVertexNormals()
+    const sole = painted(64, 128, (c) => {
+      c.filter = 'blur(2.5px)'
+      c.fillStyle = 'rgba(255,255,255,.95)'
+      c.beginPath()
+      c.ellipse(34, 42, 17, 33, 0.08, 0, 7)
+      c.ellipse(30, 104, 13, 16, 0, 0, 7)
+      c.fill()
+    })
+    const print = new Mesh(g, new UnlitMaterial({ map: sole, color: new Color(0.03, 0.05, 0.11), transparent: true, opacity: 0.42, depthWrite: false }))
+    print.renderOrder = 1
+    root.add(print)
   }
   // The wall of field stones under its cap of snow.
   for (const [a, c, d, e] of walls) {
@@ -331,7 +398,7 @@ export function graveyard(scene: Scene, p: Palette, set: Set) {
     // Each third of the flames wavers in its own time.
     sheen.forEach((m, i) => {
       const breath = 1 + 0.05 * Math.sin(t * (5.1 + i) + i * 2) + 0.04 * Math.sin(t * (11.3 - 2 * i) + i)
-      m.opacity = (0.1 + 0.5 * night) * breath
+      m.opacity = (0.2 + 0.4 * night) * breath
     })
     sparks.material.opacity = 0.2 + 0.34 * night
     const burn = 1.1 + 0.9 * night

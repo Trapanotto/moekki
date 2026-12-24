@@ -12,7 +12,8 @@ import { agenda, carried as errandsOut } from './errands.ts'
 import { places } from './graveyard.ts'
 import { refusal } from './snowball.ts'
 import { streetTargets } from './interiors.ts'
-import { Stay, bedside, dishes, idea, memories } from './life.ts'
+import { nudge } from './world/himmeli.ts'
+import { Stay, bedside, dishes, idea, memories, passing } from './life.ts'
 import { winter } from './almanac.ts'
 import { monitor, Resolution, FrameClock } from './budget.ts'
 import { factoryOptics, type Optics } from './camera.ts'
@@ -236,6 +237,7 @@ async function run() {
     soaked = false,
     tingled = false,
     tipEnd = 0,
+    tolled = false,
     frameTime = 0,
     accumulator = 0,
     lastSave = 0,
@@ -1016,6 +1018,7 @@ async function run() {
   }
   function advanceStay(dt: number) {
     battle(dt)
+    if (stay.pass && (stay.pass.time += dt) >= passing) stay.pass = undefined
     const v = player.view
     player.woollen = stay.woollen
     const singing = stay.hymn > 0.1
@@ -1167,6 +1170,11 @@ async function run() {
         if (stay.vigil < places.length) audio?.detail('candle')
         toast(stay.remind())
         save()
+        return
+      } else if (id === 'himmeli') {
+        nudge()
+        audio?.detail('straw')
+        toast('Die Halme klappern leise und drehen sich.')
         return
       } else if (id === 'beacon') {
         audio?.detail('locked')
@@ -1647,6 +1655,12 @@ async function run() {
     if (player.view.x > 168 && !stay.notes.includes('koskela')) {
       stay.remember('koskela')
       toast('Koskela · Im Café brennt Licht, und die Kirche steht am Ende der Straße.')
+    }
+    // The bells of the Christmas peace carry over the lake on the first evening.
+    if (!tolled && s.seconds > 95 && s.seconds < 900 && !stay.notes.includes('koskela') && player.view.x < 60 && player.view.mode === 'walk' && !player.focus() && !player.timer) {
+      tolled = true
+      audio?.detail('peal')
+      toast('Von Osten läutet es über den See. In Koskela beginnt der Weihnachtsfriede.')
     }
     const tip = diaryTip || (s.memories.length < 5 ? tipEnd + 170 : 0)
     if (s.seconds < tip && s.seconds > tip - 20)

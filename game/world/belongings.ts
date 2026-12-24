@@ -1,6 +1,7 @@
 import { streetTargets, visiting, within } from '../interiors.ts'
 import { smooth } from '../gesture.ts'
 import {
+  Color,
   DoubleSide,
   Group,
   PlaneGeometry,
@@ -12,8 +13,10 @@ import {
 } from '../engine/index.ts'
 import type { Evening } from '../evening.ts'
 import type { View } from './scene.ts'
-import { type FocusTarget, type Grounds, floor, deckHeight, clamp , type Point } from '../grounds.ts'
-import { Stay, points } from '../life.ts'
+import { type FocusTarget, type Grounds, floor, deckHeight, clamp, himmeliTarget, type Point } from '../grounds.ts'
+import { outward, plans } from '../interiors.ts'
+import { sill } from '../village.ts'
+import { Stay, passing, points, type Pass } from '../life.ts'
 import { Batch, type Palette, plain, light, sequence } from './kit.ts'
 import { coffee, bucket, firewood } from './carry.ts'
 import { stormlight } from './stormlight.ts'
@@ -32,6 +35,7 @@ import { snowballs } from './snowballs.ts'
 import { pressing, throwing } from '../snowball.ts'
 import { parcels } from './freight.ts'
 import { Step, errands, freight } from '../errands.ts'
+import { himmeli } from './himmeli.ts'
 import { kick, kickSled, lacquer } from './kicksled.ts'
 import { wilderness, cabinBedTarget, cabinBookTarget, cabinDoorTarget, cabinPotTarget } from './wilderness.ts'
 import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
@@ -255,12 +259,25 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     .filter((e) => e.thing !== 'letter' && e.thing !== 'pair')
     .map((e) => {
       const g = wrap(e.thing)
-      const spot = { crate: [0, -0.82, 0.05], parcel: [0, -0.8, -0.12], socks: [-0.05, -0.62, 1.2], bone: [0.06, -0.98, 0.3] }[e.thing as 'crate' | 'parcel' | 'socks' | 'bone']
+      const spot = { crate: [0, -0.82, 0.05], parcel: [0, -0.8, -0.12], socks: [-0.05, -0.62, 1.2], bone: [0.06, -0.98, 0.3], gift: [0.1, -0.66, 0.25] }[e.thing as 'crate' | 'parcel' | 'socks' | 'bone' | 'gift']
       g.position.set(spot[0], 0.443, spot[1])
       g.rotation.y = spot[2]
       kicker.add(g)
       return { id: e.id, g }
     })
+  const mobile = himmeli()
+  mobile.root.position.set(himmeliTarget.pos[0], himmeliTarget.pos[1] + 0.36, himmeliTarget.pos[2])
+  scene.add(mobile.root)
+  // Middle of the keyboard in the church, then the way the keys run.
+  const bench = (() => {
+    const { house, pieces } = plans.get('church')!
+    const organ = pieces.find((q) => q.kind === 'organ')!
+    const a = ((organ.r ?? 0) * Math.PI) / 2
+    const front = organ.d / 2 + 0.11
+    const [x, z] = outward(house, organ.u + front * Math.sin(a), organ.v + front * Math.cos(a))
+    const [x1, z1] = outward(house, organ.u + front * Math.sin(a) + Math.cos(a), organ.v + front * Math.cos(a) - Math.sin(a))
+    return [x, house.y + sill + 0.83, z, x1 - x, z1 - z]
+  })()
   // How far the kicking leg swings: nothing while the sled just runs.
   let kicks = 0,
     lastStride = 0
@@ -295,6 +312,21 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   rig.scale.setScalar(0.49)
   rig.add(tool)
   const grip = hands(rig, p)
+  // Whatever is handed over is seen between both palms.
+  const parcel = new Map<string, Group>()
+  const wide: Record<Pass['thing'], number> = { parcel: 0.3, crate: 0.52, gift: 0.2, bone: 0.2, socks: 0.17, pair: 0.17, letter: 0.17, candle: 0.066 }
+  for (const thing of Object.keys(wide) as Pass['thing'][]) {
+    let g: Group
+    if (thing === 'candle') {
+      const cup = new Batch()
+      cup.pole(new SurfaceMaterial({ color: '#f3e3c0', roughness: 0.4, emissive: new Color(0.5, 0.17, 0.035) }), 0, 0.045, 0, 0.03, 0.09, 0, 0, 0.033, 24)
+      cup.pole(p.brass, 0, 0.093, 0, 0.034, 0.008, 0, 0, 0.034, 24)
+      g = cup.finish(new Group())
+    } else g = wrap(thing)
+    g.visible = false
+    rig.add(g)
+    parcel.set(thing, g)
+  }
   const blade = new Batch()
   blade.stick(p.ash, [0, 0.21, 0.15], [0, -0.46, -0.75], 0.021)
   blade.stick(p.linenDark, [0, 0.13, 0.042], [0, 0.225, 0.17], 0.0235)
@@ -697,7 +729,14 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     const { formed, forming, arm } = stay.snowballs
     const lobbing = !!view && !stay.tool && !acting && !s.held && (forming || formed > 0 || arm > 0)
     snowball.visible = lobbing && formed > 0
-    rig.visible = !!view && !grasp && (!!stay.tool || poling || steering || lobbing) && !stay.meal && !photo && view.mode === 'walk'
+    if (stay.errands.gift === 3) mobile.update(t)
+    mobile.root.visible = stay.errands.gift === 3
+    const { pass } = stay
+    // Both hands rest on the keys while the hymn runs and one stands there.
+    const playing = !!view && stay.hymn > 0.4 && !pass && !stay.tool && !acting && !s.held && !s.lamp && Math.hypot(view.x - bench[0], view.z - bench[2]) < 1.25
+    const handing = !!view && !!pass && !stay.tool && !acting && !s.held && !s.lamp
+    for (const [thing, g] of parcel) g.visible = handing && pass.thing === thing
+    rig.visible = !!view && !grasp && (!!stay.tool || poling || steering || lobbing || handing || playing) && !stay.meal && !photo && view.mode === 'walk'
     for (const { pole } of poles) pole.visible = poling
     if (!rig.visible || !view) return places
     // Past a glance down the arms follow the eyes, elbows out of the frame.
@@ -705,6 +744,53 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     if (poling) {
       tool.visible = axe.visible = false
       skiing(view, dt)
+      return places
+    }
+    if (handing) {
+      tool.visible = axe.visible = false
+      for (const { pole } of poles) pole.visible = false
+      // Taking is giving, played backwards.
+      const u = Math.min(1, (pass.time + alpha / 60) / passing),
+        way = pass.give ? u : 1 - u
+      const raise = smooth(0, 0.42, way),
+        out = smooth(0.4, 0.66, way),
+        leave = smooth(0.72, 1, way)
+      const broad = Math.max(0, wide[pass.thing] - 0.2)
+      const low = pass.thing === 'candle' ? 0.14 : 0.4 * broad
+      const y = -0.72 + 0.44 * raise - low * out,
+        z = -0.5 - 0.16 * raise - 0.2 * out - 1.1 * broad
+      const g = parcel.get(pass.thing)!
+      g.position.set(0, y - 0.05 - 0.6 * broad - 0.02 * leave, z - 0.12 * leave)
+      g.rotation.x = pass.thing === 'letter' ? 0.9 : 0.1
+      g.rotation.y = 0.12 * Math.sin(3 * u)
+      g.visible = way < 0.8
+      const side = wide[pass.thing] / 2 + 0.02 + 0.09 * leave
+      grip.right.elbowOffset.set(0.04, 0, 0)
+      grip.left.elbowOffset.set(-0.04, 0, 0)
+      grip.right.hold([side, y - 0.34 * leave, z + 0.03 + 0.12 * leave], [0.5, 0.35, 0.75], 0.42 + 0.3 * leave)
+      grip.left.hold([-side, y - 0.34 * leave, z + 0.03 + 0.12 * leave], [0.5, -0.35, -0.75], 0.42 + 0.3 * leave)
+      return places
+    }
+    if (playing) {
+      tool.visible = axe.visible = false
+      for (const { pole } of poles) pole.visible = false
+      camera.updateWorldMatrix(true, false)
+      // The left hand holds long chords, the right one walks with the tune.
+      const beat = t * 1.39
+      for (const [i, hand] of [grip.right, grip.left].entries()) {
+        const d = i ? -1 : 1
+        const step = Math.floor(i ? beat / 2 : beat),
+          into = (i ? beat / 2 : beat) - step
+        const place = (n: number) => 0.05 * Math.sin(n * 2.4 + 3 * i) + 0.025 * Math.sin(n * 5.1)
+        const slide = place(step) + (place(step + 1) - place(step)) * smooth(0.78, 1, into)
+        const lift = 0.022 * smooth(0.74, 0.86, into) * (1 - smooth(0.92, 1, into)) + 0.4 * (1 - Math.min(1, stay.hymn - 0.4 > 0 ? Math.min(1, (52 - stay.hymn) / 0.7) : 0)) * -1
+        const along = d * 0.17 + slide
+        point.set(bench[0] + along * bench[3], bench[1] + 0.035 + lift, bench[2] + along * bench[4])
+        hand.elbowOffset.set(0, 0, 0)
+        camera.worldToLocal(point)
+        // Palms down, whichever way the head is tilted.
+        hand.hold(point.toArray(), [-0.05 - view.pitch, 0, d * 1.57], 0.72 + 0.1 * Math.sin(3 * into))
+      }
       return places
     }
     if (lobbing) {
