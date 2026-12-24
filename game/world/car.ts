@@ -92,7 +92,7 @@ function bar(b: Batch, m: Mat, from: Point, to: Point, out: Point, wide: number,
 }
 // Snow that fell on a flat part and settled: full in the middle, rolled off
 // at the edges, a little uneven everywhere.
-function blanket(b: Batch, p: Palette, box: [number, number, number, number], base: (x: number, z: number) => number, deep: number, seed: number, reach = 0.16) {
+function blanket(b: Batch, p: Palette, box: [number, number, number, number], base: (x: number, z: number) => number, deep: number, seed: number, reach = 0.15) {
   const [x0, x1, z0, z1] = box
   const cols = 22,
     count = Math.max(10, Math.round((z1 - z0) / 0.075))
@@ -104,11 +104,12 @@ function blanket(b: Batch, p: Palette, box: [number, number, number, number], ba
       const u = gather(i / cols),
         v = gather(j / count)
       const x = mix(x0, x1, u) + 0.03 * Math.sin(5.1 * v + seed) * Math.cos(2.3 * v) * (1 - 4 * u * (1 - u)),
-        z = mix(z0, z1, v) + 0.034 * Math.sin(4.7 * u + 1.7 * seed) * (1 - 4 * v * (1 - v))
+        z = mix(z0, z1, v) + (0.045 * Math.sin(4.7 * u + 1.7 * seed) + 0.022 * Math.sin(13 * u + seed)) * (1 - 4 * v * (1 - v))
       const rim = Math.min((x - x0) / reach, (x1 - x) / reach, (z - z0) / reach, (z1 - z) / reach)
       const e = Math.max(0, Math.min(1, rim))
-      const roll = Math.sqrt(e * (2 - e))
-      row.push([x, base(x, z) - (e ? 0.004 : 0.03) + deep * roll * (1 + 0.16 * noise(x * 1.4, z * 1.4, seed)), z])
+      // Settled snow slopes to a thin, bitten edge instead of a round one.
+      const roll = 0.45 * Math.sqrt(e * (2 - e)) + 0.55 * smooth(0, 2.4, rim + 0.25 * noise(x * 3.4, z * 3.1, seed + 1))
+      row.push([x, base(x, z) - (e ? 0.004 : 0.03) + deep * roll * (1 + 0.24 * noise(x * 1.4, z * 1.4, seed) + 0.06 * noise(x * 5, z * 4, seed)), z])
     }
     rows.push(row)
   }
@@ -179,8 +180,9 @@ export function car(b: Batch, p: Palette, body: Body, color: string, seed: numbe
   // Road salt dries white on the flanks, thickest behind the wheels.
   const salted = ([x, y, z]: Point): [number, number, number] => {
     const spray = axles.reduce((n, a) => n + Math.exp(-(((z - a + 0.42) / 0.3) ** 2)), 0)
-    const k = Math.min(0.62, smooth(0.78, 0.26, y) * (0.3 + 0.35 * spray + 0.16 * noise(x * 3 + 5 * y, z * 2.2, seed)))
-    return [mix(tone.r, 0.36, k), mix(tone.g, 0.37, k), mix(tone.b, 0.39, k)]
+    const rime = 0.13 * smooth(0.8, 0.94, y) * (1 + noise(x * 6, z * 5, seed))
+    const k = Math.min(0.72, rime + smooth(0.84, 0.26, y) * (0.36 + 0.4 * spray + 0.2 * noise(x * 3 + 5 * y, z * 2.2, seed) + 0.1 * noise(9 * y, z * 11, seed)))
+    return [mix(tone.r, 0.5, k), mix(tone.g, 0.52, k), mix(tone.b, 0.55, k)]
   }
   // The section of the body: sill, bulging flank with a crease, shoulder, deck.
   const stations: number[] = []

@@ -51,7 +51,48 @@ const crosses = (p: V3, q: V3, { a, b }: Block) => {
   return near < far
 }
 
-export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial, needles: Mat) {
+// A stuffed cushion: the corners are pinched, the seams drawn in between them
+// and the cover falls into a few soft folds.
+function cushion(w: number, h: number, thick: number, seed: number) {
+  const n = 22,
+    g = new Geometry()
+  const position: number[] = [],
+    uv: number[] = [],
+    index: number[] = []
+  for (const side of [1, -1]) {
+    const first = position.length / 3
+    for (let j = 0; j <= n; j++)
+      for (let i = 0; i <= n; i++) {
+        const u = Math.sin((i / n - 0.5) * Math.PI),
+          v = Math.sin((j / n - 0.5) * Math.PI)
+        const full = Math.max(0, (1 - u * u) * (1 - v * v))
+        const fold = 0.09 * Math.sin(5 * u + 3 * v * u + seed) * Math.sin(4 * v + seed * 2) + 0.06 * Math.sin(9 * (u - v) + seed)
+        const x = (u * w * (1 - 0.13 * (1 - v * v))) / 2,
+          y = (v * h * (1 - 0.13 * (1 - u * u))) / 2 - 0.012 * full
+        position.push(x, y, (side * thick * full ** 0.42 * (1 + fold)) / 2)
+        uv.push(x * 1.4 + 0.3, y * 1.4)
+        if (!i || !j) continue
+        const k = first + j * (n + 1) + i,
+          q = k - n - 1
+        if (side > 0) index.push(q - 1, q, k, q - 1, k, k - 1)
+        else index.push(q - 1, k, q, q - 1, k - 1, k)
+      }
+  }
+  g.setAttribute('position', new BufferAttribute(new Float32Array(position), 3))
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2))
+  g.setIndex(index)
+  g.computeVertexNormals()
+  return g
+}
+
+export function interiors(p: Palette, needles: Mat) {
+  // Paint indoors never saw rain: an even coat over the grain of the boards.
+  const shade = (color: string) => {
+    const m = new SurfaceMaterial({ color, bumpMap: p.ash.map, bumpScale: 0.004, roughness: 0.62 })
+    m.color.multiplyScalar(0.84)
+    return m
+  }
+  const woven = (color: string) => new SurfaceMaterial({ color, map: p.linen.map, bumpMap: p.linen.map, bumpScale: 0.012, roughness: 0.96 })
   const lined = (m: Mat, color?: string) => {
     const c = m.clone()
     c.vertexColors = true
@@ -71,7 +112,8 @@ export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial,
   const beam = p.pine.clone()
   beam.color.set('#b98b5e')
   const pew = shade('#93a8b4'),
-    felt = [plain('#6d231f', 0.97), plain('#2a3c52', 0.97), plain('#a97a35', 0.97)],
+    felt = [woven('#8c332c'), woven('#4d6a88'), woven('#c08d42')],
+    natural = woven('#e6dcc8'),
     tinplate = plain('#33564c', 0.32)
   // Indoor joinery is brushed smooth; the weathered paint belongs outside.
   const satin = plain('#d8cfbb', 0.52),
@@ -663,8 +705,8 @@ export function interiors(p: Palette, shade: (color: string) => SurfaceMaterial,
             for (const z of [-1, 1]) f.pole(beam, s * (w / 2 - 0.12), 0.06, z * (d / 2 - 0.1), 0.02, 0.12)
           }
           f.board(cloth, 0, 0.5, -d / 2 + 0.08, w, 0.62, 0.16, 0.06)
-          f.board(felt[2], -w * 0.28, 0.6, 0, 0.38, 0.36, 0.13, 0.06, 0.2, -0.35)
-          f.board(cream, w * 0.3, 0.6, 0.02, 0.36, 0.34, 0.12, 0.055, -0.25, -0.35)
+          f.add(cushion(0.45, 0.43, 0.19, 1), felt[2], -w * 0.28, 0.64, 0, -0.38, 0.2, 0.05)
+          f.add(cushion(0.42, 0.4, 0.18, 4), natural, w * 0.3, 0.63, 0.02, -0.4, -0.25, -0.07)
           break
         }
         case 'rocker': {

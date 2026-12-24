@@ -240,17 +240,46 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
   for (const m of ground(soil)) scene.add(m)
   const rnd = sequence(90217)
   // Paint covers the colour of the timber. Rain and frost leave pale streaks.
-  const weathered = painted(256, 256, (c) => {
-    c.fillStyle = '#e6e6e6'
-    c.fillRect(0, 0, 256, 256)
-    for (let i = 0; i < 900; i++) {
-      const v = 150 + 105 * rnd()
-      c.fillStyle = `rgba(${v},${v},${v * 1.01},${0.05 + 0.13 * rnd()})`
-      const x = rnd() * 256,
-        y = rnd() * 256
-      c.fillRect(x, y, 14 + 80 * rnd(), 0.8 + 2.4 * rnd())
+  const grain = sequence(4483)
+  // The village was laid out behind these draws; keep every house as it is.
+  for (let i = 0; i < 5400; i++) rnd()
+  const weathered = painted(1024, 512, (c) => {
+    c.fillStyle = '#e2e2e2'
+    c.fillRect(0, 0, 1024, 512)
+    // Streaks leaving on one side return on the other, so the boards join.
+    const streak = (x: number, y: number, l: number, thick: number, ink: string) => {
+      c.fillStyle = ink
+      for (const o of [0, -1024]) c.fillRect(x + o, y, l, thick)
+    }
+    for (let i = 0; i < 70; i++) {
+      const v = 185 + 60 * grain()
+      streak(grain() * 1024, grain() * 512, 200 + 500 * grain(), 4 + 14 * grain(), `rgba(${v},${v},${v},.1)`)
+    }
+    // Late wood stands proud of the paint in fine, long lines.
+    for (let i = 0; i < 3400; i++) {
+      const v = grain() < 0.5 ? 120 + 50 * grain() : 235 + 20 * grain()
+      streak(grain() * 1024, grain() * 512, 60 + 330 * grain(), 0.5 + 0.7 * grain(), `rgba(${v},${v},${v * 1.01},${0.07 + 0.13 * grain()})`)
+    }
+    // Dry cracks and a few knots that show through every coat.
+    for (let i = 0; i < 46; i++) streak(grain() * 1024, grain() * 512, 30 + 120 * grain(), 0.55, `rgba(52,50,48,${0.25 + 0.3 * grain()})`)
+    for (let i = 0; i < 6; i++) {
+      const x = 40 + 940 * grain(),
+        y = 20 + 470 * grain(),
+        r = 3 + 3 * grain()
+      for (let k = 3; k; k--) {
+        c.strokeStyle = 'rgba(110,106,102,.13)'
+        c.lineWidth = 1.3
+        c.beginPath()
+        c.ellipse(x, y, r * (1 + k * k * 0.9), r * (0.5 + k * 0.22), 0.05 * (grain() - 0.5), 0, 7)
+        c.stroke()
+      }
+      c.fillStyle = 'rgba(96,92,88,.26)'
+      c.beginPath()
+      c.ellipse(x, y, r * 1.3, r * 0.6, 0, 0, 7)
+      c.fill()
     }
   })
+  weathered.anisotropy = 8
   weathered.wrapS = weathered.wrapT = p.snow.map!.wrapS
   const shade = (color: string) =>
     new SurfaceMaterial({ color, map: weathered, bumpMap: weathered, bumpScale: 0.0035, roughness: 0.82 })
@@ -271,7 +300,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     pole = new SurfaceMaterial({ color: '#837a72', map: p.ash.map, bumpMap: p.ash.map, bumpScale: 0.03, roughness: 0.9 }),
     tar = p.carbon,
     glass = rooms()
-  const furnish = interiors(p, shade, needles)
+  const furnish = interiors(p, needles)
   const make = parcels((color) => new SurfaceMaterial({ color, map: p.linen.map, bumpMap: p.linen.map, bumpScale: 0.004, roughness: 0.95 }))
   type Home = { plan: Plan; base: Group; leaves: { group: Group; turn: number }[]; angle: number; openings: Opening[]; room?: Group; fire?: (t: number) => void; stock?: () => void; people: { figure: Figure; index: number }[]; queued?: boolean }
   const residences: Home[] = []
@@ -720,7 +749,15 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     kickSled(sled, p, paint)
     // Rest the runners on the snow from tail to tip.
     const [tail, tip] = [0.5, -1.25].map((k) => snow(x + Math.sin(turn) * k, z + Math.cos(turn) * k))
-    set(quarter(x, z), sled, x, tail + ((tip - tail) * 0.5) / 1.75 + 0.004, z, turn, Math.atan((tip - tail) / 1.75))
+    // A swell between the ends would swallow the treads: lie on top of it.
+    let swell = 0
+    for (let i = 0; i <= 8; i++)
+      for (const s of [-0.21, 0.21]) {
+        const k = 0.5 - (1.75 * i) / 8
+        const under = snow(x + Math.sin(turn) * k + Math.cos(turn) * s, z + Math.cos(turn) * k - Math.sin(turn) * s)
+        swell = Math.max(swell, under - tail - ((tip - tail) * i) / 8)
+      }
+    set(quarter(x, z), sled, x, tail + ((tip - tail) * 0.5) / 1.75 + Math.min(0.06, swell) + 0.002, z, turn, Math.atan((tip - tail) / 1.75))
     const across = Math.abs(Math.sin(turn)) > 0.7
     grounds.scatter(x - Math.sin(turn) * 0.45, z - Math.cos(turn) * 0.45, across ? 2 : 0.5, across ? 0.5 : 2).tall = 0.7
   }
