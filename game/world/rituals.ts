@@ -661,13 +661,12 @@ export function rituals(
       } else hand.add(back.set(0.054, 0.029, 0.03))
       right.hold(hand.toArray(), [0.72, -0.73, -0.67], s.candle ? 0.23 : light)
     }
-    if (a === 'ladder' || a === 'boat') {
+    if (a === 'boat') {
       right.hold(
         [0.24 - 0.2 * amount, -0.47 + 0.43 * amount, -0.311 - 0.276 * amount],
         [0.25, 0.148, -0.72],
         amount,
       )
-      if (a === 'ladder') left.hold([-0.26, -0.471 + 0.29 * amount, -0.44], [0.36, -0.18, 0.67], amount)
     }
     if (v.mode === 'float') {
       for (const i of [0, 1]) {

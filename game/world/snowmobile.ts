@@ -1,3 +1,4 @@
+import { smooth } from '../gesture.ts'
 import {
   AdditiveBlending,
   BoxGeometry,
@@ -616,12 +617,18 @@ function handlebar(parent: Group, p: Palette, { black, red }: Trim) {
   const { left, right } = hands(shoulders, p)
   shoulders.traverse((o) => o.layers.set(1))
   const arms = [left, right]
+  let since = 0,
+    last = 0
   return (s: Sled, riding: boolean, photo: boolean, t: number) => {
+    // The hands reach for the bars once the rider is in the saddle.
+    since = riding ? since + Math.min(0.1, Math.max(0, t - last)) : 0
+    last = t
+    const settled = smooth(0.35, 0.75, since)
     const turn = clamp(s.steer, -0.55, 0.55)
     bars.rotation.y = turn
     brake.rotation.y = 0.226 * s.brake
     lever.rotation.y = Math.abs(s.throttle) * 0.526
-    shoulders.visible = riding && !photo
+    shoulders.visible = settled > 0 && !photo
     if (!shoulders.visible) return
     for (let i = 0; i < 2; i++) {
       const d = signs[i],
@@ -631,10 +638,14 @@ function handlebar(parent: Group, p: Palette, { black, red }: Trim) {
       hand.elbowOffset.set(
         0.034 * d - 0.036 * turn,
         -0.036 + 0.023 * s.brake,
-        0.06 * d * turn - 0.053 * s.brake,
+        0.12 + 0.06 * d * turn - 0.053 * s.brake,
       )
       hand.hold(
-        [d * 0.318 * Math.cos(turn), y - 1.5, z - 0.37 - d * 0.318 * Math.sin(turn)],
+        [
+          d * 0.318 * Math.cos(turn),
+          y - 1.5 - 0.35 * (1 - settled),
+          z - 0.37 - d * 0.318 * Math.sin(turn) + 0.3 * (1 - settled),
+        ],
         [i ? 0.14 - 0.262 * effort : 0.112 + 0.058 * effort, turn, d * half],
         0.082 - pulse,
         0.139 + 0.029 * effort,

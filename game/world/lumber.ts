@@ -2,6 +2,12 @@ import {
   BoxGeometry,
   CircleGeometry,
   CylinderGeometry,
+  DoubleSide,
+  PlaneGeometry,
+  type Texture,
+  Euler,
+  Geometry,
+  mergeGeometries,
   InstancedMesh,
   Matrix4,
   Quaternion,
@@ -20,8 +26,35 @@ import { paperBark } from './woods.ts'
 const limit = 420
 const up = new Vector3(0, 1, 0)
 
+// A cut branch: a sagging fan of needles with shoots leaving the rib, laid
+// out along +z. It uses the same painted sprays as the standing trees.
+function bough() {
+  const parts: Geometry[] = []
+  const fan = (at: number, length: number, turn: number, roll: number) => {
+    const g = new PlaneGeometry(1, 1, 6, 4),
+      pos = g.attributes.position
+    for (let k = 0; k < pos.count; k++) {
+      const u = pos.getX(k) + 0.5,
+        v = pos.getY(k)
+      const wide = length * v * (0.75 - 0.39 * u)
+      pos.setXYZ(
+        k,
+        Math.sin(turn) * length * u + Math.cos(turn) * wide * Math.cos(roll),
+        0.05 + 0.09 * Math.sin(u * Math.PI) * length - 0.3 * v * v * length + wide * Math.sin(roll),
+        at + Math.cos(turn) * length * u - Math.sin(turn) * wide * Math.cos(roll),
+      )
+    }
+    g.computeVertexNormals()
+    const n = g.attributes.normal
+    for (let k = 0; k < n.count; k++) n.setXYZ(k, 0.3 * n.getX(k), 0.94, 0.3 * n.getZ(k))
+    parts.push(g)
+  }
+  fan(0, 1, 0, 0)
+  for (let k = 0; k < 6; k++) fan(0.14 + 0.11 * k, 0.52 - 0.045 * k, (k % 2 ? -1 : 1) * (0.75 - 0.05 * k), (k % 2 ? -1 : 1) * 0.3)
+  return mergeGeometries(parts)
+}
 // Stumps, fresh notches and split lengths of the trees that were cut.
-export function lumber(scene: Scene, p: Palette, timber: Timber) {
+export function lumber(scene: Scene, p: Palette, timber: Timber, needles: Texture) {
   // Cut birch keeps the white paper bark of the standing tree.
   const pale = new SurfaceMaterial({ map: paperBark(), color: '#b9bcc0', roughness: 0.83 })
   pale.outdoor = true
@@ -35,7 +68,10 @@ export function lumber(scene: Scene, p: Palette, timber: Timber) {
     ends = new InstancedMesh(disc, sawn(), limit * 2),
     wounds = new InstancedMesh(new SphereGeometry(1, 20, 12), splinter, 64)
   const chips = new InstancedMesh(new BoxGeometry(0.058, 0.008, 0.029), splinter, 1200)
-  const all = [bark, birch, ends, wounds, chips]
+  const needle = new SurfaceMaterial({ map: needles, roughness: 0.95, side: DoubleSide, alphaTest: 0.43 })
+  needle.outdoor = true
+  const boughs = new InstancedMesh(bough(), needle, 260)
+  const all = [bark, birch, ends, wounds, chips, boughs]
   for (const mesh of all) {
     mesh.frustumCulled = false
     mesh.receiveShadow = true
@@ -91,6 +127,29 @@ export function lumber(scene: Scene, p: Palette, timber: Timber) {
     q.product(turn, new Quaternion().setFromAxisAngle(axis.set(1, 0, 0), -0.03))
     place(shell, t.x, ground + stumpHeight / 2 - 0.12, t.z, t.r * 1.12, stumpHeight + 0.24)
     place(ends, t.x, ground + stumpHeight / 2 - 0.12, t.z, t.r * 1.08, stumpHeight + 0.245)
+    if (c.stage === 'down') {
+      // The pale cut at the lower end of the lying stem.
+      const slide = 1.12 * t.r + 0.14
+      q.setFromAxisAngle(axis.set(-cos, 0, sin), c.angle)
+      place(ends, t.x - sin * slide, ground + stumpHeight - 0.32, t.z - cos * slide, t.r * 1.02, 0.03, -1)
+    }
+    if (t.wood !== 'birch' && c.stage !== 'fall') {
+      // The boughs that came off the stem lie where the crown was.
+      const lying = c.stage === 'down' ? 0 : 13
+      for (let i = 0; i < lying && boughs.count < 260; i++) {
+        const k = Math.sin(i * 12.9 + t.x * 7.1 + t.z) * 43.7,
+          odd = k - Math.floor(k)
+        const d = t.h * (0.24 + 0.05 * i),
+          side = (i % 2 ? 1 : -1) * (0.42 + 0.7 * odd)
+        const bx = t.x - sin * d + cos * side,
+          bz = t.z - cos * d - sin * side
+        q.fromEuler(new Euler(0.1 * (odd - 0.5), yaw + Math.PI + (i % 2 ? -1 : 1) * (0.5 + 1.1 * odd), 0.3 * (odd - 0.5)))
+        m.rotation(q)
+          .scale(size.set(0.85 + 0.5 * odd, 1, 0.75 + 0.6 * odd))
+          .setPosition(bx, settledSnow(bx, bz, 9, 0.5).y + 0.045, bz)
+        boughs.setMatrixAt(boughs.count++, m)
+      }
+    }
     if (c.stage !== 'bolts') return
     for (let i = 0; i < c.bolts; i++) {
       const d = boltAt(i),
@@ -121,7 +180,9 @@ export function lumber(scene: Scene, p: Palette, timber: Timber) {
     const hinge = snow(t.x, t.z) + stumpHeight
     const down = Math.min(1, Math.max(0, Math.sin(Math.min(angle, half))))
     q.setFromAxisAngle(axis.set(-Math.cos(yaw), 0, Math.sin(yaw)), angle)
-    lean.rotation(q).setPosition(t.x, hinge - 0.12 * down, t.z)
+    // The butt kicks back over the edge of the stump and settles in front.
+    const slide = (1.12 * t.r + 0.14) * down ** 3
+    lean.rotation(q).setPosition(t.x - Math.sin(yaw) * slide, hinge - (0.12 + 0.2 * down ** 3) * down, t.z - Math.cos(yaw) * slide)
     offset.makeTranslation(0, (t.y - hinge) * (1 - down), 0)
     t.pose(placed.multiply(lean, offset))
   }

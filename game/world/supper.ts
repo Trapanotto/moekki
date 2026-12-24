@@ -85,13 +85,13 @@ export function supper(rig: Group, p: Palette, { left, right }: Hands) {
     const dip = envelope(share / 0.4, 0.45, 0.62)
     spoon.position.set(
       -0.035 + 0.045 * lift + 0.012 * dip + 0.055 * (1 - Math.max(dip, lift)),
-      bowl.position.y + 0.105 + 0.02 * lift - (0.044 + 0.054 - level) * dip,
-      -0.425 + 0.15 * lift,
+      bowl.position.y + 0.105 + 0.045 * lift - (0.044 + 0.054 - level) * dip,
+      -0.425 + 0.165 * lift,
     )
     spoon.rotation.set(-0.12 * dip + 0.42 * lift, 0.5 + 0.35 * lift, 0)
     spoon.updateWorldMatrix(true, false)
     left.elbowOffset.set(-0.08, -0.03, 0.02)
-    left.hold([bowl.position.x - 0.066, bowl.position.y - 0.018, bowl.position.z + 0.022], [0.5, -0.35, 1.05], 0.5, 0.2)
+    left.hold([bowl.position.x - 0.066, bowl.position.y - 0.046, bowl.position.z + 0.022], [0.5, -0.35, 1.05], 0.62, 0.2)
     right.elbowOffset.set(0.09, 0.02 * lift, 0)
     const grip = spoon.localToWorld(pinch.set(0.029, 0.052, 0.104))
     rig.worldToLocal(grip)

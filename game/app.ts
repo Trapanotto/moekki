@@ -345,6 +345,7 @@ async function run() {
       const [px, pz] = along(d)
       world.burst('chips', px, floor(px, pz) + 0.3, pz, 1, v.yaw)
       world.burst('powder', px, floor(px, pz), pz, 0.35)
+      world.burst('crown', px, floor(px, pz) + 0.6, pz, 0.8)
     }
   }
   const treeInReach = () => {
@@ -394,7 +395,17 @@ async function run() {
     } else if (result === 'wood') {
       player.s.wood += 2
       toast('Holz × ' + player.s.wood)
-    } else if (result === 'limb') toast('Der Stamm ist zersägt. Spalte die Stücke mit E.')
+    } else if (result === 'limb') {
+      // Snow and needles fly while the crown comes apart.
+      const { trunk, yaw } = aim.cut!
+      for (let d = 1; d < trunk.h * 0.9; d += 1.1) {
+        const px = trunk.x - Math.sin(yaw) * d,
+          pz = trunk.z - Math.cos(yaw) * d
+        world.burst('powder', px, floor(px, pz) + 0.2, pz, 0.8)
+        world.burst('crown', px, floor(px, pz) + 0.7, pz, 0.6)
+      }
+      toast('Der Stamm ist zersägt. Spalte die Stücke mit E.')
+    }
     save()
   }
   world.timber.restore(previous.felled)

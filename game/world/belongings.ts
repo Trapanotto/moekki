@@ -1,5 +1,7 @@
+import { smooth } from '../gesture.ts'
 import {
   DoubleSide,
+  Euler,
   Group,
   PlaneGeometry,
   Quaternion,
@@ -135,7 +137,9 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       if (ski) {
         b.board(p.red, 0, 0.022, 0, 0.08, 0.035, 1.68, 0.014)
         for (const j of [-1, 1]) b.board(p.ash, j * 0.024, 0.04, 0, 0.005, 0.004, 1.664)
-        for (let j = 0; j < 6; j++) {
+        // One bent strip, laid down in slices too fine to see.
+        for (let i = 0; i < 26; i++) {
+          const j = i / 5
           const ang = 0.084 + 0.12 * j
           b.board(
             p.red,
@@ -230,9 +234,6 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         24,
       )
       pants.stick(p.smoked, [sign * 0.083, 0.056, 0], [sign * 0.103, 0.4, 0], 0.004)
-      pants.board(p.linenDark, 0, 0.226, -0.093, 0.111, 0.139, 0.022, 0.012)
-      pants.board(p.graphite, 0, 0.281, -0.11, 0.118, 0.044, 0.013, 0.005)
-      pants.oval(p.nickel, 0, 0.272, -0.118, 0.005, 0.005, 0.003, 8)
       const thigh = pants.finish(body, false)
       return { body, sign, shin, thigh }
     }),
@@ -270,7 +271,8 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   const grip = hands(rig, p)
   const blade = new Batch()
   blade.stick(p.ash, [0, 0.21, 0.15], [0, -0.46, -0.75], 0.021)
-  blade.stick(p.iron, [0, 0.12, 0.03], [0, 0.23, 0.16], 0.026)
+  blade.stick(p.linenDark, [0, 0.13, 0.042], [0, 0.225, 0.17], 0.0235)
+  blade.oval(p.linenDark, 0, 0.226, 0.171, 0.0235, 0.0235, 0.0235, 20)
   blade.board(p.red, 0, -0.519, -0.82, 0.44, 0.035, 0.364, 0.018, 0, -0.46)
   blade.board(p.nickel, 0, -0.606, -0.994, 0.445, 0.022, 0.048, 0.005, 0, -0.46)
   for (const i of [-1, 1]) blade.board(p.red, i * 0.218, -0.473, -0.829, 0.016, 0.094, 0.355, 0.008, 0, -0.46)
@@ -281,6 +283,47 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   for (let i = 0; i < 7; i++)
     load.oval(p.snow, 0.1 * Math.sin(i * 7), -0.43, -0.834 + 0.053 * Math.cos(i * 2), 0.103, 0.061, 0.078)
   const powder = load.finish(tool, false)
+  // Bamboo poles with a leather strap and a basket above the tip.
+  const poles = [-1, 1].map((sign) => {
+    const b = new Batch()
+    b.stick(p.ash, [0, -1.21, 0], [0, 0.02, 0], 0.0075, 0.0105)
+    b.stick(p.linenDark, [0, -0.07, 0], [0, 0.075, 0], 0.0165, 0.0155)
+    b.oval(p.graphite, 0, 0.08, 0, 0.019, 0.011, 0.019, 14)
+    b.stick(p.nickel, [0, -1.27, 0], [0, -1.2, 0], 0.003, 0.0055)
+    for (let i = 0; i < 16; i++) {
+      const [a, c] = [i, i + 1].map((k) => (k * Math.PI) / 8)
+      b.stick(p.dark, [0.052 * Math.sin(a), -1.14, 0.052 * Math.cos(a)], [0.052 * Math.sin(c), -1.14, 0.052 * Math.cos(c)], 0.004)
+      if (i % 4 === 0) b.stick(p.dark, [0, -1.13, 0], [0.052 * Math.sin(a), -1.14, 0.052 * Math.cos(a)], 0.003)
+    }
+    const pole = b.finish(rig, false)
+    return { pole, sign }
+  })
+  let beat = 0,
+    drive = 0
+  // The arm opposite the leading ski swings forward and plants the pole.
+  function skiing(view: View, dt: number) {
+    const phase = view.stride ?? 0
+    const pace = Math.abs(Math.atan2(Math.sin(phase - beat), Math.cos(phase - beat))) / Math.max(dt, 0.001)
+    beat = phase
+    drive += (Math.min(1, pace / 2.4) - drive) * (1 - Math.exp(-dt * 5))
+    const still = view.speed < 0.3 ? 1 : 0
+    const upright = Math.min(0, view.pitch + 0.42) * 0.8
+    for (const { pole, sign } of poles) {
+      const swing = -Math.sin(phase) * drive * sign
+      const plant = Math.max(0, Math.cos(phase) * sign) * drive
+      const glide = (1 - drive) * (1 - still)
+      pole.position.set(
+        sign * (0.3 - 0.03 * swing),
+        -0.43 + 0.05 * swing * swing + 0.03 * plant - 0.03 * glide,
+        -0.67 - 0.2 * swing + 0.1 * glide,
+      )
+      const lean = upright + 0.12 + 0.36 * drive - 0.36 * swing + 0.75 * glide
+      pole.rotation.set(-lean, 0, sign * 0.07, 'YXZ')
+      const hand = sign < 0 ? grip.left : grip.right
+      hand.elbowOffset.set(sign * 0.06, -0.05, 0.05)
+      hand.hold(pole.position.toArray(), [-lean, 0, sign * 0.07], 0.06)
+    }
+  }
   const axe = new Group()
   rig.add(axe)
   const hatchet = new Batch()
@@ -320,6 +363,10 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   hatchet.box(forged, 0.034, 0.418, 0, 0.006, 0.06, 0.039)
   hatchet.finish(axe, false)
   const point = new Vector3()
+  const wrist = new Quaternion(),
+    upset = new Quaternion(),
+    grasped = new Quaternion(),
+    turned = new Euler()
   // Draw back over the right shoulder, cut, rest in the wood, pull free.
   let slide = 0
   const poses = {
@@ -591,8 +638,19 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         thigh.position.set(0, 0.194 + 0.366 * Math.cos(shinAngle), 0.015 + 0.366 * Math.sin(shinAngle))
         thigh.rotation.x = thighAngle
       }
-    rig.visible = !!view && !grasp && !!stay.tool && !stay.meal && !photo && view.mode === 'walk'
-    if (!rig.visible) return places
+    const poling =
+      !!view && stay.gear === 'ski' && !stay.tool && !s.held && !s.lamp && deckHeight(view.x, view.z) === undefined
+    rig.visible = !!view && !grasp && (!!stay.tool || poling) && !stay.meal && !photo && view.mode === 'walk'
+    for (const { pole } of poles) pole.visible = poling
+    if (!rig.visible || !view) return places
+    // Past a glance down the arms follow the eyes, elbows out of the frame.
+    rig.rotation.x = poling ? -Math.max(-0.42, view.pitch) * 0.8 : 0
+    if (poling) {
+      tool.visible = axe.visible = false
+      skiing(view, dt)
+      return places
+    }
+    for (const hand of [grip.right, grip.left]) hand.elbowOffset.set(0, 0, 0)
     tool.visible = stay.shovel
     axe.visible = !stay.shovel
     if (axe.visible) {
@@ -612,15 +670,27 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     const u = stay.digging,
       cut = Math.sin(Math.PI * u),
       toss = Math.max(0, Math.sin(2 * Math.PI * u))
-    tool.position.set(0.178 - 0.13 * cut - 0.265 * toss, -0.252 + 0.19 * toss, -0.476 - 0.203 * cut)
-    tool.rotation.set(0.301 + 0.24 * cut + 0.44 * toss, -0.08 + 0.47 * toss, 0.19 - 0.95 * toss)
+    // At rest the shaft crosses the body with the blade low on the left.
+    const rest = (1 - smooth(0, 0.22, u ? 1 - u : 0)) + smooth(0.8, 1, u ? 1 - u : 0)
+    tool.position.set(
+      0.178 - 0.13 * cut - 0.265 * toss + 0.06 * rest,
+      -0.252 + 0.19 * toss - 0.06 * rest,
+      -0.476 - 0.203 * cut - 0.06 * rest,
+    )
+    tool.rotation.set(0.301 + 0.24 * cut + 0.44 * toss + 0.12 * rest, -0.08 + 0.47 * toss + 0.72 * rest, 0.19 - 0.95 * toss)
     powder.visible = u < 0.542 && u > 0.166
     for (const [i, hand] of [grip.right, grip.left].entries()) {
       point
         .set(0, i ? -0.114 : 0.157, i ? -0.283 : 0.076)
         .applyQuaternion(tool.quaternion)
         .add(tool.position)
-      hand.hold([point.x + (i ? -0.03 : 0.033), point.y, point.z], [-0.52, 0.2, i ? 1.5 : -1.45], 0.07)
+      // The grips belong to the shaft and turn with it.
+      wrist.fromEuler(turned.set(-0.52, 0.2, i ? 1.5 : -1.45, 'YXZ'))
+      upset.fromEuler(turned.set(0.301, -0.08, 0.19, 'XYZ'))
+      upset.set(-upset.x, -upset.y, -upset.z, upset.w)
+      grasped.product(upset, wrist)
+      wrist.product(tool.quaternion, grasped)
+      hand.hold([point.x + (i ? -0.03 : 0.033) * (1 - rest), point.y, point.z], wrist, 0.07)
     }
     return places
   }

@@ -138,7 +138,7 @@ export class Player {
     this.s.held = next
   }
   photo = false
-  private transfer?: { from: View; time: number; far?: boolean; hold?: number; span?: number }
+  private transfer?: { from: View; time: number; far?: boolean; hold?: number; span?: number; rungs?: 'up' | 'down' }
   // Seconds left in which a second press gives up the crossing.
   private turningBack = 0
   private drifting = 0
@@ -519,7 +519,13 @@ export class Player {
       }
       const diff = tr.from.yaw - view.yaw
       view.yaw += Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - t)
-      for (const key of ['x', 'y', 'z', 'pitch'] as const) view[key] += (tr.from[key] - view[key]) * (1 - t)
+      // On the ladder the body first lines up between the two rails, and the
+      // height changes only while it hangs outside the pier.
+      const u = clamp((tr.time + (alpha - 1) / 60 - hold) / span, 0, 1)
+      const parts = { x: t, y: t, z: t, pitch: t }
+      if (tr.rungs === 'down') Object.assign(parts, { z: smooth(0, 0.34, u), x: smooth(0.14, 0.66, u), y: smooth(0.36, 1, u) })
+      else if (tr.rungs === 'up') Object.assign(parts, { y: smooth(0, 0.62, u), x: smooth(0.4, 0.9, u), z: smooth(0.66, 1, u) })
+      for (const key of ['x', 'y', 'z', 'pitch'] as const) view[key] += (tr.from[key] - view[key]) * (1 - parts[key])
     }
     return view
   }
@@ -690,7 +696,7 @@ export class Player {
     const m = this.sled.pose
     for (let i = 1; i < 12; i++) {
       const t = i / 12
-      if (this.world.blocked(v.x + (m.x - v.x) * t, v.z + (m.z - v.z) * t, this.s, true))
+      if (this.world.walled(v.x + (m.x - v.x) * t, v.z + (m.z - v.z) * t))
         return 'Tritt näher an den Sitz heran.'
     }
     this.mountSide = (v.x - m.x) * Math.cos(m.yaw) - (v.z - m.z) * Math.sin(m.yaw)
@@ -784,10 +790,12 @@ export class Player {
       this.action = undefined
       const vehicle = v.mode === 'ride',
         wet = v.mode === 'dip'
+      const climbing = wet && Math.hypot(v.x - ladderFoot.x, v.z - ladderFoot.z) < 2.9
       const reason = this.leave()
       if (reason) return reason
+      if (climbing && this.transfer && !this.transfer.far) Object.assign(this.transfer, { rungs: 'up', span: 1.25 })
       if (wet) this.effect('ladder')
-      this.timer = vehicle || this.transfer?.far ? 0.6 : 0.22
+      this.timer = this.transfer?.rungs ? 1.1 : vehicle || this.transfer?.far ? 0.6 : 0.22
       return
     }
     if (shortcut && this.fishing.active) return 'Die Hände sind an der Angel.'
@@ -843,6 +851,7 @@ export class Player {
       if (v.mode === 'dip') {
         v.yaw = -0.26
         v.pitch = 0.12
+        Object.assign(this.transfer, { rungs: 'down', span: 1.15 })
         this.wading = true
         this.stroke = 0
         return 'Ein klarer, kalter Augenblick · W A S D schwimmen'

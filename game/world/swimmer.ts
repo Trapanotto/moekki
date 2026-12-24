@@ -37,11 +37,15 @@ export function swimmer(camera: PerspectiveCamera, p: Palette) {
       if (swimming) while (!arms) stage()
       else stage()
     }
-    on = swimming ? Math.min(1, on + dt * 1.4) : 0
+    // Bare arms push off once the shoulders are under water.
+    on = swimming && view.y < 0.75 ? Math.min(1, on + dt * 1.4) : 0
     rig.visible = !!arms && on > 0 && !hidden && !view?.fade
     if (!rig.visible || !arms || !view) return
     // The body lies in the water however far the head looks up or down.
     rig.rotation.x = -view.pitch * 0.85
+    // Looking straight down, the arms trail in the dark water at the sides.
+    const sink = smooth(0.42, 0.78, -view.pitch)
+    if (sink === 1) rig.visible = false
     const surface = (water - view.y) / scale
     effort += (Math.min(1, view.speed / 0.7) - effort) * (1 - Math.exp(-dt * 3))
     const u = view.stroke ?? 0
@@ -63,7 +67,7 @@ export function swimmer(camera: PerspectiveCamera, p: Palette) {
       hand.hold(
         [
           sign * (idleX + (x - idleX) * k),
-          surface + idleY + (y - idleY) * k - 0.35 * (1 - smooth(0, 1, on)),
+          surface + idleY + (y - idleY) * k - 0.35 * (1 - smooth(0, 1, on)) - 0.4 * sink,
           idleZ + (z - idleZ) * k,
         ],
         [

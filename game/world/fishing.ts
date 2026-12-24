@@ -174,7 +174,7 @@ function wake(water: Group) {
       fragmentShader: `in vec2 at;uniform float age,strength;
       void main(){
         float d=length(at),a=atan(at.x,at.y);
-        d+=.009*sin(7.*a+age*3.)+.003*sin(19.*a-age*4.);
+        d+=.002*sin(3.*a+age*3.);
         float wave=0.;
         for(int i=0;i<3;i++){
           float t=mod(age+float(i)*.65,1.95);
@@ -182,8 +182,9 @@ function wake(water: Group) {
           wave+=smoothstep(0.,.1,t)*(1.-smoothstep(.16,1.88,t))
             *(1.-smoothstep(.003,.014+fwidth(d),edge));
         }
-        float sun=.77+.2*sin(a*2.+age*3.)+.1*sin(a*15.);
-        pixel=vec4(.36,.7,.79,wave*sun*strength);
+        // A ripple shows where its slope mirrors the bright sky.
+        float sun=.3+.45*smoothstep(-.4,1.,sin(a*2.+.7))+.12*sin(a*5.+age);
+        pixel=vec4(.42,.55,.68,wave*sun*strength);
         /*display*/
       }`,
     }),
@@ -670,7 +671,9 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
       strike * (0.5 + 0.5 * Math.sin((rhythm + 4) * seconds + Math.sin(6 * seconds))) * (game.length / 33)
     const sway = 0.003 * Math.sin(time * 1.84)
     const lower = smooth(0.54, 0.83, take)
-    const lift = phase === 'reel' ? smooth(0.75, 1, take) : Number(carrying)
+    const lift = phase === 'reel' ? smooth(0.56, 0.84, take) : Number(carrying)
+    // The fish breaks the surface below the seat and swings up into the hands.
+    const landed = phase === 'reel' ? smooth(0.5, 0.77, take) : Number(carrying)
     const distance = Math.min(0.21, 0.21 * camera.aspect)
     base.visible = tackleGroup.visible = !carrying
     drops.visible = false
@@ -708,7 +711,10 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
       const reach = smooth(0.74, 1, cast) * (1 - smooth(0.59, 0.793, take))
       reel.localToWorld(grip.set(-0.076, 0.045, 0))
       rig.worldToLocal(grip).lerp(target.set(-0.216, -0.44, -0.276), 1 - reach)
-      left.hold(grip.toArray(), [-0.11, 0, 0.87], 0.6 * (1 - reach))
+      // The hand comes over the crank from above and pinches the knob
+      // between the thumb and the crooked index finger.
+      grip.x -= 0.021
+      left.hold(grip.toArray(), [0.45, 0.15, -0.8], 0.6 * (1 - reach), 0, 0, 1, 'knob', 0.95)
 
       // Flight starts at the moving tip. Once the float has landed it rides
       // the surface in lake coordinates, independent of the player's eyes.
@@ -739,12 +745,13 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
         phase === 'cast' ? 0 : (0.19 + 0.71 * strike + 0.48 * (1 - smooth(0, 1.6, t))) * (1 - draw),
       )
       if (phase === 'wait') splash(floating, t)
+      else if (phase === 'reel') splash(floating, (take - 0.51) * 2.2)
     } else {
       const since = phase === 'release' ? seconds - waterContact : -1
       ripples(landing, Math.max(0, since), since < 0 ? 0 : 0.93 * (1 - smooth(0.32, 0.7, since)))
       splash(landing, since)
     }
-    fish.visible = lift > 0
+    fish.visible = landed > 0
     if (!fish.visible) return
     const scale = game.length / 30.5
     fish.scale.setScalar(scale)
@@ -758,6 +765,8 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
     const zHand = -depth - 0.343 * extend + pack * 0.065
     const separate = smooth(0.44, 0.98, release)
     for (const s of [-1, 1]) {
+      // The rod is still in the hands while the fish breaks the surface.
+      if (!lift) break
       const hand = s < 0 ? left : right
       const palm = s * 0.044 - 0.016
       const below = 0.001 * contourAt(game.kind, palm * 1000, 2)
@@ -774,6 +783,12 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
     // The fish leaves both palms together and turns into the water head first.
     const pos = fish.position
     rig.localToWorld(pos.set(-0.012 * extend, y, zHand))
+    if (landed < 1) {
+      // Hands and fish meet at the end of the swing.
+      pos.y += 0.35 * (1 - lift)
+      pos.lerp(target.set(landing.x + 0.05, -0.12, landing.z + 0.3), 1 - landed)
+      pos.y += 0.22 * Math.sin(Math.PI * landed)
+    }
     pos.lerp(landing, slip)
     pos.y -= 0.35 * Math.max(0, release - 1)
     pos.x -= 0.39 * Math.max(0, release - 1)
@@ -781,7 +796,7 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
     fish.rotation.set(
       view.pitch + 0.071 * Math.sin(time * 3.8),
       0.11 - slip * 0.61,
-      -0.059 + 0.032 * Math.cos(time * 5.2) + 0.61 * slip,
+      -0.059 + 0.032 * Math.cos(time * 5.2) + 0.61 * slip + (1 - landed) * (1.15 + 0.3 * Math.sin(time * 23)),
     )
   }
 }

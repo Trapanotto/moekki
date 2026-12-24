@@ -66,8 +66,11 @@ test('sled uses moving shadows, keeps hands out of photos and only illuminates t
     }
   })
   assert.ok(batchCount <= 64)
+  let now = 1
   const frame = (ride, photo, distance = 0) => {
-    update({ ...parking, distance, steer: 0.4, throttle: 1, speed: 18 }, 1, 1 / 60, ride, photo)
+    // The hands close around the bars within a second of mounting.
+    for (let i = 0; i < 12; i++)
+      update({ ...parking, distance, steer: 0.4, throttle: 1, speed: 18 }, (now += 0.1), 1 / 60, ride, photo)
     scene.updateWorldMatrix(false, true)
     scene.traverse((o) => assert.ok(o.matrixWorld.elements.every(Number.isFinite)))
   }

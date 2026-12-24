@@ -531,8 +531,9 @@ export function heavens(scene: Scene, sky: Texture) {
   waterMat.uniforms.daylight = daylight
   waterMat.uniforms.boat = boat
   const snowGeo = new Geometry()
-  // The last third falls in the distance and only shows in dense snow.
-  const flakes = new Float32Array(23200 * 3)
+  // One part falls in the distance and only shows in dense snow. The last
+  // part joins the flakes around the walker when a storm drives them.
+  const flakes = new Float32Array(37200 * 3)
   const more = sequence(5939)
   for (let i = 0; i < flakes.length; i++) flakes[i] = i < 5500 * 3 ? random() : more()
   snowGeo.setAttribute('position', new BufferAttribute(flakes, 3))
@@ -565,7 +566,9 @@ export function heavens(scene: Scene, sky: Texture) {
     out vec2 spin;
     out vec3 streak;
     void main(){
-      bool distant=gl_VertexID>=14200;
+      bool driven=gl_VertexID>=23200;
+      bool distant=gl_VertexID>=14200&&!driven;
+      float gale=smoothstep(2.2,3.6,wind.y)*smoothstep(1.,2.,density);
       vec3 span=distant?vec3(92.,30.,92.):vec3(34.,14.,34.);
       vec3 low=distant?vec3(46.,9.,46.):vec3(17.,5.,17.);
       // Speeds need their own dice. Tied to the starting place, they would
@@ -583,14 +586,19 @@ export function heavens(scene: Scene, sky: Texture) {
       // Flakes smear along their fall during the exposure.
       vec2 course=(mat3(viewMatrix)*vec3(wind.y*(1.5+.9*dice.y),-(.5+.8*size),0.)).xy;
       float rush=length(course);
-      streak=vec3(course/max(.001,rush),1.+smoothstep(.9,3.2,rush)*2.1);
+      streak=vec3(course/max(.001,rush),1.+smoothstep(.9,3.2,rush)*(2.1+gale*3.4));
+      size*=1.+.35*gale;
       float d=max(.1,-v.z);
-      gl_PointSize=clamp((8.+size*31.)/d*(distant?1.9:1.),1.,distant?5.:17.)*streak.z;
+      gl_PointSize=clamp((8.+size*31.)*(1.+.75*gale)/d*(distant?1.9:1.),1.+.6*gale,distant?5.:17.+5.*gale)*streak.z;
       float a=(.29+position.z*.47)*density;
       a*=distant?smoothstep(11.,18.,d)*(1.-smoothstep(33.,46.,d))*smoothstep(.8,2.,density)*mix(.26,.62,daylight.x)
                 :smoothstep(.23,1.47,d)*(1.-smoothstep(11.,17.,d));
-      a/=mix(1.,streak.z,.45);
-      if((p.y<8.75&&abs(p.x+26.)<2.9&&p.z>87.4&&p.z<93.4) || (p.y<6.4&&all(lessThan(abs(p.xz-cabin.xy-vec2(0.,.53)),cabin.zw+vec2(.1,.98)))) ||
+      if(driven)a*=gale;
+      a*=1.+.5*gale;
+      a/=mix(1.,streak.z,.45-.33*gale);
+      // Seen from the room, the storm passes right in front of the panes.
+      vec2 gap=all(lessThan(abs(cameraPosition.xz-cabin.xy),cabin.zw))?vec2(-.3,-.62):vec2(.1,.98);
+      if((p.y<8.75&&abs(p.x+26.)<2.9&&p.z>87.4&&p.z<93.4) || (p.y<6.4&&all(lessThan(abs(p.xz-cabin.xy-vec2(0.,gap.y>0.?.53:0.)),cabin.zw+gap))) ||
         (p.y<4.49&&all(lessThan(abs(p.xz-sauna.xy-vec2(0.,.53)),sauna.zw+vec2(.1,.98))))) a=0.;
       float fire=flame*exp(-length(p-vec3(-2.7,1.,1.2))*.91);
       float lamp=exp(-distance(p,vec3(-4.97,1.52,-1.67))*1.09);

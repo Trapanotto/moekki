@@ -396,8 +396,10 @@ export function backcountry(
   // On a slope a stone sits as deep as its lowest edge needs. The drift
   // buries the uphill side.
   const seated = (x: number, y: number, z: number, r: number) => {
-    const low = Math.min(snow(x + r, z), snow(x - r, z), snow(x, z + r), snow(x, z - r))
-    return y - 0.2 * r - Math.min(0.9 * r, 0.95 * Math.max(0, y - low))
+    let low = y
+    for (let i = 0; i < 8; i++)
+      low = Math.min(low, snow(x + 1.15 * r * Math.sin(i * 0.7854), z + 1.15 * r * Math.cos(i * 0.7854)))
+    return y - 0.22 * r - Math.min(1.15 * r, 1.05 * (y - low))
   }
   trees.forEach((tree) => {
     const { x, z, w } = tree

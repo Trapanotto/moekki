@@ -88,7 +88,7 @@ test('swimming stays in open water and leaves by the ladder or a low bank', () =
   assert.match(p.label(), /Aus dem See/)
   p.interact()
   assert.equal(p.view.mode, 'walk')
-  tick(60)
+  tick(75)
   place(-22, -34)
   p.view.mode = 'dip'
   assert.equal(p.label(), '')

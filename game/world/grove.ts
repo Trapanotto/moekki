@@ -320,7 +320,7 @@ export async function grove(
     }
   }
   const timber = new Timber(grounds)
-  const logs = lumber(scene, p, timber)
+  const logs = lumber(scene, p, timber, m.branch)
   const spray = bursts(scene)
   const branches = boughs(m, p, trunks)
   const spruce = new UnlitMaterial({

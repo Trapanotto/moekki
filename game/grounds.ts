@@ -297,6 +297,10 @@ export class Grounds {
     this.add(9.77, 1.76, 0.38, 1.56)
     this.add(8.45, 2.42, 1.14, 0.5)
   }
+  // A leg swings over a stone or a bush, but not through a wall.
+  walled(x: number, z: number) {
+    return this.solids.some((b) => !b.low && Math.abs(x - b.x) < b.w / 2 + 0.1 && Math.abs(z - b.z) < b.d / 2 + 0.1)
+  }
   blocked(x: number, z: number, s: Evening, ignoreVehicle = false, aloft = false) {
     if (!ignoreVehicle && this.vehicle?.contains(x, z)) return true
     if (Math.hypot(x, z) > radius) return true
