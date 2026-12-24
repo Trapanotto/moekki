@@ -315,9 +315,12 @@ export function heavens(scene: Scene, sky: Texture) {
         float overcast=clamp(cover-climate.y*(.62*d.x+.12*d.z),0.,1.);
         float solid=smoothstep(.79-overcast*.49,1.14-overcast*.56,mass+.18*haze);
         float sheet=smoothstep(.13,1.,overcast);
-        float extinction=sheet*(.21+.71*solid);
+        // A closed snow sky lets neither stars nor blue through.
+        float shut=smoothstep(.72,.97,overcast);
+        solid=mix(solid,.84+.16*solid,shut);
+        float extinction=mix(sheet*(.21+.71*solid),1.,shut);
         vec3 mist=mix(vec3(.066,.107,.189),vec3(.15,.225,.31),1.-solid);
-        mist+=base*.205*(1.-solid)+vec3(.085,.038,.018)*exp(-abs(el)*5.);
+        mist+=base*.205*(1.-solid)*(1.-shut)+vec3(.085,.038,.018)*exp(-abs(el)*5.);
         mist+=dawn*vec3(.25,.27,.286)+rose*.12*vec3(1.,.48,.24);
         base=mix(base,mist,extinction);
         base=mix(base,vec3(.125,.212,.321),sheet*.71*exp(-abs(el)*4.5));
@@ -524,7 +527,8 @@ export function heavens(scene: Scene, sky: Texture) {
   waterMat.uniforms.daylight = daylight
   waterMat.uniforms.boat = boat
   const snowGeo = new Geometry()
-  const flakes = new Float32Array(14200 * 3)
+  // The last third falls in the distance and only shows in dense snow.
+  const flakes = new Float32Array(23200 * 3)
   const more = sequence(5939)
   for (let i = 0; i < flakes.length; i++) flakes[i] = i < 5500 * 3 ? random() : more()
   snowGeo.setAttribute('position', new BufferAttribute(flakes, 3))
@@ -534,6 +538,7 @@ export function heavens(scene: Scene, sky: Texture) {
   const flakesMaterial = new ShaderMaterial({
     uniforms: {
       time: clock,
+      daylight,
       density,
       wind,
       flame,
@@ -550,22 +555,34 @@ export function heavens(scene: Scene, sky: Texture) {
     vertexShader:
       moon +
       `
-    uniform float time,density,flame;uniform vec4 cabin,sauna;
+    uniform float time,density,flame;uniform vec4 cabin,sauna,daylight;
     uniform vec2 wind;
     out vec4 crystal;
     out vec2 spin;
+    out vec3 streak;
     void main(){
+      bool distant=gl_VertexID>=14200;
+      vec3 span=distant?vec3(92.,30.,92.):vec3(34.,14.,34.);
+      vec3 low=distant?vec3(46.,9.,46.):vec3(17.,5.,17.);
       float size=.25+.75*pow(position.y,2.);
-      vec3 p=position*vec3(34.,14.,34.);
+      vec3 p=position*span;
       float t=time*(.65+position.z);
       p.x+=wind.x*(.55+.34*position.x)+sin(p.z+t*.84)*.39+.12*cos(1.89*t);
       p.z+=cos(p.y+t*.63)*.23+wind.y*.25*sin(t*.68);
       p.y-=time*(.34+.66*size+.19*position.x)+.105*cos(t*2.45);
-      p=mod(p-cameraPosition+vec3(17.,5.,17.),vec3(34.,14.,34.))-vec3(17.,5.,17.)+cameraPosition;
+      p=mod(p-cameraPosition+low,span)-low+cameraPosition;
       vec4 v=viewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*v;
-      gl_PointSize=clamp((8.+size*31.)/max(.1,-v.z),1.,17.);
-      float a=(.29+position.z*.47)*smoothstep(.23,1.47,-v.z)*(1.-smoothstep(11.,17.,-v.z))*density;
+      // Flakes smear along their fall during the exposure.
+      vec2 course=(mat3(viewMatrix)*vec3(wind.y*(1.5+.9*position.x),-(.5+.8*size),0.)).xy;
+      float rush=length(course);
+      streak=vec3(course/max(.001,rush),1.+smoothstep(.9,3.2,rush)*2.1);
+      float d=max(.1,-v.z);
+      gl_PointSize=clamp((8.+size*31.)/d*(distant?1.9:1.),1.,distant?5.:17.)*streak.z;
+      float a=(.29+position.z*.47)*density;
+      a*=distant?smoothstep(11.,18.,d)*(1.-smoothstep(33.,46.,d))*smoothstep(.8,2.,density)*mix(.26,.62,daylight.x)
+                :smoothstep(.23,1.47,d)*(1.-smoothstep(11.,17.,d));
+      a/=mix(1.,streak.z,.45);
       if((p.y<8.75&&abs(p.x+26.)<2.9&&p.z>87.4&&p.z<93.4) || (p.y<6.4&&all(lessThan(abs(p.xz-cabin.xy-vec2(0.,.53)),cabin.zw+vec2(.1,.98)))) ||
         (p.y<4.49&&all(lessThan(abs(p.xz-sauna.xy-vec2(0.,.53)),sauna.zw+vec2(.1,.98))))) a=0.;
       float fire=flame*exp(-length(p-vec3(-2.7,1.,1.2))*.91);
@@ -577,15 +594,19 @@ export function heavens(scene: Scene, sky: Texture) {
       float back=pow(max(0.,dot(toward,normalize(moonAxis))),12.);
       float glint=pow(max(0.,sin(t*3.13+position.x*234.)),14.);
       vec3 light=vec3(.49,.657,.921)*(.9+back*(.35+glint*2.35))
+          +daylight.x*vec3(.52,.42,.22)
           +vec3(2.6,.96,.22)*(fire*2.17+lamp+.98*glow)*(.79+.86*glint);
       crystal=vec4(light,a*(.77+.23*cos(3.57*t+p.z)));
       spin=vec2(.38+.61*abs(cos(t*2.4)),t*1.63);
     }`,
     fragmentShader: `in vec4 crystal;
     in vec2 spin;
+    in vec3 streak;
     void main(){
       float s=sin(spin.y),c=cos(spin.y);
-      vec2 d=mat2(c,s,-s,c)*(gl_PointCoord-.5);
+      vec2 q=(gl_PointCoord-.5)*vec2(1.,-1.);
+      q=streak.xy*dot(q,streak.xy)+(q-streak.xy*dot(q,streak.xy))*streak.z;
+      vec2 d=mat2(c,s,-s,c)*q;
       d.x/=spin.x;
       float r=length(d);
       float edge=.414+.064*cos(6.*atan(d.y,d.x+.00001));

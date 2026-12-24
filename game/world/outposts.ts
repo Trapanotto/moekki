@@ -1,7 +1,8 @@
-import { PlaneGeometry, SurfaceMaterial, TorusGeometry, type Scene } from '../engine/index.ts'
+import { BoxGeometry, CylinderGeometry, PlaneGeometry, SurfaceMaterial, TorusGeometry, type Scene } from '../engine/index.ts'
 import { snow, type Grounds, type Point } from '../grounds.ts'
 import { headland, summit, cove, signal, landing, isleSnow, paths, isleRadius } from '../region.ts'
 import { Batch, half, sequence, tau, light, glow, painted, type Palette } from './kit.ts'
+import { drift } from './porch.ts'
 import { lantern } from './hearth.ts'
 import { boulder, mineral } from './mineral.ts'
 import { roofSnow } from './roofsnow.ts'
@@ -253,16 +254,12 @@ export function outposts(
     }
     for (const side of [-1, 1]) {
       b.box(p.rail, x + 0.83 * side, 0.19, z + d * 0.5 - 0.11, 0.135, 0.186, d)
-      for (let j = 0; j < n - 1; j += 3)
-        b.oval(
-          p.snow,
-          x + 1.008 * side,
-          0.409,
-          z + 0.213 * j + 0.185,
-          0.118 + rand() * 0.087,
-          0.068 + rand() * 0.091,
-          0.546,
-        )
+      // Long banks where nobody steps, with gaps that boots have broken.
+      for (let at = -0.1; at < d - 0.7; ) {
+        const long = Math.min(d - at, 1.3 + rand() * 2.6)
+        drift(b, p, x + (0.98 + rand() * 0.05) * side, 0.388, z + at + long / 2, long, 0.13 + rand() * 0.07, 0.06 + rand() * 0.05, half, 0, at + side)
+        at += long * 0.94 + (rand() < 0.4 ? rand() * 0.7 : 0)
+      }
       for (let j = 0; j <= 3; j++) {
         const v = z + ((d - 0.18) * j) / 3
         b.pole(p.bark, x + side * 0.97, 0.17, v, 0.117, 1.19)
@@ -282,27 +279,80 @@ export function outposts(
     y = isleSnow(x, z)
   grounds.scatter(x, z, 2.39)
   shade(x, z, 3.31, 0.85)
-  b.pole(p.fieldstone, x, y - 0.13, z, 1.65, 1.15, 0, 0, 1.37, 12)
-  for (let j = 0; j < 3; j++) {
-    const r = 1.23 - j * 0.19
-    b.pole(j === 1 ? p.white : red, x, y + 1.33 + j * 1.78, z, r, 1.781, 0, 0, r - 0.19, 16)
-    b.pole(p.rail, x, y + 0.44 + j * 1.78, z, r + 0.018, 0.058, 0, 0, r + 0.018, 16)
+  // Limewash over the same boards.
+  const chalk = p.white.clone()
+  chalk.roughness = 0.78
+  chalk.color.set('#e9e0cf')
+  const oxide = red.clone()
+  oxide.color.set('#bb4a3a')
+  // Blown snow takes the blue of the open ground around it.
+  const blown = p.snow.clone()
+  blown.customize = p.snow.customize
+  blown.color.r *= 0.6
+  blown.color.g *= 0.7
+  blown.color.b *= 0.82
+  // A dry stone footing carries the tower.
+  b.pole(p.black, x, y - 0.13, z, 1.5, 1.13, 0, 0, 1.3, 32)
+  for (let row = 0; row < 4; row++)
+    for (let j = 0; j < 19; j++) {
+      const a = ((j + 0.5 * (row % 2) + 0.2 * rand()) * tau) / 19,
+        r = 1.52 - row * 0.065
+      const wide = 0.27 + rand() * 0.05
+      mineral(b, (j + row) % 7 ? p.fieldstone : p.rock, x + Math.sin(a) * r, y - 0.4 + row * 0.235, z + Math.cos(a) * r, wide, 0.135 + rand() * 0.02, wide, false, 2)
+    }
+  b.pole(p.rock, x, y + 0.41, z, 1.4, 0.07, 0, 0, 1.36, 48)
+  // Upright boards, each painted and weathered on its own.
+  const count = 44
+  for (let k = 0; k < 3; k++) {
+    const tall = 1.78,
+      foot = 1.23 - k * 0.19
+    b.pole(p.black, x, y + 1.33 + k * tall, z, foot - 0.03, tall, 0, 0, foot - 0.22, 32)
+    for (let j = 0; j < count; j++) {
+      const g = new BoxGeometry(1, tall, 0.036)
+      const { position, uv } = g.attributes
+      const proud = rand() * 0.007,
+        cut = rand() * 3
+      for (let i = 0; i < position.count; i++) {
+        const h = position.getY(i),
+          r = foot - 0.19 * (h / tall + 0.5)
+        const px = position.getX(i) * ((tau * r) / count - 0.007)
+        uv.setXY(i, cut + h / 1.55, j * 0.31 + px / 0.87)
+        position.setXYZ(i, px, h, r + proud + position.getZ(i))
+      }
+      g.computeVertexNormals()
+      b.add(g, k === 1 ? chalk : oxide, x, y + 1.33 + k * tall, z, 0, (j * tau) / count)
+    }
+    b.shaft(p.rail, x, y + 0.45 + k * tall, z, foot + 0.045, 0.07, 0, 0, foot + 0.035, 48)
   }
+  // Snow has blown up against the footing, deepest in the lee.
+  const skirt = new CylinderGeometry(1.36, 2.7, 1, 72, 7, true)
+  for (let i = 0; i < skirt.attributes.position.count; i++) {
+    const { position, uv } = skirt.attributes
+    const t = position.getY(i) + 0.5,
+      a = Math.atan2(position.getX(i), position.getZ(i))
+    const lee = 0.5 + 0.5 * Math.cos(a - 2.5)
+    const door = Math.min(1, Math.abs(a) / 0.75) ** 2
+    const high = (0.1 + 0.42 * lee + 0.05 * Math.sin(5 * a + 1) + 0.03 * Math.sin(11 * a)) * door
+    const r = 1.36 + (1 - t) * (0.55 + 0.75 * lee)
+    const px = Math.sin(a) * r,
+      pz = Math.cos(a) * r
+    position.setXYZ(i, px, isleSnow(x + px, z + pz) - 0.05 + high * t * t * (3 - 2 * t), pz)
+    uv.setXY(i, px * 0.56, pz * 0.56)
+  }
+  skirt.computeVertexNormals()
+  b.add(skirt, blown, x, 0, z)
   for (let j = 0; j < 16; j++) {
     const a = (j * tau) / 16,
       dx = Math.sin(a),
       dz = Math.cos(a)
-    b.stick(
-      frost,
-      [x + 1.23 * dx, y + 0.45, z + 1.23 * dz],
-      [x + 0.66 * dx, y + 5.81, z + 0.66 * dz],
-      0.017,
-    )
+    // Brackets carry the gallery.
+    if (j % 2) b.stick(p.rail, [x + 0.7 * dx, y + 5.25, z + 0.7 * dz], [x + 1.22 * dx, y + 5.72, z + 1.22 * dz], 0.036)
     if (j % 2 === 0) b.pole(p.iron, x + 1.21 * dx, y + 6.28, z + 1.21 * dz, 0.028, 0.94)
   }
   for (const h of [6.28, 6.7]) b.add(new TorusGeometry(1.21, 0.022, 6, 48), p.iron, x, y + h, z, half)
-  b.pole(p.iron, x, y + 5.812, z, 1.32, 0.173, 0, 0, 1.32, 24)
-  b.pole(p.snow, x, y + 5.934, z, 1.312, 0.074, 0, 0, 1.31, 24)
+  b.shaft(p.rail, x, y + 5.79, z, 1.31, 0.1, 0, 0, 1.31, 48)
+  b.pole(p.iron, x, y + 5.86, z, 1.325, 0.07, 0, 0, 1.325, 48)
+  b.pole(p.snow, x, y + 5.914, z, 1.312, 0.06, 0, 0, 1.27, 48)
   b.pole(p.glow, x, y + 6.437, z, 0.604, 0.938, 0, 0, 0.604, 12)
   for (let j = 0; j < 12; j++)
     b.pole(
@@ -313,8 +363,8 @@ export function outposts(
       0.035,
       0.99,
     )
-  b.pole(p.graphite, x, y + 7.18, z, 0.93, 0.571, 0, 0, 0.061, 12)
-  b.pole(p.snow, x, y + 7.27, z, 0.941, 0.573, 0, 0, 0.06, 12)
+  b.pole(p.graphite, x, y + 7.18, z, 0.93, 0.571, 0, 0, 0.061, 40)
+  b.pole(p.snow, x, y + 7.27, z, 0.941, 0.573, 0, 0, 0.06, 40)
   b.pole(p.brass, x, y + 7.68, z, 0.027, 0.53)
   b.oval(p.brass, x, y + 7.966, z, 0.082, 0.082, 0.082)
   // The guest book waits in a small roofed box beside the door.
@@ -329,7 +379,10 @@ export function outposts(
   b.board(p.smoked, x, y + 1.23, z + 1.17, 0.77, 1.73, 0.153)
   b.board(p.white, x, y + 2.118, z + 1.18, 0.92, 0.102, 0.213)
   b.oval(p.brass, x - 0.27, y + 1.14, z + 1.27, 0.051, 0.051, 0.055)
-  for (let j = 0; j < 4; j++) b.board(p.rock, x, y + 0.32 - 0.138 * j, z + 1.46 + 0.28 * j, 1.18, 0.22, 0.29)
+  for (let j = 0; j < 4; j++) {
+    b.board(p.fieldstone, x, y + 0.32 - 0.138 * j, z + 1.46 + 0.28 * j, 1.18, 0.22, 0.29, 0.03)
+    b.board(p.snow, x + 0.01 * j, y + 0.436 - 0.138 * j, z + 1.47 + 0.28 * j, 1.13, 0.045, 0.262, 0.02)
+  }
   for (let j = 0; j < 48; j++) {
     const a = (tau * j) / 48,
       u = landing.x + 12.4 * Math.sin(a),

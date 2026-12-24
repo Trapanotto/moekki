@@ -121,6 +121,22 @@ test('skis run down a slope after one push, stay put without it and stop on the 
   tick(60)
   p.keys.clear()
   assert.ok(p.view.speed < 2)
+  tick(150)
+  assert.ok(p.view.speed < 0.05, 'started again after braking')
+  // Holding the key never brakes a run, a photograph ends it.
+  place(4, 58)
+  p.view.yaw = Math.PI
+  p.keys.add('KeyW')
+  let fastest = 0
+  for (let i = 0; i < 200; i++) {
+    tick(1)
+    fastest = Math.max(fastest, p.view.speed)
+  }
+  assert.ok(fastest > 6, 'only ' + fastest)
+  p.keys.clear()
+  p.photo = true
+  tick(260)
+  assert.ok(p.view.speed < 0.05)
 })
 
 test('boots sink in off the paths, snowshoes carry and the yard is trodden', () => {

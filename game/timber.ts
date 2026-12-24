@@ -137,6 +137,7 @@ export class Timber {
         if (Math.hypot(x - forestCabin.x, z - forestCabin.z + 0.7) < 5) cost += 60
         if (this.world.solids.some((b) => Math.abs(x - b.x) < b.w / 2 + 0.9 && Math.abs(z - b.z) < b.d / 2 + 0.9))
           cost += 60
+        if (d > 1.4 && this.world.stone(x, z)) cost += 2.2
         for (const o of this.near(x, z, 0.6))
           if (o !== t && Math.hypot(o.x - x, o.z - z) < 0.55 && !this.of(o)) cost += 1.6
       }

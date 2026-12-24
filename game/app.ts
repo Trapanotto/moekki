@@ -1033,6 +1033,10 @@ async function run() {
       if (!aim) toast('Stell dich dicht vor einen Baum im Wald.')
       return
     }
+    if (!key && !player.focus() && !player.extraFocus() && trunkInReach()) {
+      toast(touch.active ? 'Die Axt liegt unter „Mehr“ bei der Ausrüstung.' : 'X   ·   Nimm die Axt aus der Ausrüstung.')
+      return
+    }
     const target = key === 'sip' ? 'coffee' : (key ?? player.focus())
     if ((target === 'water' || target === 'lamp' || target === 'coffee') && stay.placed[target]) {
       toast(stay.locate(target, player))
@@ -1419,7 +1423,14 @@ async function run() {
         (touch.active ? 'Geh hin und schau sie an.' : 'Schau sie an und drücke E.')
     if (!s.memories.includes('coffee') && s.memories.length < 3 && s.kettle === 'empty' && !s.fuel.pit && !player.focus() && !stay.tool &&
       Math.hypot(player.view.x + 2.7, player.view.z - 1.2) < 16 && deckHeight(player.view.x, player.view.z) === undefined)
-      return s.wood ? 'Das Feuer ist aus. Leg an der Feuerstelle ein Scheit nach.' : 'Das Feuer ist aus. Am Hackklotz vor der Hütte spaltest du neues Holz.'
+      return s.laid.pit
+        ? 'Das Holz liegt bereit. Zünde es an der Feuerstelle an.'
+        : 'Das Feuer ist aus. ' +
+          (s.wood
+            ? 'Leg an der Feuerstelle ein Scheit nach.'
+            : s.rounds
+              ? 'Am Hackklotz vor der Hütte spaltest du neues Holz.'
+              : 'Hol mit Axt und Schneemobil neues Holz aus dem Wald.')
     if (s.seconds < tipEnd && !touch.active)
       return 'Leertaste springen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause'
     return ''
@@ -1429,7 +1440,7 @@ async function run() {
       s = player.s
     const inside = inHome(v.x, v.z, 'sauna')
     get('mist').style.opacity = String(
-      inside && s.steam < 8.17 ? Math.min(0.64, s.steam * 0.117) : v.mode === 'dip' ? 0.16 + 0.55 * player.chill ** 2 : 0,
+      inside && s.steam < 8.17 ? Math.min(0.16, s.steam * 0.03) : v.mode === 'dip' ? 0.16 + 0.55 * player.chill ** 2 : 0,
     )
     get('under').style.opacity = String(v.mode === 'dip' ? clamp((0.1 - v.y) * 7, 0, 1) : 0)
     const { fishing } = player

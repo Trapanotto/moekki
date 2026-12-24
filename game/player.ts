@@ -962,14 +962,18 @@ export class Player {
     let targetX = side * c - forward * s,
       targetZ = -forward * c - side * s
     const planting = this.pending && this.action?.id !== 'sip'
-    // Once moving, skis run down the slope they point at without a push.
+    // Once moving ahead, skis run down the slope they point at without a
+    // push. Sliding back after braking does not count as a start.
     let running = 0
-    if (skiing && !len && !planting && !this.aloft && v.speed > 0.3) {
+    const ahead = -(s * this.vx + c * this.vz)
+    if (skiing && (!len || (f > 0 && h === 0)) && !planting && !this.photo && !this.aloft && ahead > 0.3) {
       const fall =
         (floor(v.x + s * 0.6, v.z + c * 0.6) - floor(v.x - s * 0.6, v.z - c * 0.6)) / 1.2
       running = clamp((fall - 0.07) * 21, 0, 8.5)
-      targetX = -running * s
-      targetZ = -running * c
+      if (running > forward) {
+        targetX = -running * s
+        targetZ = -running * c
+      } else if (len) running = 0
     }
     // Analytic critically damped velocity response. Carry acceleration
     // through turns and pace changes instead of kicking on the first frame.
@@ -978,7 +982,7 @@ export class Player {
     // damped glide continues, with active counter-steering for braking.
     const glide = planting ? 37 : running ? 1.5 : 2.5 + 2.3 * Math.max(0, this.incline)
     // Nothing to push against in the air. A jump keeps most of its course.
-    const frequency = this.aloft ? 2.4 : skiing ? (!len ? glide : reverse ? 15 : 4.8) : !len ? 55.5 : reverse ? 30 : fast ? 22 : 24
+    const frequency = this.aloft ? 2.4 : skiing ? (!len || running ? glide : reverse ? 15 : 4.8) : !len ? 55.5 : reverse ? 30 : fast ? 22 : 24
     const easing = Math.exp(-frequency * dt)
     const dx = this.vx - targetX,
       dz = this.vz - targetZ

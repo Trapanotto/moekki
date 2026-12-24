@@ -49,13 +49,13 @@ vec3 wavePacket(vec2 p,float t){
     float age=t-event.z;
     if(event.w<=0.||age>2.25||age<0.)continue;
     vec2 delta=p-event.xy;
-    float radius=length(delta);
+    float radius=length(delta)*(1.+.09*(noise(p*2.6+event.xy)-.5));
     float front=radius-(.056+age*(1.45-.19*age));
     if(abs(front)>.67)continue;
     float phase=front*(39.-age*6.)-age*5.+.83*(noise(p*7.+age*.31)-.5);
     float envelope=event.w*exp(-age*1.41-front*front*(front>0.?38.:14.))*smoothstep(0.,.065,age)*(1.-smoothstep(1.43,2.25,age));
     total.xy+=delta/max(.045,radius)*(sin(phase)+.18*sin(phase*1.83))*envelope;
-    total.z+=envelope*pow(max(0.,cos(phase)),4.);
+    total.z+=envelope*pow(max(0.,cos(phase)),4.)*.6*smoothstep(.3,.75,noise(p*5.3+age));
   }
   return total;
 }

@@ -67,6 +67,42 @@ export function refugeWalls(grounds: Grounds) {
   return swing
 }
 
+// Behind the hut: split birch under the eaves, a pair of old skis against
+// the logs and snow blown up along the foot of the walls.
+function lee(b: Batch, p: Palette) {
+  const rand = sequence(5127)
+  const ground = (px: number, pz: number) => snow(x + px, z + pz) - y
+  const cut = p.light.clone()
+  cut.color.set('#ffe9c6')
+  for (let row = 0; row < 6; row++)
+    for (let j = 0; j < 13; j++) {
+      const r = 0.062 + rand() * 0.017
+      const px = -1.62 + (j + 0.5 * (row % 2)) * 0.152 + rand() * 0.012,
+        py = ground(-0.8, 2.4) + 0.12 + row * 0.129,
+        pz = 2.32 + rand() * 0.03
+      b.shaft(p.bark, px, py, pz, r, 0.42, half, 0, r * 0.95, 9)
+      b.pole(cut, px, py, pz + 0.212, r * 0.9, 0.004, half, 0, r * 0.9, 9)
+    }
+  for (const px of [-1.78, 0.42]) b.pole(p.rail, px, ground(px, 2.35) + 0.42, 2.36, 0.04, 1.1, 0, 0, 0.036, 9)
+  drift(b, p, -0.7, ground(-0.8, 2.4) + 0.83, 2.33, 1.9, 0.2, 0.08, 0, 0, 3)
+  for (const [px, lean] of [
+    [1.31, 0.05],
+    [1.47, -0.03],
+  ]) {
+    b.board(p.smokedLight, px, ground(px, 2.3) + 0.9, 2.19, 0.082, 1.95, 0.018, 0.006, 0, -0.09, lean)
+    b.board(p.black, px, ground(px, 2.3) + 0.86, 2.21, 0.086, 0.07, 0.03, 0.004, 0, -0.09, lean)
+  }
+  for (const [px, pz, long, yaw] of [
+    [-1.2, 2.22, 2.9, 0],
+    [1.35, 2.24, 2.6, 0],
+    [2.72, 0.7, 2.7, half],
+    [2.7, -0.9, 1.7, half],
+    [-2.72, 0.6, 2.9, half],
+    [-2.7, -1, 1.6, half],
+  ])
+    drift(b, p, px, ground(px, pz) - 0.06, pz, long, 0.4, 0.27, yaw, 0, px + pz)
+}
+
 export function wilderness(scene: Scene, p: Palette, grounds: Grounds) {
   wayfinding(scene, p, grounds)
   const root = new Group()
@@ -76,6 +112,7 @@ export function wilderness(scene: Scene, p: Palette, grounds: Grounds) {
   const swing = refugeWalls(grounds)
   const porch = shell(root, b, p)
   const fire = fittings(root, b, p)
+  lee(b, p)
   b.finish(root)
   // A continuous tongue behind the slats and a rebated frame prevent
   // a line of sky from opening between the door planks at grazing angles.

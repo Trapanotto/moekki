@@ -33,7 +33,7 @@ import { sequence, tau, type Maps, type Palette } from './kit.ts'
 import { boulder, Scree } from './mineral.ts'
 import { sway } from './sway.ts'
 import { woodlandWind } from './wind.ts'
-import { daylit } from './woodlight.ts'
+import { daylit, partBoughs, parting } from './woodlight.ts'
 import type { Plant, Woods } from './woods.ts'
 import { Timber, kept, type Wood } from '../timber.ts'
 import { outposts } from './outposts.ts'
@@ -270,6 +270,7 @@ export function backcountry(
     const detail = mat === near
     mat.customize = (s) => {
       s.uniforms.weatherClock = clock
+      s.uniforms.parting = parting
       s.vertexShader =
         'uniform vec2 weatherClock;\n' +
         woodlandWind +
@@ -303,11 +304,12 @@ export function backcountry(
           `,
         )
       // Cards seen from the edge collapse into slivers. Their partner stays.
-      s.fragmentShader = s.fragmentShader.replace(
+      s.fragmentShader = 'uniform float parting;\n' + s.fragmentShader.replace(
         '/*pigment*/',
         `/*pigment*/
         vec3 face=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
         diffuseColor.a*=smoothstep(${detail ? '.08,.32' : '.3,.62'},abs(dot(face,normalize(vViewPosition))));
+        ${detail ? partBoughs : ''}
         ${detail ? '// The photograph runs off its sheet. Let twigs end before the border does.\n        diffuseColor.a*=smoothstep(.0,.07,min(st.y,1.-st.y))*smoothstep(.0,.06,1.-st.x);' : ''}`,
       )
     }

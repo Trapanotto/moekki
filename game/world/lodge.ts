@@ -439,7 +439,7 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     ladle = new Group()
   const waterMatrix = new Matrix4()
   const fallingWater = new InstancedMesh(
-    new SphereGeometry(0.006, 8, 6),
+    new SphereGeometry(0.0052, 8, 8).scale(1, 2.6, 1),
     new SurfaceMaterial({
       color: 0xadcee0,
       metalness: 0.49,

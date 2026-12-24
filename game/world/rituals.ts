@@ -518,7 +518,7 @@ export function rituals(
           i ? right : left,
           yard.boat.oars[i],
           [-sign * 0.378, 0, 0],
-          clamp(0.38 + v.speed * 1.44, 0, 1),
+          clamp((v.speed - 0.02) * 7, 0, 1),
           -sign * 1.47,
           sign,
         )

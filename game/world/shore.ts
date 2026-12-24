@@ -80,8 +80,21 @@ function skiff(scene: Scene, p: Palette) {
     b.add(new TorusGeometry(0.038, 0.009, 8, 22, Math.PI), p.nickel, 0.66 * sign, 0.49, -0.16, 0, half)
     b.pole(p.nickel, sign * 0.663, 0.455, -0.16, 0.015, 0.069)
   }
-  for (let i = -5; i <= 5; i++) {
-    const length = 3.17 * (1 - (i / 6) ** 2 * 0.934)
+  // The bilge closes the hull below the floorboards.
+  const bilge = new PlaneGeometry(1, 1, 6, 40)
+  for (let i = 0; i < bilge.attributes.position.count; i++) {
+    const { position, uv } = bilge.attributes
+    const u = 0.985 * (1 - 2 * uv.getY(i))
+    const px = (uv.getX(i) * 2 - 1) * width(u) * 0.75
+    position.setXYZ(i, px, 0.035, u * 1.82)
+    uv.setXY(i, u * 0.89, px * 0.4)
+  }
+  bilge.computeVertexNormals()
+  b.add(bilge, p.smoked, 0, 0, 0)
+  for (let i = -6; i <= 6; i++) {
+    // Each floorboard ends where the hull closes in.
+    const wide = ((Math.abs(i) * 0.069 + 0.036) / 0.755 - 0.024) / 0.647
+    const length = Math.min(3.17, 3.5 * Math.sqrt(1 - wide ** (1 / 0.81)))
     b.board(p.smokedLight, i * 0.069, 0.061, 0, 0.068, 0.051, length, 0.005)
   }
   for (const zz of [-0.916, 0, 0.916]) {
@@ -108,9 +121,9 @@ function skiff(scene: Scene, p: Palette) {
   b.finish(root)
   const oars = [-1, 1].map((sign) => {
     const wood = new Batch()
-    wood.pole(p.light, 0.47 * sign, 0, 0, 0.027, 1.95, 0, half)
+    wood.shaft(p.light, 0.47 * sign, 0, 0, 0.026, 1.95, 0, half)
     wood.board(p.ash, sign * 1.39, 0, 0, 0.52, 0.123, 0.039, 0.014)
-    wood.pole(p.graphite, 0, 0, 0, 0.031, 0.19, 0, half)
+    wood.shaft(p.graphite, 0, 0, 0, 0.031, 0.19, 0, half)
     const oar = wood.finish(root)
     oar.position.set(0.648 * sign, 0.538, -0.16)
     return oar

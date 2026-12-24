@@ -624,6 +624,14 @@ export class Batch {
   pole(m: Mat, x: number, y: number, z: number, r: number, h: number, rx = 0, rz = 0, top = r, n = 12) {
     this.add(new CylinderGeometry(top, r, h, n), m, x, y, z, rx, 0, rz)
   }
+  // A turned piece with its grain in metres along the axis.
+  shaft(m: Mat, x: number, y: number, z: number, r: number, h: number, rx = 0, rz = 0, top = r, n = 14) {
+    const g = new CylinderGeometry(top, r, h, n)
+    const { uv } = g.attributes
+    const u = cuts() * 3
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, u + (uv.getY(i) * h) / 1.55, (uv.getX(i) * tau * r) / 0.87)
+    this.add(g, m, x, y, z, rx, 0, rz)
+  }
   oval(m: Mat, x: number, y: number, z: number, w: number, h: number, d: number, n = 10) {
     this.add(new SphereGeometry(1, n, Math.ceil(n * 0.7)).scale(w, h, d), m, x, y, z)
   }

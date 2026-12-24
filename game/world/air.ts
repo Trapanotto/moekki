@@ -126,7 +126,9 @@ void main(){
      emberDust+=fraction*(.49+.09*fireLight.w)/(1.+dot(ember,ember)*8.);
    }else if(cabin||bath){
      float humidity=bath?mistFilm:0.;
-     localMist+=humidity*fraction;
+     // Steam gathers under the ceiling and drifts in slow swaths.
+     localMist+=humidity*fraction*(.35+1.5*smoothstep(.7,2.2,p.y-saunaOrigin.y))
+       *(.72+.28*sin(p.x*2.3+1.7*sin(p.z*1.9))*sin(p.y*3.1+p.z));
      vec3 cell=bath?s:c;
      float beam=moonMask(cell,sunAxis,bath);
      if(beam>.001){
@@ -191,7 +193,7 @@ void main(){
          +ice*(.000083+.0017*pow(phase,10.))*density*mix(.42,1.,outdoors));
  scatter+=vec3(1.,.53,.19)*warm*.079*density*mix(.15,1.,outdoors);
  scatter+=(vec3(1.,.583,.26)*amber+vec3(1.41,.49,.103)*emberDust)*.016*mix(1.,.42,outdoors);
- scatter+=vec3(.0046,.0029,.0016)*localMist;
+ scatter+=vec3(.0105,.0078,.0056)*localMist;
  pixel=vec4(scatter*stepSize,stop);
 }
 `

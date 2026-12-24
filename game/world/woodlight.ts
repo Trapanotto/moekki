@@ -14,3 +14,7 @@ export function daylit(s: Shader) {
     '/*pigment*/\n diffuseColor.a*=smoothstep(.22,.55,length(vViewPosition));',
   )
 }
+// Boughs give way to the lens, and further to a woodcutter before the trunk.
+export const parting = { value: 0 }
+export const partBoughs =
+  'diffuseColor.a*=smoothstep(mix(.3,1.15,parting),mix(.8,2.,parting),length(vViewPosition));'

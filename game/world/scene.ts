@@ -7,6 +7,7 @@ import {
   Renderer,
   Scene,
 } from '../engine/index.ts'
+import { parting } from './woodlight.ts'
 import { clamp, Grounds, inHome, start, floor, eye, type Point } from '../grounds.ts'
 import type { Evening, Held, Mode } from '../evening.ts'
 import type { Weather } from '../weather.ts'
@@ -173,6 +174,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
   const bounce = lightRooms(scene, house, steamHouse, yard.structures, await masks)
   screen.surroundings.attach(scene)
   const cast = propLights(scene)
+  let parted = 0
   let oldDoors = '',
     fine = true,
     shadowsAt = 0,
@@ -306,6 +308,10 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     machine(view?.sled ?? parked, t, dt, riding, photo)
     const lights = stores(s)
     if (lights) relight(lights)
+    // Whoever stands before a trunk with the axe has the low boughs aside.
+    const cutting = !photo && stay.tool === 'axe' && !!view && !!tracks.timber.aim(view.x, view.z, view.yaw)
+    parted += ((cutting ? 1 : 0) - parted) * (1 - Math.exp(-6 * dt))
+    parting.value = parted
     if (tracks.animate(t, weather, pos.x, pos.z, s.fuel.pit, dt, riding ? view?.sled : undefined)) relight(1)
     grass(t, weather.wind)
     const veil = weather.cover ** 2

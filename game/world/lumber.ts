@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   CircleGeometry,
   CylinderGeometry,
   InstancedMesh,
@@ -13,6 +14,7 @@ import { snow } from '../grounds.ts'
 import { boltAt, stumpHeight, strokes, type Cut, type Timber } from '../timber.ts'
 import { cut as sawn } from './hearth.ts'
 import { half, type Palette } from './kit.ts'
+import { settledSnow } from './snowbanks.ts'
 import { paperBark } from './woods.ts'
 
 const limit = 420
@@ -32,7 +34,10 @@ export function lumber(scene: Scene, p: Palette, timber: Timber) {
     birch = new InstancedMesh(rod, pale, limit),
     ends = new InstancedMesh(disc, sawn(), limit * 2),
     wounds = new InstancedMesh(new SphereGeometry(1, 12, 8), fresh, 64)
-  const all = [bark, birch, ends, wounds]
+  const splinter = new SurfaceMaterial({ color: '#e2bd8b', roughness: 0.8 })
+  splinter.outdoor = true
+  const chips = new InstancedMesh(new BoxGeometry(0.058, 0.008, 0.029), splinter, 1200)
+  const all = [bark, birch, ends, wounds, chips]
   for (const mesh of all) {
     mesh.frustumCulled = false
     mesh.receiveShadow = true
@@ -58,6 +63,19 @@ export function lumber(scene: Scene, p: Palette, timber: Timber) {
       cos = Math.cos(yaw)
     const shell = t.wood === 'birch' ? birch : bark
     const ground = snow(t.x, t.z)
+    // Every stroke throws a few chips onto the snow around the foot.
+    const thrown = c.stage === 'notch' ? c.hits * 5 : 34
+    for (let i = 0; i < thrown && chips.count < 1200; i++) {
+      const spread = Math.sin(i * 78.23 + t.x * 9.1) * 43758.5,
+        k = spread - Math.floor(spread)
+      const a = i * 2.4 + t.z,
+        d = t.r + 0.1 + 0.95 * k * k
+      const cx = t.x + Math.sin(a) * d,
+        cz = t.z + Math.cos(a) * d
+      turn.setFromAxisAngle(axis.set(Math.sin(i), 0.4, Math.cos(i)).normalize(), i * 1.7)
+      m.rotation(turn).scale(size.set(0.5 + k, 1, 0.6 + 0.7 * k)).setPosition(cx, settledSnow(cx, cz, 9, 0.5).y + 0.02 + 0.015 * k, cz)
+      chips.setMatrixAt(chips.count++, m)
+    }
     if (c.stage === 'notch') {
       // The bite opens on the side of the woodcutter.
       const deep = c.hits / strokes(t)

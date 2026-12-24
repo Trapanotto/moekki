@@ -1,3 +1,4 @@
+import { handheld } from '../device.ts'
 import {
   BufferAttribute,
   Color,
@@ -18,7 +19,7 @@ import {
 } from '../engine/index.ts'
 import { snow } from '../grounds.ts'
 import { sequence, tau, type Palette } from './kit.ts'
-import { daylit } from './woodlight.ts'
+import { daylit, partBoughs, parting } from './woodlight.ts'
 import { woodlandWind } from './wind.ts'
 
 type Paint = (c: CanvasRenderingContext2D) => void
@@ -49,8 +50,10 @@ function sheet(w: number, h: number, back: number[], paint: Paint) {
 function sprays() {
   // Painted in units of a 2048 sheet and stored at twice that size, so that
   // single needles stay thin when a branch hangs in front of the camera.
-  return sheet(4096, 1024, [142, 150, 163], (c) => {
-    c.scale(2, 2)
+  // Phones keep the small sheet to save memory.
+  const fine = handheld ? 1 : 2
+  return sheet(2048 * fine, 512 * fine, [142, 150, 163], (c) => {
+    c.scale(fine, fine)
     const r = sequence(6121)
     const twig = (x: number, y: number, a: number, l: number, w: number, deep: number) => {
       const steps = Math.max(4, Math.round(l / 11))
@@ -539,6 +542,7 @@ export function woods(scene: Scene, p: Palette) {
   })
   foliage.customize = (s) => {
     s.uniforms.weatherClock = clock
+    s.uniforms.parting = parting
     s.vertexShader =
       'uniform vec2 weatherClock;\n' +
       woodlandWind +
@@ -553,9 +557,10 @@ export function woods(scene: Scene, p: Palette) {
       )
     daylit(s)
     // Averaged mip levels would dissolve the fine twigs. Restore coverage.
-    s.fragmentShader = s.fragmentShader.replace(
+    s.fragmentShader = 'uniform float parting;\n' + s.fragmentShader.replace(
       '/*pigment*/',
       `/*pigment*/
+      ${partBoughs}
       float lod=max(0.,log2(max(length(dFdx(st)*vec2(2048.,512.)),length(dFdy(st)*vec2(2048.,512.)))));
       if(st.x>.5)diffuseColor.a*=1.+.06*min(lod,4.);
       else{

@@ -101,7 +101,7 @@ export function snow(x: number, z: number, relief = 1) {
   // The ground drops away below Kaarna's floor, or fresh snow would rise
   // through the boards.
   const pit = ease(
-    Math.min(forestCabin.w / 2 - Math.abs(x - forestCabin.x), forestCabin.d / 2 - Math.abs(z - forestCabin.z)) / 0.45,
+    (Math.min(forestCabin.w / 2 - Math.abs(x - forestCabin.x), forestCabin.d / 2 - Math.abs(z - forestCabin.z)) - 0.12) / 0.45,
   )
   const outer =
     hills(x, z, dist) -
@@ -229,6 +229,10 @@ export class Grounds {
         this.trees.set(k, bin)
       }
     return item
+  }
+  stone(x: number, z: number) {
+    const bin = this.trees.get(Math.floor(x / 5) + Math.floor(z / 5) * 128)
+    return !!bin?.some((b) => !b.low && Math.abs(x - b.x) < b.w * 0.5 + 0.3 && Math.abs(z - b.z) < b.d * 0.5 + 0.3)
   }
   // A felled trunk leaves its place in the forest.
   clear(item: Box) {

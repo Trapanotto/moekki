@@ -17,7 +17,7 @@ import { gust } from '../weather.ts'
 import { dockX, doors, homes, start } from '../grounds.ts'
 import { Batch, sequence, tau, type Maps, type Palette } from './kit.ts'
 import { woodlandWind } from './wind.ts'
-import { daylit } from './woodlight.ts'
+import { daylit, partBoughs, parting } from './woodlight.ts'
 
 // Shorten in the direction of a building instead of clipping vegetation with the camera.
 // Include the porch and the overhanging eaves in the exclusion volume.
@@ -99,8 +99,10 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
     alphaToCoverage: true,
   })
   const wind = { value: new Vector3(0, 0, 0.38) }
+
   foliage.customize = (shader) => {
     shader.uniforms.wind = wind
+    shader.uniforms.parting = parting
     shader.vertexShader =
       'uniform vec3 wind;\n' +
       woodlandWind +
@@ -150,7 +152,7 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
       `,
         )
     daylit(shader)
-    shader.fragmentShader = shader.fragmentShader.replace(
+    shader.fragmentShader = 'uniform float parting;\n' + shader.fragmentShader.replace(
       '/*pigment*/',
       `
       #ifdef ALBEDO
@@ -166,10 +168,10 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
         diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.21,.71,.08))*vec3(.9,1.01,1.17),.55*smoothstep(7.,28.,away));
         // Up close, a spray seen from its edge would smear into a blade.
         vec3 face=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
-        if(cut>0.)diffuseColor.a*=mix(smoothstep(.06,.24,abs(dot(face,normalize(vViewPosition)))),1.,smoothstep(2.,4.,away));
+        if(cut>0.)diffuseColor.a*=mix(smoothstep(.1,.38,abs(dot(face,normalize(vViewPosition)))),1.,smoothstep(2.,4.,away));
         // An extra optical gap for the lens when ducking under a low bough.
         if(length(vViewPosition)<.18) discard;
-        if(cut>0.)diffuseColor.a*=smoothstep(.34,.9,length(vViewPosition));
+        if(cut>0.)${partBoughs}
       #endif
     `,
     )
