@@ -350,6 +350,13 @@ async function run() {
       ? world.timber.aim(v.x, v.z, v.yaw)
       : undefined
   }
+  // Without the axe an unfinished trunk still tells what it is.
+  const trunkInReach = () => {
+    const v = player.view
+    return !stay.tool && !player.s.held && v.mode === 'walk' && !player.timer && !player.aloft
+      ? !!world.timber.aim(v.x, v.z, v.yaw)?.cut
+      : false
+  }
   // The snowmobile takes whole rounds if it stands next to the trunk.
   const sledNear = () =>
     player.s.load < sledSize &&
@@ -485,6 +492,7 @@ async function run() {
   function save() {
     if (!entered) return
     if (player.view.mode === 'walk' || player.view.mode === 'ride') stay.anchor = player.anchor()
+    if (player.view.mode !== 'float') stay.boat = player.tiedAt
     store(
       gameKey,
       JSON.stringify({
@@ -638,7 +646,7 @@ async function run() {
     get('resumeAt').hidden =
       entered ||
       !stay.anchor ||
-      stay.anchor.z < -40 ||
+      stay.away ||
       Math.hypot(stay.anchor.x - player.view.x, stay.anchor.z - player.view.z) < 0.6
     get('journal').hidden = get('reset').hidden = !saved
     menu.classList.toggle('saved', saved)
@@ -663,6 +671,7 @@ async function run() {
       for (const b of document.querySelectorAll<HTMLButtonElement>('[data-tool]'))
         b.setAttribute('aria-pressed', String(b.dataset.tool === (stay.tool ?? stay.gear)))
     if (id === 'diary') {
+      diaryTip = -1
       const sky = winter(stay.time(player.s))
       get('dayInfo').textContent = 'Tag ' + sky.day + ' · ' + sky.clock + ' · ' + sky.frost + ' °C'
       const s = player.s
@@ -1038,6 +1047,8 @@ async function run() {
   get('resumeAt').onclick = () => {
     if (!stay.resume(player)) {
       get('resumeAt').hidden = true
+      begin()
+      toast('Der letzte Standort ist versperrt. Du stehst wieder am Hof.')
       return
     }
     begin()
@@ -1397,7 +1408,8 @@ async function run() {
     if (s.seconds < tipEnd && walked < 1.6) return touch.active
         ? 'Links ziehen zum Gehen   ·   Rechts ziehen zum Umsehen'
         : 'W A S D gehen   ·   Maus umsehen   ·   E benutzen'
-    if (s.seconds < diaryTip && s.seconds > diaryTip - 20)
+    const tip = diaryTip || (s.memories.length < 5 ? tipEnd + 170 : 0)
+    if (s.seconds < tip && s.seconds > tip - 20)
       return touch.active
         ? 'Unter „Mehr“ findest du im Tagebuch Ideen für den Abend.'
         : 'J   ·   Im Tagebuch stehen Ideen für den Abend.'
@@ -1405,6 +1417,9 @@ async function run() {
       Math.hypot(player.view.x + 2.7, player.view.z - 1.2) < 16 && deckHeight(player.view.x, player.view.z) === undefined)
       return 'Über dem Feuer hängt die Kaffeekanne. ' +
         (touch.active ? 'Geh hin und schau sie an.' : 'Schau sie an und drücke E.')
+    if (!s.memories.includes('coffee') && s.memories.length < 3 && s.kettle === 'empty' && !s.fuel.pit && !player.focus() && !stay.tool &&
+      Math.hypot(player.view.x + 2.7, player.view.z - 1.2) < 16 && deckHeight(player.view.x, player.view.z) === undefined)
+      return s.wood ? 'Das Feuer ist aus. Leg an der Feuerstelle ein Scheit nach.' : 'Das Feuer ist aus. Am Hackklotz vor der Hütte spaltest du neues Holz.'
     if (s.seconds < tipEnd && !touch.active)
       return 'Leertaste springen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause'
     return ''
@@ -1479,7 +1494,9 @@ async function run() {
             ? chance.cut?.stage === 'bolts' && sledNear()
               ? 'Auf das Schneemobil laden · noch ' + chance.cut.bolts
               : world.timber.label(chance)
-            : '')
+            : trunkInReach()
+              ? 'Angefangener Stamm · Axt nötig'
+              : '')
     const rodHint =
       angling && (!player.timer || player.fishing.active) ? worded(player.fishing.label()) : ''
     const rod = get('rod')

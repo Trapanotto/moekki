@@ -2,7 +2,7 @@ import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
 import { gait } from './thumbs.ts'
 import { Snowmobile } from './snowmobile.ts'
-import { coast, cove, forestCabin, inReach, isBoardwalk, isleRadius, landing, navigable, docked, eastBerth, atEast, openWater, waterLimit } from './region.ts'
+import { pathDistance, coast, cove, forestCabin, inReach, isBoardwalk, isleRadius, landing, navigable, docked, eastBerth, atEast, openWater, waterLimit } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
 import {
   commit,
@@ -41,6 +41,12 @@ const walkSpeed = 2.42,
   runSpeed = 4.52
 export type TravelMode = 'foot' | 'ski' | 'shoe'
 const strideSpeed: Record<TravelMode, number> = { foot: 1, ski: 2, shoe: 0.88 }
+// Off the paths boots sink in, snowshoes carry. The yard is trodden.
+export function deepSnow(x: number, z: number) {
+  if (z < -40 || deckHeight(x, z) !== undefined) return 0
+  return clamp((Math.hypot(x, z) - 17) / 7, 0, 1) * clamp((pathDistance(x, z) - 1.7) / 2.2, 0, 1)
+}
+export type Berth = 'home' | 'isle' | 'east'
 const seatAngles = {
   shelter: [-0.28, 0.09],
   ridge: [0.08, -0.16],
@@ -625,6 +631,17 @@ export class Player {
   private get east() {
     return atEast(this.view.boat[0], this.view.boat[1])
   }
+  get tiedAt(): Berth {
+    return this.view.boat[1] < -40 ? 'isle' : this.east ? 'east' : 'home'
+  }
+  // Tie the boat up where a saved evening left it. Whoever turns back on
+  // the water still lands at the jetty near the cabin.
+  moor(berth: Berth) {
+    this.view.boat =
+      berth === 'isle' ? [docked.x, docked.z, Math.PI] : berth === 'east' ? [eastBerth.x, eastBerth.z, 0] : mooring()
+    this.oldBoat = this.view.boat
+    this.home = berth === 'home' ? undefined : { x: seats.pier[0], z: seats.pier[2] + 1.1, yaw: 0, pitch: 0 }
+  }
   // A neighbour rows the boat back while everybody sleeps.
   returnBoat() {
     if (this.view.z <= -40) return false
@@ -933,7 +950,8 @@ export class Player {
     const stiff = 1 - 0.28 * this.chill
     const travel = this.travel
     const skiing = travel === 'ski'
-    const speedScale = strideSpeed[travel]
+    const deep = skiing ? 0 : deepSnow(v.x, v.z)
+    const speedScale = strideSpeed[travel] + (travel === 'shoe' ? 0.08 : -0.26) * deep
     const stroll = walkSpeed * this.pace * (push ? ease : 1)
     const drive = (speedScale * (stroll + (runSpeed * stiff - stroll) * fast)) / (len || 1)
     const grade = skiing && f > 0 ? this.incline : 0
@@ -941,17 +959,26 @@ export class Player {
       side = h * drive * (skiing ? 0.37 : 0.87)
     const c = Math.cos(v.yaw),
       s = Math.sin(v.yaw)
-    const targetX = side * c - forward * s,
+    let targetX = side * c - forward * s,
       targetZ = -forward * c - side * s
+    const planting = this.pending && this.action?.id !== 'sip'
+    // Once moving, skis run down the slope they point at without a push.
+    let running = 0
+    if (skiing && !len && !planting && !this.aloft && v.speed > 0.3) {
+      const fall =
+        (floor(v.x + s * 0.6, v.z + c * 0.6) - floor(v.x - s * 0.6, v.z - c * 0.6)) / 1.2
+      running = clamp((fall - 0.07) * 21, 0, 8.5)
+      targetX = -running * s
+      targetZ = -running * c
+    }
     // Analytic critically damped velocity response. Carry acceleration
     // through turns and pace changes instead of kicking on the first frame.
     const reverse = this.vx * targetX + this.vz * targetZ < 0
     // Poles build momentum over several frames. After the last push a
     // damped glide continues, with active counter-steering for braking.
-    const planting = this.pending && this.action?.id !== 'sip'
-    const glide = planting ? 37 : 6.5 + 2.3 * this.incline
+    const glide = planting ? 37 : running ? 1.5 : 2.5 + 2.3 * Math.max(0, this.incline)
     // Nothing to push against in the air. A jump keeps most of its course.
-    const frequency = this.aloft ? 2.4 : skiing ? (!len ? glide : reverse ? 15 : 9) : !len ? 55.5 : reverse ? 30 : fast ? 22 : 24
+    const frequency = this.aloft ? 2.4 : skiing ? (!len ? glide : reverse ? 15 : 4.8) : !len ? 55.5 : reverse ? 30 : fast ? 22 : 24
     const easing = Math.exp(-frequency * dt)
     const dx = this.vx - targetX,
       dz = this.vz - targetZ

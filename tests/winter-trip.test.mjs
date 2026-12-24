@@ -3,8 +3,9 @@ import test from 'node:test'
 import { act, arrive, encode, plan, prompt, restore, tick as advance } from '../game/evening.ts'
 import { Fishing } from '../game/fishing.ts'
 import { eye, floor, Grounds, seats, targets } from '../game/grounds.ts'
-import { Player } from '../game/player.ts'
-import { forestCabin } from '../game/region.ts'
+import { Stay } from '../game/life.ts'
+import { deepSnow, Player } from '../game/player.ts'
+import { forestCabin, landing } from '../game/region.ts'
 import { fishBody } from '../game/world/fishing.ts'
 
 function walker(mode = 'foot') {
@@ -58,6 +59,8 @@ test('snowshoes slow the stride, skis glide between longer pushes and slow under
   assert.ok(ski.p.view.speed > 1.5)
   assert.ok(brake.p.renderView(1).vz > 0)
   ski.tick(90)
+  assert.ok(ski.p.view.speed < 0.4)
+  ski.tick(400)
   assert.equal(ski.p.view.speed, 0)
 })
 
@@ -100,6 +103,73 @@ test('skis slow up the fell and glide down it while keeping the eye above the sl
   }
 })
 
+test('skis run down a slope after one push, stay put without it and stop on the flat', () => {
+  const { p, tick, place } = walker('ski')
+  place(4, 58)
+  p.view.yaw = Math.PI
+  tick(120)
+  assert.equal(p.view.speed, 0)
+  p.keys.add('KeyW')
+  tick(20)
+  p.keys.clear()
+  const from = p.view.z,
+    top = floor(p.view.x, p.view.z)
+  tick(240)
+  assert.ok(Math.abs(p.view.z - from) > 9, 'ran ' + (p.view.z - from))
+  assert.ok(floor(p.view.x, p.view.z) < top - 1)
+  p.keys.add('KeyS')
+  tick(60)
+  p.keys.clear()
+  assert.ok(p.view.speed < 2)
+})
+
+test('boots sink in off the paths, snowshoes carry and the yard is trodden', () => {
+  assert.equal(deepSnow(0, 6), 0)
+  let spot
+  for (let x = -40; x < 60 && !spot; x += 2)
+    for (let z = 26; z < 60 && !spot; z += 2)
+      if ([0, 1, 2, 3, 4].every((d) => deepSnow(x, z - d) === 1)) spot = [x, z]
+  assert.ok(spot)
+  const speed = {}
+  for (const mode of ['foot', 'shoe']) {
+    const { p, tick, place } = walker(mode)
+    place(...spot)
+    p.keys.add('KeyW')
+    tick(60)
+    speed[mode] = p.view.speed
+  }
+  assert.ok(speed.foot < 1.9 && speed.shoe > 2.2, JSON.stringify(speed))
+})
+
+test('a saved evening wakes up on the island with the boat, the axe and a free place to stand', () => {
+  const { p, place } = walker()
+  const stay = new Stay()
+  stay.tool = 'axe'
+  stay.boat = 'isle'
+  stay.anchor = { x: landing.x, z: landing.z - 1.1, yaw: 0, pitch: 0 }
+  const loaded = Stay.restore(JSON.parse(JSON.stringify(stay.serialize())), p.s)
+  assert.equal(loaded.tool, 'axe')
+  assert.ok(loaded.resume(p))
+  assert.ok(p.view.z < -40)
+  assert.equal(p.tiedAt, 'isle')
+  // Turning back on the water ends at the jetty near the cabin.
+  p.view.mode = 'float'
+  p.view.boat = [0, -40, 0]
+  p.leave()
+  assert.ok(p.view.z > -40)
+  assert.equal(p.tiedAt, 'home')
+  assert.ok(!p.world.blocked(p.view.x, p.view.z, p.s))
+  // Without a boat the island is no place to wake up.
+  loaded.boat = 'home'
+  assert.equal(loaded.resume(p), false)
+  // Something stands on the saved spot now.
+  place(-6, 11)
+  loaded.anchor = { x: -6, z: 11, yaw: 0, pitch: 0 }
+  p.world.add(-6, 11, 1, 1)
+  assert.ok(loaded.resume(p))
+  assert.ok(!p.world.blocked(p.view.x, p.view.z, p.s))
+})
+
 test('gliding on to the pier does not trigger a sprint zoom', () => {
   const { p, tick, place } = walker('ski')
   place(targets.pier[0], -0.1)
@@ -114,7 +184,7 @@ test('gliding on to the pier does not trigger a sprint zoom', () => {
 test('placing the poles before reaching for a tool stops a free glide', () => {
   const { p, tick, place } = walker('ski')
   const [x, y, z] = targets.chop
-  place(x, z + 6)
+  place(x, z + 5.2)
   p.keys.add('KeyW')
   tick(63)
   p.keys.clear()

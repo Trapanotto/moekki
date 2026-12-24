@@ -1,5 +1,5 @@
 import { type Anchor, type Evening, type Slot, bank, cosy, nightFire, rackSize, slots, tick } from './evening.ts'
-import { type Player, type TravelMode } from './player.ts'
+import { type Berth, type Player, type TravelMode } from './player.ts'
 import { floor, eye, type Point, type FocusTarget } from './grounds.ts'
 import { isleSnow, radius, signal } from './region.ts'
 import { allKinds, freshRecords, restoreRecords } from './records.ts'
@@ -58,6 +58,16 @@ export function bedside(s: Evening, now: number) {
     (s.rack < rackSize ? 'Leg noch Scheite in den Korb.' : 'Leg am Kamin noch nach.')
   )
 }
+// The saved spot, or the nearest free one if something lies there now.
+function clearing(p: Player, x: number, z: number): [number, number] | undefined {
+  if (!p.world.blocked(x, z, p.s, false, p.world.onLog(x, z))) return [x, z]
+  for (let r = 0.3; r < 4; r += 0.3)
+    for (let i = 0; i < 16; i++) {
+      const px = x + r * Math.sin((i * Math.PI) / 8),
+        pz = z + r * Math.cos((i * Math.PI) / 8)
+      if (!p.world.blocked(px, pz, p.s)) return [px, pz]
+    }
+}
 // One suggestion at a time for the diary, from the most pressing need on.
 export function idea(s: Evening, stay: Stay) {
   if (s.load) return 'Auf dem Schneemobil liegen Stammstücke. Halte am Hackklotz und steig ab.'
@@ -65,7 +75,7 @@ export function idea(s: Evening, stay: Stay) {
     return 'Das Holz geht aus. Fahr mit dem Schneemobil in den Wald, fälle einen Baum und lade die Stücke auf.'
   if (s.warmth < 8 && !s.fuel.hearth) return 'Die Hütte ist ausgekühlt. Heize den Kamin ein.'
   if (s.fish && stay.dish < 0) return 'Aus dem Fisch wird auf dem Kamin eine Suppe.'
-  if (!s.memories.includes('steam')) return 'Heize die Sauna an. Bei 60 °C zischt der erste Aufguss.'
+  if (!s.memories.includes('steam')) return (s.wood ? '' : 'Spalte Holz am Hackklotz. ') + 'Heize die Sauna an. Bei 60 °C zischt der erste Aufguss.'
   if (!stay.notes.includes('stocked')) return 'Fülle den Holzkorb am Kamin. Zehn Scheite halten das Feuer eine ganze Nacht.'
   if (!stay.notes.includes('warmnight')) return 'Zünde den Kamin an und schlaf in der warmen Hütte bis zum Morgen.'
   if (!stay.notes.includes('haul')) return 'Park das Schneemobil neben einem gefällten Baum und bring Holz nach Hause.'
@@ -104,6 +114,8 @@ export class Stay {
   // Seconds left of the current meal. Hands are busy with the spoon.
   meal = 0
   walk = 0
+  // Where the boat was last tied up.
+  boat: Berth = 'home'
   // Both hands carry one tool at most.
   tool?: 'shovel' | 'axe'
   // How the last night went. The app greets the sleeper with it.
@@ -126,8 +138,8 @@ export class Stay {
     if (!this.notes.includes(k)) this.notes.push(k)
   }
   serialize() {
-    const { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes, records, glovesOff, lag } = this
-    return { drawer, cupboard, door, anchor, gear, placed, dish, simmer, notes, records, glovesOff, lag, swing: true }
+    const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag } = this
+    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, swing: true }
   }
   static restore(raw: unknown, s: Evening) {
     const a = new Stay()
@@ -137,6 +149,8 @@ export class Stay {
     a.records = restoreRecords(x.records)
     if (valid(x.lag, s.seconds) && x.lag > 0) a.lag = x.lag
     if (x.gear === 'ski' || x.gear === 'shoe') a.gear = x.gear
+    if ((x.tool === 'axe' || x.tool === 'shovel') && !s.held && !s.lamp) a.tool = x.tool
+    if (x.boat === 'isle' || x.boat === 'east') a.boat = x.boat
     if (Array.isArray(x.notes))
       for (const v of x.notes) if (typeof v === 'string' && Object.hasOwn(memories, v)) a.remember(v as Note)
     if (x.dish === 0 || x.dish === 1) {
@@ -165,11 +179,19 @@ export class Stay {
     a.rebuild()
     return a
   }
+  // The island is only a place to wake up on with the boat beside it.
+  get away() {
+    return !this.anchor || (this.anchor.z < -40 && this.boat !== 'isle')
+  }
   resume(p: Player) {
     p.travelMode = this.gear
     const a = this.anchor
-    if (!a || p.world.blocked(a.x, a.z, p.s) || a.z < -40) return false
-    Object.assign(p.view, { x: a.x, z: a.z, y: floor(a.x, a.z) + eye, yaw: a.yaw, pitch: a.pitch })
+    if (!a || this.away) return false
+    const spot = clearing(p, a.x, a.z)
+    if (!spot) return false
+    p.moor(this.boat)
+    const [x, z] = spot
+    Object.assign(p.view, { x, z, y: floor(x, z) + eye, yaw: a.yaw, pitch: a.pitch })
     p.stop()
     return true
   }
@@ -212,7 +234,7 @@ export class Stay {
       case 'cupboard':
         return this.cupboard ? 'Schrank schließen' : 'Schrank öffnen'
       case 'door':
-        return this.door ? 'Kaarna schließen' : 'Kaarna betreten'
+        return this.door ? 'Kaarna schließen' : 'Kaarna öffnen'
       case 'logbook':
         return this.signedToday ? 'Im Leuchtturmbuch lesen' : 'Ins Leuchtturmbuch schreiben'
       case 'hutbook':

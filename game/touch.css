@@ -501,3 +501,31 @@ body:not(.touch) .touchOnly,
     margin-top: 0;
   }
 }
+
+/* Long choices stay inside the panel, the equipment fits a low screen */
+.touch #details {
+  overflow-x: hidden;
+}
+.touch #details select {
+  min-width: 0;
+  max-width: 58%;
+  text-overflow: ellipsis;
+}
+@media (max-height: 520px) {
+  .touch #gearList {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 10px;
+  }
+  .touch #gearList button {
+    min-height: 58px;
+    margin: 0;
+    padding: 6px 12px;
+  }
+}
+@media (max-width: 420px) {
+  .touch #details input[type='range'] {
+    width: 104px;
+    min-width: 0;
+  }
+}

@@ -54,8 +54,9 @@ export function gait(push: number) {
 // The long label under the reticle becomes one word on the button. Labels
 // that only report something get no button.
 const verbs: [RegExp, string][] = [
-  [/^Arme voll|^Das Boot liegt|^Kein Stamm|^Eimer voll|erhitzt sich|zieht ·|^Wasser am Steg|^Saunaofen anheizen|^Aufguss .* \/ /, ''],
+  [/^Arme voll|^Das Boot liegt|^Kein Stamm|Axt nötig|^Eimer voll|erhitzt sich|zieht ·|^Wasser am Steg|^Saunaofen anheizen|^Aufguss .* \/ /, ''],
   [/^Aufguss/, 'Aufguss'],
+  [/Bett legen/, 'Schlafen'],
   [/sitzen|setzen und|bank setzen/, 'Hinsetzen'],
   [/mahlen/, 'Mahlen'],
   [/Boot steigen/, 'Einsteigen'],
