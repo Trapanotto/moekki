@@ -1,7 +1,7 @@
 // People, modelled as signed distances and turned into one smooth skin per
 // limb. The limbs overlap inside sleeves and trousers, so every pose keeps
 // its joints closed without weights.
-import { BufferAttribute, Geometry, Group, Mesh, RepeatWrapping, SurfaceMaterial, coarse, standIn, within } from '../engine/index.ts'
+import { BoxGeometry, BufferAttribute, Geometry, Group, Mesh, RepeatWrapping, SurfaceMaterial, coarse, standIn, within } from '../engine/index.ts'
 import { painted } from './kit.ts'
 import type { Look, Pose } from '../interiors.ts'
 import { ease } from '../region.ts'
@@ -373,11 +373,15 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     part(yield* dress(mug, (x, y, z) => (hypot(x, z) < 0.0325 && y > 0 ? [0.03, 0.014, 0.006] : glaze)), wet, cup)
   }
   const sitting = seat > 0
-  body.position.y = sitting ? seat / root.scale.x + 0.075 : 0.03 + 0.42 * f.leg + 0.475 * f.leg
+  const upright = 0.03 + 0.42 * f.leg + 0.475 * f.leg
+  body.position.y = sitting ? seat / root.scale.x + 0.075 : upright
+  const seated = body.position.y
+  let folded = 0
   for (const { top, knee, s } of limbs) {
     if (!sitting) continue
     const drop = (body.position.y - 0.03 - 0.475 * f.leg) / (0.42 * f.leg)
     const a = Math.acos(max(-0.2, min(1, drop)))
+    folded = a
     top.rotation.set(-a, s * 0.12, 0, 'YXZ')
     knee.rotation.x = a + (look.build === 'child' ? 0.1 : -0.05)
   }
@@ -403,6 +407,27 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
       [[-0.7, -0.45, 0.05], -0.98],
     ],
   }
+  // A hymn book for those who rise when the organ begins.
+  const book = new Group()
+  if (sitting && !cup) {
+    const cover = new SurfaceMaterial({ color: '#33120f', roughness: 0.6 }),
+      paper = new SurfaceMaterial({ color: '#e9dfc8', roughness: 0.9 })
+    for (const s of [-1, 1]) {
+      const board = new Mesh(new BoxGeometry(0.098, 0.006, 0.158), cover),
+        leaf = new Mesh(new BoxGeometry(0.092, 0.011, 0.148), paper)
+      for (const [m, y] of [[board, -0.008], [leaf, 0]] as const) {
+        m.position.set(s * 0.047, y + 0.008, 0)
+        m.rotation.z = s * 0.16
+        m.castShadow = m.receiveShadow = true
+        book.add(m)
+      }
+    }
+    book.position.set(0, 0.425 - 0.15 * f.arm, 0.39 * f.arm)
+    book.rotation.x = -0.55
+    body.add(book)
+  }
+  book.visible = false
+  let risen = 0
   // Some look more sleepily into the world than others.
   const heavy = 0.02 + 0.035 * (seed % 4) + (old ? 0.05 : 0)
   let blink = 1.5 + 3 * Math.random(),
@@ -441,7 +466,23 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
           top.rotation.set(0, s * 0.1, s * 0.025, 'YXZ')
           knee.rotation.x = 0.02
         }
-    } else body.rotation.set(0, yaw * 0.1, song * 0.028 * bar)
+    } else {
+      // Everybody gets up for the hymn, one a little sooner than the other.
+      const wish = talking === 'song' && !cup ? 1 : 0
+      risen += Math.sign(wish - risen) * min(abs(wish - risen), dt / (1.5 + 0.35 * sin(phase * 7)))
+      const u = ease(risen),
+        a = folded * (1 - u),
+        lean = 0.5 * sin(Math.PI * u) * (1 - 0.4 * u)
+      body.position.y = seated + (upright - seated) * u
+      // The feet stay where they are. The hips come over them.
+      body.position.z = 0.42 * f.leg * (sin(folded) - sin(a)) - 0.12 * sin(Math.PI * u)
+      body.rotation.set(lean, yaw * 0.1, song * 0.028 * bar)
+      for (const { top, knee, s } of limbs) {
+        top.rotation.set(-a - lean, s * 0.12 * (1 - u), 0, 'YXZ')
+        knee.rotation.x = a + (look.build === 'child' ? 0.1 : -0.05) * (1 - u) + 0.02 * u
+      }
+      book.visible = risen > 0.74
+    }
     for (const { shoulder, elbow, s } of arms) {
       const [[a, b, c], e] = rest[pose][s < 0 ? 0 : 1]
       // The right hand helps with the story.
@@ -449,6 +490,12 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
         // The fist holds the sack over the shoulder.
         shoulder.rotation.set(-0.5 + 0.03 * walk, -0.12, 0.12, 'YXZ')
         elbow.rotation.set(-2.36, 0, 0)
+        continue
+      }
+      if (risen > 0.3) {
+        const v = ease((risen - 0.3) / 0.45)
+        shoulder.rotation.set(-0.36 * v + a * (1 - v) + 0.012 * breath, -s * 0.36 * v + b * (1 - v), 0, 'YXZ')
+        elbow.rotation.set(-1.52 * v + e * (1 - v), 0, 0)
         continue
       }
       const tell = s > 0 && pose !== 'mug' ? lively : 0

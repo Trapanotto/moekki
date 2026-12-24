@@ -59,6 +59,7 @@ export const memories = {
   vigil: 'Eine Kerze auf dem Friedhof von Koskela',
   snowball: 'Eine Schneeballschlacht mit Niilo',
   gift: 'Joulupukkis Himmeli in der Hütte aufgehängt',
+  storm: 'Revontulet, das Feuer der Füchse, über den ganzen Himmel',
   sleigh: 'Im Rentierschlitten um das Moor',
 }
 type Note = keyof typeof memories

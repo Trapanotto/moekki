@@ -41,6 +41,7 @@ const vec3 moonAxis=vec3(${lunarAxis.join(',')});
 export function heavens(scene: Scene, sky: Texture) {
   const clock = { value: 0 },
     activity = { value: 1 },
+    storm = { value: new Vector2() },
     cover = { value: 0 }
   const daylight = { value: new Vector4(0, 0, 0, 0) }
   const lakeWind = { value: 0 }
@@ -48,7 +49,7 @@ export function heavens(scene: Scene, sky: Texture) {
   const dome = new Mesh(
     new SphereGeometry(285, 64, 32),
     new ShaderMaterial({
-      uniforms: { sky: { value: sky }, turn: skyWheel, time: clock, activity, cover, daylight, climate },
+      uniforms: { sky: { value: sky }, turn: skyWheel, time: clock, activity, storm, cover, daylight, climate },
       side: BackSide,
       depthWrite: false,
       vertexShader: `out vec3 dir;
@@ -65,6 +66,8 @@ export function heavens(scene: Scene, sky: Texture) {
       uniform sampler2D sky;
       uniform mat4 turn;
       uniform float time,activity,cover;
+      // How far the arc has broken up, and the head start of its curtains.
+      uniform vec2 storm;
       uniform vec4 daylight,climate,haze;
       in vec3 dir;
       vec3 groundAir(){return haze.rgb;}
@@ -131,7 +134,8 @@ export function heavens(scene: Scene, sky: Texture) {
       }
       vec3 aurora(vec3 d){
         if(d.y<.07)return vec3(0.);
-        float t=time*.021;
+        float t=(time+storm.y)*.021;
+        float wild=storm.x;
         const int steps=40;
         float dh=1.1/float(steps);
         vec2 flat2=d.xz/d.y;
@@ -139,19 +143,29 @@ export function heavens(scene: Scene, sky: Texture) {
         vec3 sum=vec3(0.);
         vec2 q0=fold(flat2,t);
         vec2 m0=vec2(q0.y+3.05-.2*q0.x,q0.y+5.6+.3*q0.x);
+        // In an outburst two more curtains hang overhead and in the south.
+        vec2 far0=vec2(q0.y+.35+.45*q0.x,q0.y-2.3-.25*q0.x);
         for(int i=0;i<steps;i++){
           vec2 q1=fold(lean(flat2,float(i+1)*dh),t);
+          vec2 far1=vec2(q1.y+.35+.45*q1.x,q1.y-2.3-.25*q1.x);
           vec2 m1=vec2(q1.y+3.05-.2*q1.x,q1.y+5.6+.3*q1.x);
           float sheet=2.1*crossing(m0.x,m1.x,.062);
-          float second=.42*crossing(m0.y,m1.y,.13);
+          float second=(.42+1.5*wild)*crossing(m0.y,m1.y,.13);
+          float third=0.,fourth=0.;
+          if(wild>.01){
+            third=1.5*wild*crossing(far0.x,far1.x,.075);
+            fourth=1.2*wild*crossing(far0.y,far1.y,.11);
+          }
           float centre=m0.x+m1.x;
-          float veil=.04/(1.+1.1*centre*centre);
-          if(sheet+second+veil>.002){
+          float veil=(.04+.05*wild)/(1.+(1.1-.8*wild)*centre*centre);
+          float extra=max(third,fourth);
+          if(sheet+second+third+fourth+veil>.002){
             // Shade the ribbon where the ray meets it, not at the step.
             // Rays run through the full thickness of the sheet. Neighbouring
             // steps extrapolate to the same centre line, or the curtain
             // would show each step of the march as a faint layer.
             vec3 way=second>sheet?vec3(m0.y,m1.y,.13):vec3(m0.x,m1.x,.062);
+            if(extra>max(sheet,second))way=third>fourth?vec3(far0.x,far1.x,.075):vec3(far0.y,far1.y,.11);
             float gap=way.y-way.x;
             float s=clamp(-way.x/(abs(gap)>1e-4?gap:1e-4),-1.,2.);
             s=mix(.5,s,smoothstep(.3,1.2,abs(gap)/way.z));
@@ -161,17 +175,23 @@ export function heavens(scene: Scene, sky: Texture) {
             float fine=1.-smoothstep(.01,.05,px);
             float rays=mix(.5,noise(vec2(q.x*9.+t*2.,t*2.6)),.62)+(noise(vec2(q.x*25.-t*3.,t*3.1))-.5)*.4*fine;
             // Looking along a fold, many rays overlap into an even glow.
-            rays=mix(.5,rays,smoothstep(.7,2.6,abs(gap)/way.z));
+            rays=mix(rays,smoothstep(.2,.8,rays),wild*.8);
+            rays=mix(.5,rays,smoothstep(.7-.3*wild,2.6-1.2*wild,abs(gap)/way.z));
             float striped=smoothstep(.42,.76,noise(vec2(q.x*.71+7.,t*.5)));
+            striped=mix(striped,.35+.65*smoothstep(.3,.6,noise(vec2(q.x*1.7+3.,t*.9))),wild*.9);
             float hem=smoothstep(0.,.06,a);
             float height=mix(8.,2.7,striped*rays);
             float column=hem*exp(-a*height)*mix(1.,.3+2.3*rays*rays,striped*.8);
-            float strength=(sheet+second)*(.16+2.1*lively*lively)*column+veil*exp(-(float(i)+.5)*dh*3.)*(.35+.65*lively);
+            float strength=(sheet+second+third+fourth)*(.16+2.1*lively*lively+.8*wild*smoothstep(.12,.6,noise(vec2(q.x*2.3+t*3.,t*2.1+9.))))*column+veil*exp(-(float(i)+.5)*dh*3.)*(.35+.65*lively);
             vec3 tone=mix(vec3(.22,1.,.42),vec3(.12,.62,.52),smoothstep(.12,.6,a));
             tone=mix(tone,vec3(.4,.2,.5),smoothstep(.45,1.1,a)*.6*striped);
+            // Fast electrons reach the nitrogen below: a rose hem on green.
+            tone=mix(tone,vec3(1.25,.3,.62),min(1.,1.25*wild)*(1.-smoothstep(.03,.13,a))*smoothstep(.34,.72,noise(vec2(q.x*1.9-t*4.,t*1.7+5.))+.25*rays));
+            tone=mix(tone,vec3(.62,.16,.34),wild*smoothstep(.5,1.,a)*.6);
             sum+=tone*strength;
           }
           m0=m1;
+          far0=far1;
         }
         return sum*dh*2.6*pow(min(1./d.y,4.),.42)*smoothstep(.07,.2,d.y);
       }
@@ -664,7 +684,8 @@ export function heavens(scene: Scene, sky: Texture) {
       flame.value = Math.min(1, fire / 15)
       clock.value = t
       boat.value.set(...(hull ?? ([-10.25, -12.74, 0] as Point)), speed)
-      activity.value = (watch ? 1.45 : 1) + 0.18 * Math.sin(t * 0.065) + 0.07 * Math.sin(t * 0.17)
+      activity.value = (watch ? 1.45 : 1) + 0.18 * Math.sin(t * 0.065) + 0.07 * Math.sin(t * 0.17) + 0.55 * weather.storm
+      storm.value.set(weather.storm, weather.surge)
       density.value = weather.density
       driven.visible = weather.density > 1 && weather.wind > 2.2
     },

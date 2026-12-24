@@ -357,7 +357,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
       if (!remote) relight(-1)
     }
     const veil = weather.cover ** 2
-    const aurora = (0.5 + 0.32 * Math.sin(0.065 * t) + 0.18 * Math.sin(0.17 * t)) * (1 - veil)
+    const aurora = (0.5 + 0.32 * Math.sin(0.065 * t) + 0.18 * Math.sin(0.17 * t) + weather.storm * (2.1 + 0.5 * Math.sin(1.3 * t) * Math.sin(0.41 * t))) * (1 - veil) * (1 - weather.light.blue)
     const { blue, peach, midnight } = weather.light
     ambient.color.lerpColors(skyBlue, skyDay, blue)
     ambient.color.r += peach * 0.13

@@ -661,6 +661,26 @@ async function run() {
       save()
     } else toast(name, true)
   }
+  // The one minute of the night for which people run outside.
+  let burst = 0,
+    watched = 0
+  function revontulet(dt: number) {
+    if (!playing) return
+    const v = player.view
+    const on = weather.storm > 0.3 && weather.light.blue < 0.3
+    if (!on) return void (burst = watched = 0)
+    const outside = !roomAt(v.x, v.z)
+    if (!burst || (burst === 1 && outside)) {
+      if (!stay.black) toast(outside ? 'Der Himmel reißt auf. Schau nach oben!' : 'Draußen flackert grünes Licht über den Schnee.')
+      burst = outside ? 2 : 1
+    }
+    if (outside && v.pitch > 0.12) watched += dt
+    if (watched > 3 && !stay.notes.includes('storm')) {
+      stay.remember('storm')
+      toast('Revontulet · Ein Fuchs streift mit dem Schweif durch den Schnee, und die Funken fliegen bis zum Himmel.')
+      save()
+    }
+  }
   const page = 'Im Tagebuch · '
   const written = () => [...player.s.memories, ...stay.notes]
   // Every new page of the diary announces itself with a stroke of the pencil.
@@ -1943,6 +1963,7 @@ async function run() {
         save()
       }
       stargaze(dt)
+      revontulet(dt)
       if (playing) {
         const room = roomAt(player.view.x, player.view.z)
         const hot = room === 'sauna' ? clamp((player.s.heat - 45) / 25, 0, 1) : 0

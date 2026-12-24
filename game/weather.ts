@@ -1,4 +1,4 @@
-import { winter } from './almanac.ts'
+import { hour, winter } from './almanac.ts'
 import { ease } from './region.ts'
 // The same gust drives powder, branches, smoke and audio.
 export function gust(t: number) {
@@ -24,6 +24,37 @@ export function cloudCover(t: number, sky: Sky) {
   return Math.min(1, broken + front * severity + 0.212 * trailing)
 }
 
+// Once in most nights the quiet arc breaks up. The show runs in the clearest
+// quarter of an hour between nine and two, or not at all under closed clouds.
+const nights = new Map<string, number | undefined>()
+export const span = 88
+export function breakup(night: number, sky: Sky) {
+  const key = night + sky
+  if (nights.has(key)) return nights.get(key)
+  let start: number | undefined,
+    clearest = 0.3
+  for (let i = 0; i <= 20; i++) {
+    // Starts near eleven are preferred where the sky leaves a choice.
+    const local = 23 + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.25
+    const at = (night * 24 + local - 18) * hour
+    let worst = 0
+    for (let k = -6; k <= span; k += 8) worst = Math.max(worst, cloudCover(at + k, sky))
+    if (worst < clearest - 0.02) {
+      clearest = worst
+      start = at
+    }
+  }
+  nights.set(key, start)
+  return start
+}
+// From 0, the quiet arc, to 1, curtains across the whole sky.
+export function outburst(seconds: number, sky: Sky) {
+  const start = breakup(Math.floor(seconds / hour / 24 + 0.25), sky)
+  if (start === undefined) return 0
+  const t = seconds - start
+  return ease(t / 9) * (1 - ease((t - span + 26) / 26)) * (0.86 + 0.14 * Math.sin(t * 0.31))
+}
+
 // Advection is integrated, never recomputed from time times the current
 // wind. A mode change cannot jump flakes across the landscape.
 export class Weather {
@@ -34,6 +65,9 @@ export class Weather {
   density = 0
   depth = 0
   front = 0
+  // The aurora breaking up, and how far its curtains have run ahead.
+  storm = 0
+  surge = 0
   // Fraction of the shallow bays bound by shore-fast ice. The lake
   // responds slowly to sustained cold, quickly to breaking waves.
   ice = 0.48
@@ -70,6 +104,8 @@ export class Weather {
     const slope = sky === 'cycle' ? cloudCover(seconds + 44, sky) - cloudCover(seconds - 44, sky) : 0
     this.front += (slope - this.front) * response
     this.first = false
+    this.storm = outburst(seconds, sky)
+    this.surge += dt * 3.4 * this.storm
     const c = this.cover
     this.density = snow * Math.min(2.28, Math.pow(c, 0.84) * 3.58)
     this.wind = gust(t) * (0.72 + c * 1.28) + 1.28 * c * c
