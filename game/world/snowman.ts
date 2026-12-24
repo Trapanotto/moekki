@@ -72,11 +72,11 @@ export function snowman(scene: Scene, p: Palette, grounds: Grounds, knitted: Sur
   wrap.rotateX(Math.PI / 2 + 0.09)
   dress.add(wrap, wool, 0, head - 0.175, 0.004)
   // The loose end follows the curve of the belly.
-  for (let i = 0; i < 7; i++) {
-    const h = 0.255 - i * 0.043,
+  for (let i = 0; i < 22; i++) {
+    const h = 0.258 - i * 0.0135,
       reach = Math.sqrt(sizes[1] ** 2 - h * h) + 0.012,
       lean = Math.asin(h / sizes[1])
-    dress.box(wool, 0.085 + 0.004 * i, belly + h, Math.sqrt(Math.max(0, reach * reach - 0.0095)), 0.092, 0.056, 0.02, -lean, 0.3, 0)
+    dress.box(wool, 0.085 + 0.0013 * i, belly + h, Math.sqrt(Math.max(0, reach * reach - 0.0095)), 0.092, 0.03, 0.02, -lean, 0.3, 0)
   }
   const looks = face.finish(new Group()),
     clothes = dress.finish(new Group())

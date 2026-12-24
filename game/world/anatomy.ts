@@ -164,7 +164,7 @@ type Frame = { shoulder: number; chest: V; waist: V; hips: V; bust: number; arm:
 export const frames: Record<Look['build'], Frame> = {
   man: { shoulder: 0.172, chest: [0.163, 0.17, 0.116], waist: [0.15, 0.16, 0.118], hips: [0.152, 0.12, 0.116], bust: 0, arm: 1, leg: 1, head: 1, scale: 1.02 },
   woman: { shoulder: 0.15, chest: [0.142, 0.16, 0.1], waist: [0.126, 0.15, 0.1], hips: [0.158, 0.125, 0.12], bust: 0.052, arm: 0.94, leg: 0.97, head: 0.97, scale: 0.95 },
-  child: { shoulder: 0.14, chest: [0.132, 0.15, 0.1], waist: [0.134, 0.15, 0.104], hips: [0.134, 0.115, 0.104], bust: 0, arm: 0.92, leg: 0.88, head: 1.39, scale: 0.72 },
+  child: { shoulder: 0.147, chest: [0.142, 0.15, 0.11], waist: [0.146, 0.15, 0.116], hips: [0.146, 0.115, 0.115], bust: 0, arm: 0.88, leg: 0.83, head: 1.46, scale: 0.72 },
 }
 // Creases come and go. Rings at an even distance would look like a quilt.
 const folds = (x: number, y: number, z: number) =>
@@ -332,7 +332,7 @@ export function traits(look: Look): Traits {
     return mean + 1.6 * (a[n] - mean)
   }
   const key = look.build + n + '-' + age
-  const mood = { smile: [0.7, -0.2, 0.35, 1, 0.1][n] + (look.sack ? 0.4 : 0), skew: [0.25, -0.2, 0.35, -0.12, -0.4][n], lift: [0.0014, -0.0012, 0.0002, 0.0022, -0.0004][n] }
+  const mood = { smile: (look.build === 'child' ? [1, 0.7, 0.85, 1.2, 0.6] : [0.7, -0.2, 0.35, 1, 0.1])[n] + (look.sack ? 0.4 : 0), skew: [0.25, -0.2, 0.35, -0.12, -0.4][n], lift: [0.0014, -0.0012, 0.0002, 0.0022, -0.0004][n] }
   if (look.build === 'child')
     return { key, female: 0.6, child: 1, age, jaw: pick([0.99, 1.03, 0.97, 1.01, 0.99]), chin: pick([0.86, 0.9, 0.84, 0.88, 0.84]), cheek: pick([1.27, 1.23, 1.31, 1.25, 1.29]), nose: pick([0.52, 0.56, 0.5, 0.57, 0.54]), tip: pick([0.84, 0.88, 0.86, 0.82, 0.9]), brow: 0.6, lips: pick([0.7, 0.66, 0.74, 0.68, 0.72]), long: pick([0.79, 0.81, 0.78, 0.82, 0.8]), open: pick([1.42, 1.36, 1.44, 1.38, 1.4]), full: 1, ...mood }
   if (look.build === 'woman')
@@ -371,6 +371,8 @@ function scarf(f: Frame, wear: Look['wear']): Field {
     let d = hypot((r - 0.072 - 0.006 * sin(a * 2 + 1)) * 0.86, y - 0.52 + 0.01 * cos(a) - 0.006 * sin(a * 3)) - 0.0235
     d = min(d, hypot((r - 0.09 - 0.005 * cos(a * 3)) * 0.8, y - 0.49 + 0.026 * cos(a - 0.2)) - 0.0245) + rib
     d = mixed(d, egg(x - 0.018, y - 0.434, z - 0.108, 0.034, 0.03, 0.026), 0.014)
+    // No gap opens between the two turns.
+    d = min(d, hypot((r - 0.076) * 0.9, y - 0.505) - 0.0225)
     if (z < 0.05 || y > 0.47 || abs(x) > 0.12) return d
     const cover = under(x, y, z)
     for (const [c, lean, end, lift] of [[0.034, 0.12, 0.155, 0.019], [-0.022, -0.2, 0.225, 0.009]]) {
@@ -395,7 +397,7 @@ const collar = (f: Frame): Field => {
   // Standing at the neck, lying on the wool further down.
   // It is solid down to the wool, a thin shell would let the stitches through.
   const wall = max(min(r - 0.0615, under(x, y, z) - 0.0105) * 0.9, 0.0565 - r)
-  return max(wall, y - 0.512, low - y, (0.1 + 5 * (0.512 - y) - a) * r)
+  return max(wall, y - 0.512, low - y, (0.1 + 5 * (0.512 - y) - a) * r * 0.2)
   }
 }
 export type Knit = 'yoke' | 'sleeve' | 'plain' | 'stripes' | 'cardigan'
@@ -443,7 +445,7 @@ function* portrait(look: Look, who: Traits): Generator<void, Skin> {
   const n = portraitSize,
     image = new Uint8ClampedArray(4 * n * n)
   const hair = linear(look.tint),
-    skin = linear(look.skin ?? '#dcab90')
+    skin = linear(look.skin ?? '#d9b098')
   const paint = complexion(who, skin, hair, look.wear === 'coat' ? 1 : look.build === 'child' ? 0.75 : 0.5, seedOf(look) % 31, look.beard ? 1 : look.build === 'man' ? 0.35 : 0, look.hair === 'bald' ? undefined : brink(look))
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
@@ -471,7 +473,7 @@ export function shapes(look: Look, pose: Pose): Partial<Record<Slot, Shape>> {
   return {
     torso: { key: 'torso ' + look.build + look.wear + !!look.sack, field: () => torso(f, look.wear, look.sack), lo: [-0.3, look.wear === 'robe' ? -0.88 : look.wear ? -0.62 : -0.14, -0.25], hi: [0.3, 0.55, 0.29], cell: look.sack ? 0.0086 : coat ? 0.0096 : 0.0105 },
     scarf: coat && !look.sack ? { key: 'scarf ' + look.build, field: () => scarf(f, look.wear), lo: [-0.14, 0.13, -0.14], hi: [0.14, 0.56, 0.215], cell: 0.0056 } : undefined,
-    collar: !coat && look.wear !== 'robe' && knitOf(look) === 'cardigan' ? { key: 'collar ' + look.build, field: () => collar(f), lo: [-0.13, 0.41, -0.13], hi: [0.135, 0.52, 0.145], cell: 0.0025 } : undefined,
+    collar: !coat && look.wear !== 'robe' && knitOf(look) === 'cardigan' ? { key: 'collar ' + look.build, field: () => collar(f), lo: [-0.13, 0.41, -0.13], hi: [0.135, 0.52, 0.145], cell: 0.0019 } : undefined,
     sack: look.sack ? { key: 'sack', field: () => sack, lo: [-0.24, -0.16, -0.48], hi: [0.27, 0.54, 0.2], cell: 0.0105 } : undefined,
     upper: { key: 'upper', field: () => upperArm, lo: [-0.09, -0.35, -0.09], hi: [0.09, 0.08, 0.09], cell: 0.008 },
     left: arm(coat ? (pose === 'bear' ? 'fist' : 'mitten') : undefined),

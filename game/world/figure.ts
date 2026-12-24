@@ -523,7 +523,7 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
   const f = frames[look.build],
     seed = seedOf(look),
     old = aged(look)
-  const skin = rgb(look.skin ?? '#dcab90'),
+  const skin = rgb(look.skin ?? '#d9b098'),
     hair = rgb(look.tint),
     top = rgb(look.top),
     accent = rgb(look.accent),
@@ -689,18 +689,18 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figu
     const ball = joint(neck, s * eye.x, eye.y, eye.z)
     part(sphere(eye.r, 56, 44, (a, b) => {
       if (a < 0.19) return [0.004, 0.004, 0.005]
-      if (a < 0.53) {
+      if (a < 0.565) {
         const spoke = 0.72 + 0.34 * sin(b * 23 + 3 * sin(b * 7)) * sin(b * 41 + a * 9)
-        const light = blend(blend(iris, [0.24, 0.13, 0.05], 0.35 * (1 - ease((a - 0.2) / 0.1))), [0.008, 0.01, 0.014], ease((a - 0.465) / 0.06))
+        const light = blend(blend(iris, [0.24, 0.13, 0.05], 0.35 * (1 - ease((a - 0.2) / 0.1))), [0.008, 0.01, 0.014], ease((a - 0.5) / 0.06))
         return [light[0] * spoke, light[1] * spoke, light[2] * spoke]
       }
       const vein = 0.06 * max(0, sin(b * 9 + 4 * sin(a * 7)))
-      return blend([0.5, 0.46, 0.43], [0.42, 0.2, 0.17], ease((a - 0.6) / 0.7) + vein)
+      return blend([0.42, 0.385, 0.36], [0.38, 0.2, 0.17], ease((a - 0.63) / 0.7) + vein)
     }), wet, ball)
     return ball
   })
   const lids = joint(neck, 0, eye.y, eye.z)
-  for (const s of [-1, 1]) part(lid(eye.r + 0.0002, blend(skin, [0.5, 0.2, 0.15], 0.16), blend(hair, [0.02, 0.012, 0.01], 0.7)), flesh, lids).position.set(s * eye.x, 0, 0)
+  for (const s of [-1, 1]) part(lid(eye.r + 0.0002, blend([skin[0] * 0.7, skin[1] * 0.62, skin[2] * 0.6], [0.4, 0.15, 0.12], 0.14), blend(hair, [0.02, 0.012, 0.01], 0.7)), flesh, lids).position.set(s * eye.x, 0, 0)
   if (look.glasses) {
     const rim = new SurfaceMaterial({ color: '#2a2320', roughness: 0.35, metalness: 0.4 })
     const g = yield* skinOf('glasses')

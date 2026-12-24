@@ -842,7 +842,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         point.multiplyScalar(Math.min(1, 0.74 / far))
         const wide = Math.max(0.095, Math.abs(point.x))
         hand.elbowOffset.set(side * 0.05, 0, 0)
-        hand.hold([side * wide, point.y + side * push, point.z + 0.02], [0.35, side * 0.12, side * 0.3], 0.12)
+        hand.hold([side * wide, point.y + side * push, point.z + 0.02], [0.95, side * 0.25, side * 0.15], 1)
       }
       return places
     }

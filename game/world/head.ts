@@ -103,6 +103,8 @@ export function head(t: Traits): Field {
     d = mixed(d, limb(s, y, z, [0.0435, 0.0755, 0.0555], [0.0655, 0.084, 0.004], 0.0098 + 0.0008 * f, 0.007), 0.022)
     d = mixed(d, egg(s - 0.0345, y - 0.06 - 0.0028 * max(0, t.smile), z - 0.048 - 0.0008 * max(0, t.smile), 0.0195 * t.cheek, 0.0235 * t.cheek, 0.0225 * t.cheek), 0.026)
     if (old > 0.5) d = mixed(d, egg(s - 0.042, y - 0.02, z - 0.043, 0.012, 0.015, 0.016), 0.022)
+    // Below the cheekbone the face falls in towards the jaw.
+    if (c < 0.5 && z > 0.01) d += (0.0016 + 0.0008 * old + 0.0005 * (1 - f)) * exp(-(((y - 0.045) / 0.013) ** 2) - ((s - 0.0485) / 0.0105) ** 2)
     // The temple runs smoothly from the cheekbone to the forehead.
     d = mixed(d, egg(s - 0.05, y - 0.112, z - 0.022, 0.0185, 0.026, 0.028), 0.024)
     // Everything finer sits in front. The back of the head skips it.
@@ -111,20 +113,20 @@ export function head(t: Traits): Field {
     d = mixed(d, limb(m, y, z, [0.007, 0.117, 0.0755], [0.036, 0.1215, 0.0655], 0.0082 * t.brow, 0.0076 * t.brow), 0.016)
     d = mixed(d, limb(s, y, z, [0.036, 0.1215, 0.0655], [0.0535, 0.111, 0.0425], 0.0076 * t.brow, 0.0085), 0.014)
     // The hollow of the eye, deepest beside the nose.
-    d = carved(d, egg(s - 0.0275, y - 0.1005, z - 0.0885, 0.0185, 0.0115, 0.0145), 0.013)
+    d = carved(d, egg(s - 0.0275, y - 0.1005, z - 0.0885, 0.0195, 0.0125, 0.0152), 0.014)
     // Nose: bridge, side walls, tip and wings.
     const n = t.nose
-    d = mixed(d, limb(x, y, z, [0, 0.103, 0.0755 - 0.002 * c], [0, 0.066, 0.0915 * (1 - 0.05 * (1 - n))], 0.0056 - 0.0012 * c, 0.0068 * n), 0.012)
-    d = mixed(d, limb(s, y, z, [0.005, 0.086, 0.074], [0.0095 * n, 0.063, 0.0805], 0.0048, 0.0072 * n), 0.011)
+    d = mixed(d, limb(x, y, z, [0, 0.103, 0.0755 - 0.002 * c], [0, 0.066, 0.0915 * (1 - 0.05 * (1 - n))], 0.0065 - 0.0014 * c, 0.0072 * n), 0.017)
+    d = mixed(d, limb(s, y, z, [0.005, 0.086, 0.074], [0.0095 * n, 0.063, 0.0805], 0.0052, 0.0074 * n), 0.016)
     const tz = 0.0962 - 0.02 * (1 - n)
     d = mixed(d, egg(x, y - 0.0575 - 0.002 * f, z - tz, 0.0094 * t.tip, 0.0084 * t.tip, 0.0098), 0.0085)
     d = mixed(d, egg(s - 0.0118 * n, y - 0.0548, z - tz + 0.0095, 0.0066 * n, 0.0062, 0.0088), 0.0052)
     d = mixed(d, limb(x, y, z, [0, 0.0528, tz - 0.001], [0, 0.0488, tz - 0.0105], 0.0036, 0.0045), 0.005)
-    d = carved(d, limb(s, y, z, [0.0056 * n, 0.0492, tz - 0.0015], [0.0072 * n, 0.054, tz - 0.0075], 0.0026 * n, 0.003 * n), 0.0028)
+    d = carved(d, limb(s, y, z, [0.0056 * n, 0.0492, tz - 0.0015], [0.0072 * n, 0.054, tz - 0.0075], 0.0021 * n, 0.0026 * n), 0.0032)
     // The groove behind the wing of the nose.
     d = carved(d, limb(s, y, z, [0.0188 * n, 0.0595, 0.0815], [0.0178 * n, 0.0508, 0.0845], 0.0011 - 0.001 * c), 0.006 - 0.0024 * c)
     // Philtrum.
-    d = carved(d, limb(x, y, z, [0, 0.0475, 0.092], [0, 0.0378, 0.0945], 0.0016), 0.006)
+    d = carved(d, limb(x, y, z, [0, 0.0475, 0.092], [0, 0.0378, 0.0945], 0.0019), 0.0075)
     // Lips. The upper one has a bow, the lower one two soft pads.
     const l = t.lips,
       ly = y - rise(x, y, t),
@@ -138,7 +140,7 @@ export function head(t: Traits): Field {
     d = carved(d, limb(q, ly - rim, z - depth, [0, 0, 0.004], [0.0262, 0.0014, 0.001], 0.0005), 0.003)
     d = carved(d, hypot(q - 0.0275, ly - 0.0302 - 0.0013 * c, z - 0.077) - 0.0005 + 0.0012 * c, 0.0045 - 0.0017 * c)
     // The fold under the lower lip.
-    d += 0.0011 * exp(-(((y - 0.0125) / 0.0046) ** 2) - (x / 0.0125) ** 2)
+    d += 0.0017 * exp(-(((y - 0.0125) / 0.0046) ** 2) - (x / 0.0125) ** 2)
     // From the nose to the corner of the mouth.
     const fold = 0.0002 + 0.0007 * old - 0.0002 * c + 0.0003 * max(0, t.smile)
     if (c < 0.5) d = carved(d, limb(s, y, z, [0.0195, 0.0575, 0.083], [0.0305, 0.0335, 0.0785], fold), 0.0055 + 0.003 * old - 0.002 * c)
@@ -226,7 +228,7 @@ export function complexion(t: Traits, skin: V, hair: V, cold: number, seed: numb
     const cloud = grain(x * 26 + 2 * seed, y * 22 + seed) - 0.5
     c = blend(c, cloud > 0 ? [skin[0] * 0.95, skin[1] * 0.66, skin[2] * 0.6] : [skin[0] * 0.93, skin[1] * 0.93, skin[2] * 0.76], 0.62 * abs(cloud) * (1 - 0.5 * t.child))
     const red: V = [skin[0] * 0.88, skin[1] * 0.46, skin[2] * 0.42]
-    const flush = 0.8 + 0.75 * cold
+    const flush = 0.58 + 0.72 * cold
     c = blend(c, red, flush * 0.42 * bell(s - 0.041, 0.017) * bell(y - 0.064, 0.0165))
     c = blend(c, red, flush * 0.46 * bell(x, 0.0135) * bell(y - 0.0565, 0.0095))
     c = blend(c, red, 0.3 * bell(s - 0.0165, 0.004) * bell(y - 0.053, 0.007))
@@ -234,6 +236,11 @@ export function complexion(t: Traits, skin: V, hair: V, cold: number, seed: numb
     if (old > 0.5) c = blend(c, [skin[0] * 0.72, skin[1] * 0.27, skin[2] * 0.27], 0.5 * step(0.62, 0.86, grain(x * 520 + seed, y * 900)) * bell(s - 0.04, 0.016) * bell(y - 0.066, 0.016))
     // The forehead is paler and yellower.
     c = blend(c, [skin[0] * 1.02, skin[1] * 1.02, skin[2] * 0.93], 0.4 * step(0.128, 0.15, y))
+    // Less light finds its way beside the nose, under it and under the lip.
+    const shy = 0.3 * bell(s - 0.0165, 0.0055) * bell(y - 0.094, 0.011) + 0.3 * bell(x, 0.013) * bell(y - 0.0462, 0.0042) + 0.24 * bell(x, 0.0135) * bell(y - 0.0125, 0.004) + 0.2 * bell(s - 0.0205, 0.0035) * bell(y - 0.0565, 0.008) + 0.16 * step(0.05, 0.07, s) * step(0.09, 0.03, y)
+    c = [c[0] * (1 - 0.72 * shy), c[1] * (1 - shy), c[2] * (1 - shy)]
+    // The jaw is cooler, most of all where a beard would grow.
+    c = blend(c, [skin[0] * 0.86, skin[1] * 0.93, skin[2] * 0.99], (0.34 - 0.2 * f) * step(0.042, 0.012, y))
     // Thin skin around the eyes shows blue and brown.
     const line = lidline(s, t)
     const socket = exp(-(((s - 0.031) / 0.0175) ** 2) - ((y - 0.096) / 0.0125) ** 2)
