@@ -17,7 +17,7 @@ import { gust } from '../weather.ts'
 import { dockX, doors, homes, start } from '../grounds.ts'
 import { Batch, sequence, tau, type Maps, type Palette } from './kit.ts'
 import { woodlandWind } from './wind.ts'
-import { daylit, partBoughs, parting } from './woodlight.ts'
+import { daylit, partBoughs } from './woodlight.ts'
 
 // Shorten in the direction of a building instead of clipping vegetation with the camera.
 // Include the porch and the overhanging eaves in the exclusion volume.
@@ -102,7 +102,6 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
 
   foliage.customize = (shader) => {
     shader.uniforms.wind = wind
-    shader.uniforms.parting = parting
     shader.vertexShader =
       'uniform vec3 wind;\n' +
       woodlandWind +
@@ -152,7 +151,7 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
       `,
         )
     daylit(shader)
-    shader.fragmentShader = 'uniform float parting;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = shader.fragmentShader.replace(
       '/*pigment*/',
       `
       #ifdef ALBEDO

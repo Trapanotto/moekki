@@ -516,8 +516,10 @@ export function shoreLife(scene: Scene, p: Palette, grounds: Grounds) {
       plume(t, 0.27 * amount, wind)
       pot(t, amount * 0.75 * Math.min(1, s.brew / 7))
       const phase = 1 - chop
-      handle.rotation.z = chop > 0 ? -Math.sin(Math.min(1, phase * 2) * Math.PI) * 1.19 : 0
-      handle.position.y = bottom + 0.97 + (chop > 0 ? Math.sin(Math.min(1, phase * 2) * Math.PI) * 0.84 : 0)
+      // The axe rests until both hands have closed around it.
+      const swing = Math.sin(Math.min(1, Math.max(0, (phase - 0.17) / 0.33)) * Math.PI)
+      handle.rotation.z = chop > 0 ? -swing * 1.19 : 0
+      handle.position.y = bottom + 0.97 + (chop > 0 ? swing * 0.84 : 0)
       round.scale.y = phase > 0.5 && chop > 0 ? Math.max(0.001, 1 - 2 * chop * 2) : 1
       splinters.visible = phase > 0.47 && chop > 0
       if (splinters.visible) {

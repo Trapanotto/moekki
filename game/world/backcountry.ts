@@ -1,4 +1,5 @@
 import {
+  BufferAttribute,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -24,6 +25,7 @@ import {
   routeDistance,
   rampHeight,
   runout,
+  mire,
   mireEdge,
   signal,
   forestCabin,
@@ -38,6 +40,7 @@ import type { Plant, Woods } from './woods.ts'
 import { Timber, kept, type Wood } from '../timber.ts'
 import { outposts } from './outposts.ts'
 import { spoor } from './spoor.ts'
+import { sledTrail } from './sledtrail.ts'
 
 type Tree = {
   x: number
@@ -100,10 +103,17 @@ const randTree = () => {
 // One instanced crown contains offset, drooping whorls. Each tree has
 // its own aspect, tint, lean and wind phase. The same roots are used by
 // the distant silhouette and by the geometry close to the walker.
+// The slope from the summit to the yard is everybody's first ski run.
+const piste = (x: number, z: number) => Math.abs(x - 2) < 5.5 && z > 16 && z < 53
 function crown() {
   const rand = sequence(771),
     shoot = sequence(5113)
-  const sprays = []
+  const sprays: PlaneGeometry[] = []
+  // The colour channel remembers how high on the stem a bough grows.
+  const grow = (geo: PlaneGeometry, root: number) => {
+    geo.setAttribute('color', new BufferAttribute(new Float32Array(geo.attributes.position.count * 3).fill(root), 3))
+    sprays.push(geo)
+  }
   for (let l = 0; l < 17; l++) {
     const f = l / 16
     const n = 6 - Math.floor(f * 2)
@@ -130,7 +140,7 @@ function crown() {
           Math.sin(a) * d - Math.cos(a) * across,
         )
       }
-      sprays.push(geo)
+      grow(geo, y)
       // At eye level a single fan looks like a torn sheet. Side shoots leave
       // the rib to the left and right, each turned a little differently.
       if (f > 0.46) continue
@@ -155,7 +165,7 @@ function crown() {
             Math.sin(a) * u * reach + Math.sin(turn) * long * s - Math.cos(turn) * wide,
           )
         }
-        sprays.push(twig)
+        grow(twig, y)
       }
     }
   }
@@ -169,7 +179,7 @@ function crown() {
         v = pos.getY(k) * 0.11 * (1 - 0.8 * u)
       pos.setXYZ(k, v * Math.cos(a), 0.87 + 0.15 * u, v * Math.sin(a))
     }
-    sprays.push(geo)
+    grow(geo, 1)
   }
   return mergeGeometries(sprays)
 }
@@ -273,6 +283,7 @@ export function backcountry(
       s.uniforms.parting = parting
       s.vertexShader =
         'uniform vec2 weatherClock;\n' +
+        (detail ? 'uniform float parting;out float limbed;\n' : '') +
         woodlandWind +
         s.vertexShader
           .replace(
@@ -287,7 +298,10 @@ export function backcountry(
           transformed.xz*=growth;
           transformed.xz+=air.xz*.025*weatherClock.y*position.y*position.y;
           transformed.y+=air.y*.0023*weatherClock.y*uv.x;
-        `,
+          ` +
+              (detail
+                ? `limbed=parting*(1.-smoothstep(2.3,2.9,d))*(1.-smoothstep(2.5,2.6,color.x*length(instanceMatrix[1].xyz)));`
+                : ''),
           )
           .replace(
             'st=uv;',
@@ -304,12 +318,12 @@ export function backcountry(
           `,
         )
       // Cards seen from the edge collapse into slivers. Their partner stays.
-      s.fragmentShader = 'uniform float parting;\n' + s.fragmentShader.replace(
+      s.fragmentShader = (detail ? 'in float limbed;\n' : '') + s.fragmentShader.replace(
         '/*pigment*/',
         `/*pigment*/
         vec3 face=normalize(cross(dFdx(worldSurface),dFdy(worldSurface)));
         diffuseColor.a*=smoothstep(${detail ? '.08,.32' : '.3,.62'},abs(dot(face,normalize(vViewPosition))));
-        ${detail ? partBoughs : ''}
+        ${detail ? partBoughs + 'diffuseColor.a*=1.-limbed;' : ''}
         ${detail ? '// The photograph runs off its sheet. Let twigs end before the border does.\n        diffuseColor.a*=smoothstep(.0,.07,min(st.y,1.-st.y))*smoothstep(.0,.06,1.-st.x);' : ''}`,
       )
     }
@@ -415,7 +429,7 @@ export function backcountry(
       const r = 0.28 + 0.83 * rng(),
         u = x + 0.39 * w,
         v = z + 0.43
-      if (footpathDistance(u, v) < 1.83 || z < -40 || gone || cleared(u, v)) return
+      if (footpathDistance(u, v) < 1.83 || z < -40 || gone || cleared(u, v) || piste(u, v)) return
       const base = snow(u, v)
       boulder(stones.at(u, v), p, u, seated(u, base, v, r), v, r)
       shade(u, v, 1.4 * r, 0.12 + 0.64 * Math.min(1, r / 0.42) ** 1.5)
@@ -481,7 +495,7 @@ export function backcountry(
     const x = 4 + 74 * (wild() - 0.5),
       z = 18 + 40 * wild(),
       r = 0.34 + 0.75 * wild() ** 2
-    if (!open(x, z, 2.4) || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.6)) continue
+    if (!open(x, z, 2.4) || piste(x, z) || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.6)) continue
     const y = snow(x, z)
     boulder(stones.at(x, z), p, x, seated(x, y, z, r), z, r)
     shade(x - 0.3 * r, z - 0.2 * r, 1.4 * r, 0.42)
@@ -565,6 +579,38 @@ export function backcountry(
     n++
     shade(x, z, h * 0.94, 0.56)
   }
+  // The open mire: low strings of sedge between bare hollows, and a few
+  // birches that never grow up in the wet peat.
+  const bog = sequence(6607)
+  const around = () => [mire.x + (bog() - 0.5) * 2.1 * mire.long, mire.z + (bog() - 0.5) * 2.1 * mire.long] as const
+  const clearOf = (x: number, z: number, gap: number) =>
+    mireEdge(x, z) < 1 && routeDistance(x, z) > gap && rampHeight(x, z) <= 0 && z > shore(x) + 3
+  for (let k = 0, m = 0; k < 9000 && m < 640; k++) {
+    const [x, z] = around()
+    const string = Math.sin(0.31 * x + 0.47 * z + 1.7 * Math.sin(0.09 * x - 0.05 * z))
+    if (string + 0.5 * bog() < 0.86 || !clearOf(x, z, 1.5)) continue
+    const h = 0.24 + 0.34 * bog() ** 1.6
+    const id = cell(x, z)
+    if (!tussocks.has(id)) tussocks.set(id, [])
+    tussocks.get(id)!.push(
+      new Matrix4()
+        .makeRotationY(tau * bog())
+        .scale(scale.set(1.25 * h, h, 1.25 * h))
+        .setPosition(x, snow(x, z) - 0.06, z),
+    )
+    m++
+    shade(x, z, h * 0.9, 0.5)
+  }
+  for (let k = 0, m = 0; k < 900 && m < 34; k++) {
+    const [x, z] = around()
+    const h = 0.6 + 1.1 * bog() ** 1.7,
+      a = tau * bog()
+    if (!clearOf(x, z, 4.2) || runout(x, z, 5) || Math.sin(0.17 * x + 1) + Math.cos(0.21 * z) + bog() < 0.7 || crowded(x, z, h)) continue
+    root({ x, z, h })
+    wood.sapling(x, snow(x, z) - 0.05, z, h, a, 0.9 + 0.2 * bog())
+    shade(x, z, 0.22 + 0.12 * h, 0.42)
+    m++
+  }
   for (const list of tussocks.values()) {
     const reeds = new InstancedMesh(sedge, stems, list.length)
     list.forEach((m, i) => reeds.setMatrixAt(i, m))
@@ -573,6 +619,7 @@ export function backcountry(
     scene.add(reeds)
   }
   spoor(scene)
+  sledTrail(scene)
   const lanterns = outposts(scene, p, grounds, shade)
   let lastX = Infinity,
     lastZ = Infinity

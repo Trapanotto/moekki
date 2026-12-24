@@ -26,7 +26,12 @@ import { restPose, restScale, restRotation } from './carry.ts'
 import { hands, knit, reachingHand } from './hands.ts'
 import { wilderness, cabinBedTarget, cabinBookTarget, cabinDoorTarget } from './wilderness.ts'
 import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
+import { settledSnow } from './snowbanks.ts'
+import { track } from './snowfield.ts'
 
+// Where the snow under a ski is measured, from tail to tip.
+const ripples = [-1, -0.67, -0.33, 0, 0.33, 0.67, 1]
+const ripplePower = ripples.reduce((n, k) => n + k * k, 0)
 export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, world: Grounds) {
   const rack = gloveRack(scene, p, camera)
   const boots = trackedSnow(scene)
@@ -520,11 +525,24 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         const x = view.x + side * Math.cos(a) + z * Math.sin(a),
           pz = view.z - side * Math.sin(a) + z * Math.cos(a)
         body.position.set(x, floor(x, pz) + 0.026 + (i ? 0.014 : 0.12) * Math.max(0, step), pz)
-        const slope = Math.atan(
-          floor(x + Math.sin(a) * 0.52, pz + Math.cos(a) * 0.52) -
-            floor(x - Math.sin(a) * 0.52, pz - Math.cos(a) * 0.52),
-        )
-        body.rotation.set(-slope, a - sign * 0.031, 0, 'YXZ')
+        // Lay the ski over the drawn snow: fit its pitch and roll, then lift
+        // it clear of the highest ripple below.
+        const drawn = (px: number, qz: number) => settledSnow(px, qz, track(px, qz), 0.5).y
+        const sin = Math.sin(a),
+          cos = Math.cos(a)
+        const span = i ? 0.9 : 0.36
+        const heights = ripples.map((k) => drawn(x + sin * span * k, pz + cos * span * k))
+        let rake = 0,
+          middle = 0
+        ripples.forEach((k, j) => {
+          rake += (heights[j] * k) / (ripplePower * span)
+          middle += heights[j] / ripples.length
+        })
+        const clear = Math.max(...heights.map((h, j) => h - middle - rake * span * ripples[j]))
+        body.position.y += middle + clear - floor(x, pz) - 0.008
+        const slope = Math.atan(rake)
+        const cross = Math.atan((drawn(x + cos * 0.2, pz - sin * 0.2) - drawn(x - cos * 0.2, pz + sin * 0.2)) / 0.4)
+        body.rotation.set(-slope, a - sign * 0.031, cross * 0.8, 'YXZ')
         // Solve the two-link knee in the sagittal plane. The fixed hip moves
         // relative to each sliding boot, with flexion on the lifted stride.
         const rise = 0.773 - (body.position.y - floor(view.x, view.z)) + 0.011

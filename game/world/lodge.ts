@@ -245,7 +245,7 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       drift(row, p, k, sill - 0.032, 0.217, ww + 0.23, 0.117, 0.074, 0, 0, k + side)
       if (!sauna) {
         for (const sign of [-1, 1]) {
-          curtain(row, p, k + sign * (ww * 0.5 + 0.043), mid - 0.102, H + 0.43, -0.277, sign)
+          curtain(row, p, k + sign * (ww * 0.5 + 0.043), mid + 0.0475, H + 0.131, -0.277, sign)
         }
         row.pole(p.brass, k, head + 0.12, -0.2, 0.018, ww + 0.22, 0, half)
       }
@@ -442,10 +442,10 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     new SphereGeometry(0.0052, 8, 8).scale(1, 2.6, 1),
     new SurfaceMaterial({
       color: 0xadcee0,
-      metalness: 0.49,
-      roughness: 0.07,
+      metalness: 0,
+      roughness: 0.05,
       transparent: true,
-      opacity: 0.66,
+      opacity: 0.34,
     }),
     132,
   )
@@ -583,13 +583,13 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
         if (fallingWater.visible) {
           for (let i = 0; i < 96; i++) {
             const f = (elapsed - 0.512 - i * 0.00317) / 0.296
-            const m = waterMatrix.makeScale(1.14, 1.22 + f * 2.49, 1.14)
+            const m = waterMatrix.makeScale(0.95 - 0.45 * f, 1.4 + f * 1.6, 0.95 - 0.45 * f)
             if (f < 0 || f > 1) m.makeScale(0, 0, 0)
             fallingWater.setMatrixAt(
               i,
               m.setPosition(
-                -1.139 - 0.044 * f + Math.sin(i * 24) * (0.004 + 0.016 * f),
-                1.602 - 0.444 * f * f,
+                -1.158 - 0.03 * f + Math.sin(i * 24) * (0.004 + 0.016 * f),
+                1.572 - 0.414 * f * f,
                 -0.62 - 0.157 * f + (0.006 + 0.027 * f) * Math.cos(i * 7),
               ),
             )

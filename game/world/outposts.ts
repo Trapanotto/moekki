@@ -293,12 +293,12 @@ export function outposts(
   blown.color.b *= 0.82
   // A dry stone footing carries the tower.
   b.pole(p.black, x, y - 0.13, z, 1.5, 1.13, 0, 0, 1.3, 32)
-  for (let row = 0; row < 4; row++)
+  for (let row = -2; row < 4; row++)
     for (let j = 0; j < 19; j++) {
-      const a = ((j + 0.5 * (row % 2) + 0.2 * rand()) * tau) / 19,
-        r = 1.52 - row * 0.065
+      const a = ((j + 0.5 * Math.abs(row % 2) + 0.2 * rand()) * tau) / 19,
+        r = 1.52 - Math.max(0, row) * 0.065
       const wide = 0.27 + rand() * 0.05
-      mineral(b, (j + row) % 7 ? p.fieldstone : p.rock, x + Math.sin(a) * r, y - 0.4 + row * 0.235, z + Math.cos(a) * r, wide, 0.135 + rand() * 0.02, wide, false, 2)
+      mineral(b, (j + row + 7) % 7 ? p.fieldstone : p.rock, x + Math.sin(a) * r, y - 0.4 + row * 0.235, z + Math.cos(a) * r, wide, 0.135 + rand() * 0.02, wide, false, 2)
     }
   b.pole(p.rock, x, y + 0.41, z, 1.4, 0.07, 0, 0, 1.36, 48)
   // Upright boards, each painted and weathered on its own.
@@ -336,8 +336,8 @@ export function outposts(
     const r = 1.36 + (1 - t) * (0.55 + 0.75 * lee)
     const px = Math.sin(a) * r,
       pz = Math.cos(a) * r
-    position.setXYZ(i, px, isleSnow(x + px, z + pz) - 0.05 + high * t * t * (3 - 2 * t), pz)
-    uv.setXY(i, px * 0.56, pz * 0.56)
+    position.setXYZ(i, px, isleSnow(x + px, z + pz) - 0.03 + high * t * t * (3 - 2 * t), pz)
+    uv.setXY(i, (x + px) * 0.42, (z + pz) * 0.42)
   }
   skirt.computeVertexNormals()
   b.add(skirt, blown, x, 0, z)

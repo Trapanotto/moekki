@@ -25,17 +25,15 @@ export function lumber(scene: Scene, p: Palette, timber: Timber) {
   // Cut birch keeps the white paper bark of the standing tree.
   const pale = new SurfaceMaterial({ map: paperBark(), color: '#b9bcc0', roughness: 0.83 })
   pale.outdoor = true
-  const fresh = p.light.clone()
-  fresh.color.set('#f0c890')
+  const splinter = new SurfaceMaterial({ color: '#e2bd8b', roughness: 0.8 })
+  splinter.outdoor = true
   const rod = new CylinderGeometry(0.93, 1, 1, 14, 1, true)
   const disc = new CircleGeometry(0.965, 18)
   disc.applyMatrix4(new Matrix4().makeRotationY(Math.PI)).rotateX(half).translate(0, 0.5, 0)
   const bark = new InstancedMesh(rod, p.bark, limit),
     birch = new InstancedMesh(rod, pale, limit),
     ends = new InstancedMesh(disc, sawn(), limit * 2),
-    wounds = new InstancedMesh(new SphereGeometry(1, 12, 8), fresh, 64)
-  const splinter = new SurfaceMaterial({ color: '#e2bd8b', roughness: 0.8 })
-  splinter.outdoor = true
+    wounds = new InstancedMesh(new SphereGeometry(1, 20, 12), splinter, 64)
   const chips = new InstancedMesh(new BoxGeometry(0.058, 0.008, 0.029), splinter, 1200)
   const all = [bark, birch, ends, wounds, chips]
   for (const mesh of all) {
@@ -79,11 +77,11 @@ export function lumber(scene: Scene, p: Palette, timber: Timber) {
     if (c.stage === 'notch') {
       // The bite opens on the side of the woodcutter.
       const deep = c.hits / strokes(t)
-      q.identity()
+      q.setFromAxisAngle(axis.set(0, 1, 0), yaw)
       if (wounds.count < 64) {
         m.rotation(q)
-          .scale(size.set(t.r * 0.92, 0.035 + 0.11 * deep, t.r * 0.92))
-          .setPosition(t.x + sin * t.r * (0.4 - 0.22 * deep), ground + 0.56, t.z + cos * t.r * (0.4 - 0.22 * deep))
+          .scale(size.set(t.r * (0.62 + 0.18 * deep), 0.018 + 0.05 * deep, t.r * 0.45))
+          .setPosition(t.x + sin * t.r * 0.49, ground + 0.56, t.z + cos * t.r * 0.49)
         wounds.setMatrixAt(wounds.count++, m)
       }
       return

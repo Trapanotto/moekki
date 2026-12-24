@@ -19,7 +19,7 @@ import {
 } from '../engine/index.ts'
 import { snow } from '../grounds.ts'
 import { sequence, tau, type Palette } from './kit.ts'
-import { daylit, partBoughs, parting } from './woodlight.ts'
+import { daylit, partBoughs } from './woodlight.ts'
 import { woodlandWind } from './wind.ts'
 
 type Paint = (c: CanvasRenderingContext2D) => void
@@ -542,7 +542,6 @@ export function woods(scene: Scene, p: Palette) {
   })
   foliage.customize = (s) => {
     s.uniforms.weatherClock = clock
-    s.uniforms.parting = parting
     s.vertexShader =
       'uniform vec2 weatherClock;\n' +
       woodlandWind +
@@ -557,7 +556,7 @@ export function woods(scene: Scene, p: Palette) {
       )
     daylit(s)
     // Averaged mip levels would dissolve the fine twigs. Restore coverage.
-    s.fragmentShader = 'uniform float parting;\n' + s.fragmentShader.replace(
+    s.fragmentShader = s.fragmentShader.replace(
       '/*pigment*/',
       `/*pigment*/
       ${partBoughs}

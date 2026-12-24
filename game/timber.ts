@@ -78,6 +78,10 @@ export class Timber {
   of(t: Trunk) {
     return this.cuts.find((c) => c.trunk === t)
   }
+  // A begun or falling tree close by keeps its low boughs out of the way.
+  busy(x: number, z: number) {
+    return this.cuts.some((c) => (c.stage === 'notch' || c.stage === 'fall') && Math.hypot(c.trunk.x - x, c.trunk.z - z) < 3.4)
+  }
   aim(x: number, z: number, yaw: number): Aim | undefined {
     let best: Aim | undefined,
       score = Infinity

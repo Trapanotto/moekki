@@ -309,8 +309,8 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     const lights = stores(s)
     if (lights) relight(lights)
     // Whoever stands before a trunk with the axe has the low boughs aside.
-    const cutting = !photo && stay.tool === 'axe' && !!view && !!tracks.timber.aim(view.x, view.z, view.yaw)
-    parted += ((cutting ? 1 : 0) - parted) * (1 - Math.exp(-6 * dt))
+    const cutting = !photo && stay.tool === 'axe' && !!view && (!!tracks.timber.aim(view.x, view.z, view.yaw) || tracks.timber.busy(view.x, view.z))
+    parted += ((cutting ? 1 : 0) - parted) * (1 - Math.exp(-(cutting ? 6 : 1.5) * dt))
     parting.value = parted
     if (tracks.animate(t, weather, pos.x, pos.z, s.fuel.pit, dt, riding ? view?.sled : undefined)) relight(1)
     grass(t, weather.wind)

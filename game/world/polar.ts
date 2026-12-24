@@ -564,17 +564,20 @@ export function heavens(scene: Scene, sky: Texture) {
       bool distant=gl_VertexID>=14200;
       vec3 span=distant?vec3(92.,30.,92.):vec3(34.,14.,34.);
       vec3 low=distant?vec3(46.,9.,46.):vec3(17.,5.,17.);
-      float size=.25+.75*pow(position.y,2.);
+      // Speeds need their own dice. Tied to the starting place, they would
+      // fold the whole field into clumps.
+      vec3 dice=fract(sin(float(gl_VertexID)*vec3(12.9898,78.233,37.719))*vec3(4375.85,2351.7,3907.3));
+      float size=.25+.75*dice.x*dice.x;
       vec3 p=position*span;
       float t=time*(.65+position.z);
-      p.x+=wind.x*(.55+.34*position.x)+sin(p.z+t*.84)*.39+.12*cos(1.89*t);
+      p.x+=wind.x*(.55+.34*dice.y)+sin(p.z+t*.84)*.39+.12*cos(1.89*t);
       p.z+=cos(p.y+t*.63)*.23+wind.y*.25*sin(t*.68);
-      p.y-=time*(.34+.66*size+.19*position.x)+.105*cos(t*2.45);
+      p.y-=time*(.34+.66*size+.19*dice.y)+.105*cos(t*2.45);
       p=mod(p-cameraPosition+low,span)-low+cameraPosition;
       vec4 v=viewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*v;
       // Flakes smear along their fall during the exposure.
-      vec2 course=(mat3(viewMatrix)*vec3(wind.y*(1.5+.9*position.x),-(.5+.8*size),0.)).xy;
+      vec2 course=(mat3(viewMatrix)*vec3(wind.y*(1.5+.9*dice.y),-(.5+.8*size),0.)).xy;
       float rush=length(course);
       streak=vec3(course/max(.001,rush),1.+smoothstep(.9,3.2,rush)*2.1);
       float d=max(.1,-v.z);
