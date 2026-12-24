@@ -3,8 +3,8 @@ import { BoxGeometry, Vector3 } from '../engine/index.ts'
 // One settled slab of snow for a roof slope. The gable and the eave are the
 // rounded, slightly sagging edges of the same body, so no seam can open
 // between them. Local x runs down the slope towards `side`, z along the ridge.
-export function roofSnow(length: number, height: number, depth: number, side: number, seed: number, round = 0.47) {
-  const g = new BoxGeometry(2, 2, 2, 30, 8, 56)
+export function roofSnow(length: number, height: number, depth: number, side: number, seed: number, round = 0.47, rows = 56) {
+  const g = new BoxGeometry(2, 2, 2, Math.ceil(rows * 0.53), rows < 40 ? 5 : 8, rows)
   const { position, uv, normal } = g.attributes
   const half = [length / 2, height / 2, depth / 2]
   const r = height * round

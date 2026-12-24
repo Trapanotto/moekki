@@ -509,6 +509,19 @@ export class Soundscape {
         play('shut', 0.2, 0.1, 1.5, 2600, 0.3)
         play('latch', 0.22, 0.24, 0.86)
         break
+      case 'knock':
+        for (let i = 0; i < 3; i++) play('plank2', 0.3, i * 0.21, 1.5 + 0.05 * i, 2400, 0.5)
+        play('latch', 0.16, 1.15, 0.9)
+        break
+      case 'post':
+        play('latch', 0.12, 0, 1.4)
+        play('puff', 0.14, 0.16, 1.4, 6200, 0.5)
+        play('shut', 0.12, 0.32, 1.7, 2600, 0.3)
+        break
+      case 'bell':
+        // The same clapper from high up, slowed down to the size of a church bell.
+        for (let i = 0; i < 5; i++) play('clink', 0.42 - 0.03 * i, i * 1.7, 0.14, 1500, 2.6)
+        break
       case 'note':
         // Three short strokes of a pencil.
         for (let i = 0; i < 3; i++) play('snow1', 0.05, i * 0.17, 1.9 + 0.12 * i, 7600, 0.24, 0.08)

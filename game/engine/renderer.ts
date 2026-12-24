@@ -592,6 +592,7 @@ export class Renderer {
     this.lights.points.length = 0
     this.mirror = undefined
     this.collect(scene)
+    this.lights.nearest(camera)
     this.lights.update(
       this.shadowMap.needsUpdate ? (v, p) => this.paint(v, p, camera.layers.mask, true, false) : undefined,
       this.shadowMap.needsUpdate === true ? -1 : Number(this.shadowMap.needsUpdate),

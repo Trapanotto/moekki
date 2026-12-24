@@ -18,6 +18,7 @@ const look = (pos: Vector3, at: Vector3) => {
   }
   return view
 }
+const capacity = 32
 export class LightRig {
   sun!: DirectionalLight
   sky!: HemisphereLight
@@ -41,6 +42,17 @@ export class LightRig {
     // Layer four is animated independently of the four static room lights.
     this.indoorDepth = new ShadowArray(gl, indoorSize, 5)
   }
+  // A lamp that is out costs nothing. Should more burn than the shader can
+  // hold, the farthest ones wait. Downlights keep their shadow layers.
+  nearest(eye: Node3D) {
+    const lit = this.points.filter((l) => l instanceof SpotLight || l.intensity > 0)
+    if (lit.length > capacity) {
+      const at = world(eye)
+      const range = (l: PointLight) => (l instanceof SpotLight ? -1 : world(l).distanceTo(at) - l.distance)
+      const kept = new Set([...lit].sort((a, b) => range(a) - range(b)).slice(0, capacity))
+      this.points = lit.filter((l) => kept.has(l))
+    } else this.points = lit
+  }
   update(shadow?: (view: Matrix4, projection: Matrix4) => void, layers = -1) {
     const store = (i: number, l: DirectionalLight | SpotLight, p: Matrix4, v: Matrix4) => {
       const s = l.shadow
@@ -50,7 +62,7 @@ export class LightRig {
       target.begin(Math.max(0, i - 1))
       shadow!(v, p)
     }
-    if (this.points.length > 32) throw Error('Too many local lights')
+    if (this.points.length > capacity) throw Error('Too many local lights')
     this.skyLight.set(this.sky.color).multiplyScalar(this.sky.intensity)
     this.groundLight.set(this.sky.groundColor).multiplyScalar(this.sky.intensity)
     this.sunTint.set(this.sun.color).multiplyScalar(this.sun.intensity)

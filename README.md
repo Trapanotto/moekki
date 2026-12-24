@@ -29,6 +29,9 @@ Der Build erzeugt die Website in `dist` und die eigenständige HTML-Datei mit ei
 - **Osten** · Hinter dem Wald liegt der Oststeg. Auf der Bank kannst du sitzen, Kaffee trinken und angeln. Auch mit dem Boot kannst du dort mit **E** anlegen.
 - **Norden** · Steige am Hüttensteg ins Boot und rudere mit **W** geradeaus. Am Anleger drückst du **E**, um an Land zu gehen. Schau für die Rückfahrt auf das Boot, steig mit **E** ein und rudere nach Süden oder kehre direkt zur Hütte zurück, indem du auf dem Wasser zweimal **E** drückst. Schwimmst du statt zu rudern, bleibt das Boot liegen. In der nächsten Nacht rudert es ein Nachbar zurück. Neben der Tür des Leuchtturms hängt ein Kasten mit einem Gästebuch. Mit **E** schlägst du es auf und trägst einmal am Tag einen Satz ein. Manchmal antwortet jemand. In Kaarna steht heißer Tee auf dem Ofen, den du dir mit **E** eingießt. Auf dem Tisch liegt ein Hüttenbuch mit Zeilen früherer Gäste, zu denen nach und nach deine eigenen kommen.
 
+- **Koskela** · Am Nordrand des Moors zweigt eine geräumte Straße von der Schneemobilrunde ab und führt nach rund 150 Metern ins Dorf. An der Dorfstraße stehen Laden, Post, das Café Lumo und Wohnhäuser, auf dem Platz leuchtet eine Tanne, am Ende steht die Kirche. Mit **E** klopfst du an, trinkst Kaffee, wirfst eine Karte ein oder läutest die Glocke.
+- **Nachbarn** · Niemelä liegt an der Straße nach Koskela, Rantala zwischen Oststeg und Moor, Aho am Westhang neben der Schanze. Wer anklopft, bekommt etwas Warmes und eine Geschichte.
+
 ## Dein erster Abend
 
 Auf der Kommode am Fenster liegt eine kleine Ablage zwischen Kerzen und Zeitung. Schau auf das Tablett und drücke **E**, um die Handschuhe auszuziehen. Mit **E** ziehst du sie dort wieder an. Auf den ersten Schritten hinter der Tür fällt der Schnee von den Sohlen. Ein brennender Ofen lässt die Spuren schneller schmelzen.
@@ -49,7 +52,7 @@ Die Seehütte kühlt aus, wenn der Kamin nicht brennt, bei offener Tür besonder
 3. **Holzkorb füllen** · Schau auf den Ständer neben dem Kamin und drücke **E**. Du legst alle Scheite hinein oder nimmst mit leeren Armen bis zu vier heraus. Er fasst 14.
 4. **Warm schlafen** · Beim Schlafen legt der brennende Kamin aus dem Korb nach. Ein Scheit hält nachts anderthalb Stunden. Für die Nacht von 18:00 bis 09:00 Uhr reichen zehn. Am Bett steht, wie lange das Holz reicht. Eine Nacht in Kaarna verbraucht kein Holz aus der Seehütte. Kaffee in der Tasse wird über Nacht kalt. Geht das Feuer aus, wachst du durchgefroren auf und rennst langsamer, bis du dich aufgewärmt hast.
 
-Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes ansteht. Es sammelt 37 Augenblicke. Was du noch nicht erlebt hast, steht blasser in der Liste. Jeder neue Eintrag meldet sich kurz am oberen Bildrand.
+Das Tagebuch (**J**) zeigt deine Vorräte und schlägt vor, was als Nächstes ansteht. Es sammelt 45 Augenblicke. Was du noch nicht erlebt hast, steht blasser in der Liste. Jeder neue Eintrag meldet sich kurz am oberen Bildrand.
 
 Setz dich aufs Sofa oder ans Fenster und schlag mit **R** ein Buch auf. Sechs kurze Kapitel liegen bereit. Mit **R** oder den Pfeiltasten blätterst du um. Hast du Kaffee dabei, trinkst du mit **F** beim Lesen einen Schluck.
 

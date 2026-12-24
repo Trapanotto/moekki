@@ -1081,6 +1081,17 @@ async function run() {
         audio?.detail('locked')
         toast('Abgeschlossen. Der Wärter kommt im Mai wieder.')
         return
+      } else if (id.startsWith('visit-')) {
+        const call = stay.visit(id)
+        if (!call) return
+        audio?.detail(call.sound)
+        toast(call.line)
+        if (call.warm) {
+          player.chill = 0
+          player.eat(call.warm)
+        }
+        save()
+        return
       } else if (id === 'logbook' || id === 'hutbook') {
         pause('logbook')
         return
@@ -1504,6 +1515,10 @@ async function run() {
     if (s.seconds < tipEnd && walked < 1.6) return touch.active
         ? 'Links ziehen zum Gehen   ·   Rechts ziehen zum Umsehen'
         : 'W A S D gehen   ·   Maus umsehen   ·   E benutzen'
+    if (player.view.x > 168 && !stay.notes.includes('koskela')) {
+      stay.remember('koskela')
+      toast('Koskela · Im Café brennt Licht, und die Kirche steht am Ende der Straße.')
+    }
     const tip = diaryTip || (s.memories.length < 5 ? tipEnd + 170 : 0)
     if (s.seconds < tip && s.seconds > tip - 20)
       return touch.active

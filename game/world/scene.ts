@@ -33,6 +33,7 @@ import { understory } from './understory.ts'
 import { wildlife } from './wildlife.ts'
 import { swimmer } from './swimmer.ts'
 import { terrainLoad } from './terrainLoad.ts'
+import { koskela } from './koskela.ts'
 import { grove, snowAtlas } from './grove.ts'
 import { factoryOptics, sensorFov, shoulderCamera } from '../camera.ts'
 import { heavens, lunarAxis } from './polar.ts'
@@ -157,6 +158,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
   await stage(0.46, 'Hütten werden eingerichtet')
   const house = lodge(scene, materials, 'cabin')
   const steamHouse = lodge(scene, materials, 'sauna')
+  const town = koskela(scene, materials, grounds, atlas.mat)
   const yard = shoreLife(scene, materials, grounds)
   renderer.queue(scene, !lens.hdr)
   renderer.stageGeometry(scene)
@@ -335,6 +337,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     parting.value = parted
     if (tracks.animate(t, weather, pos.x, pos.z, s.fuel.pit, dt, riding ? view?.sled : undefined)) relight(1)
     grass(t, weather.wind)
+    town(t, pos.x, pos.z, weather)
     const veil = weather.cover ** 2
     const aurora = (0.5 + 0.32 * Math.sin(0.065 * t) + 0.18 * Math.sin(0.17 * t)) * (1 - veil)
     const { blue, peach, midnight } = weather.light

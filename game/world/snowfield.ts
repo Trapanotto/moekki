@@ -1,6 +1,6 @@
 import { BufferAttribute, Geometry } from '../engine/mesh.ts'
 import { clamp, dockX, pitX, pitZ, shore } from '../grounds.ts'
-import { pathDistance } from '../region.ts'
+import { ease, pathDistance, villageInset } from '../region.ts'
 import { settledSnow } from './snowbanks.ts'
 import { sequence } from './kit.ts'
 
@@ -37,7 +37,8 @@ export function snowfield() {
       const z = shore(x) - 0.9 + v * 62 + v ** 5 * 110
       const { y, path, shade } = settledSnow(x, z, track(x, z), field())
       position[i * 3] = x
-      position[i * 3 + 1] = y
+      // The finer ground of the village takes over beyond the seam.
+      position[i * 3 + 1] = y - 0.9 * ease((x - 150) / 3) * ease((villageInset(150.5, z) + villageInset(200, z) - 1.4) / 2)
       position[i * 3 + 2] = z
       uv[i * 2] = x * 0.42
       uv[i * 2 + 1] = z * 0.42

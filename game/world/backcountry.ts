@@ -30,6 +30,8 @@ import {
   signal,
   forestCabin,
   radius,
+  villageInset,
+  within,
 } from '../region.ts'
 import { sequence, tau, type Maps, type Palette } from './kit.ts'
 import { boulder, Scree } from './mineral.ts'
@@ -39,6 +41,7 @@ import { daylit, partBoughs, parting } from './woodlight.ts'
 import type { Plant, Woods } from './woods.ts'
 import { Timber, kept, type Wood } from '../timber.ts'
 import { outposts } from './outposts.ts'
+import { firs } from '../village.ts'
 import { spoor } from './spoor.ts'
 import { sledTrail } from './sledtrail.ts'
 
@@ -195,7 +198,7 @@ export function backcountry(
   function grows(t: { x: number; z: number; y: number; h: number }, r: number, kind: Wood, box = 0.038 * t.h) {
     return (pose: (m: Matrix4 | null) => void) => {
       const { x, z, y, h } = t
-      if (Math.hypot(x, z) > radius + 2) return
+      if (!within(x, z, -2)) return
       const solid = grounds.scatter(x, z, box)
       // The lighthouse keeps its few trees.
       if (z > -40) timber.add({ x, z, y, h, r: r * h, wood: kind, box: solid, pose })
@@ -222,7 +225,8 @@ export function backcountry(
     return false
   }
   timber.trunks.forEach(root)
-  const squeezed = new Set<object>()
+  const squeezed = new Set<object>(),
+    kin = new Set<object>()
   const planted = (plant: Plant, r: number, kind: Wood, box: number) =>
     grows(plant, r, kind, box)((m) => plant.pose?.(m))
   // Pines hold the dry crests and the thin soil of the island, spruces the
@@ -239,6 +243,27 @@ export function backcountry(
     shade(t.x, t.z, 0.9 + t.w * 0.3, 0.52)
     return false
   })
+  // Forest around Koskela and single firs between the houses.
+  const hedge = sequence(8161)
+  for (let i = 0; i < 2600; i++) {
+    const x = 141 + 128 * hedge(),
+      z = -8 + 107 * hedge(),
+      a = tau * hedge(),
+      size = hedge(),
+      tone = hedge()
+    if (Math.hypot(x, z) < radius + 12 || villageInset(x, z) < -10 || routeDistance(x, z) < 2.75) continue
+    const h = 4 + 7.5 * size ** 1.3
+    if (crowded(x, z, h) || z < shore(x) + 3) continue
+    const t: Tree = { x, z, h, y: snow(x, z) - 0.15, w: h * (0.31 + 0.12 * tone), a, tint: 0.7 + 0.45 * tone }
+    trees.push(t)
+    root(t)
+  }
+  for (const [x, z, h] of firs) {
+    const t: Tree = { x, z, h, y: snow(x, z) - 0.12, w: h * 0.42, a: x, tint: 1 }
+    trees.push(t)
+    kin.add(t)
+    root(t)
+  }
   // Seedlings stand in loose families on the open slopes. They give the wide
   // snow a scale and leave the view down to the water free.
   const nursery = sequence(5533)
@@ -406,7 +431,7 @@ export function backcountry(
     const { trunks, far } = standOf(tree),
       index = seat.get(tree)!
     for (let j = 0; j < 2; j++) far.setColorAt(index * 2 + j, tint(tree, true))
-    const gone = cleared(x, z) || squeezed.has(tree)
+    const gone = !kin.has(tree) && (cleared(x, z) || squeezed.has(tree))
     if (tree.young) {
       shade(x, z, 0.16 + 0.5 * w, 0.42)
       erect(tree)

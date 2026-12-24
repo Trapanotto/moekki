@@ -1,5 +1,5 @@
 import { inHome, onPier } from './grounds.ts'
-import { mireEdge } from './region.ts'
+import { farms, mireEdge, roadDistance } from './region.ts'
 import type { View } from './world/scene.ts'
 
 type Print = { image: Blob; caption: string; stamp: number }
@@ -10,6 +10,10 @@ export function locationName(v: View) {
   if (inHome(v.x, v.z, 'cabin')) return 'In der Hütte'
   if (inHome(v.x, v.z, 'sauna')) return 'In der Sauna'
   if (v.z < -40) return 'Auf der Leuchtfeuerinsel'
+  if (v.x > 164) return 'In Koskela'
+  const farm = farms.find((f) => Math.hypot(v.x - f.x, v.z - f.z) < f.r + 2)
+  if (farm) return 'Bei ' + farm.name
+  if (v.x > 86 && roadDistance(v.x, v.z) < 1) return 'Auf der Straße nach Koskela'
   if (v.mode === 'shelter' || Math.hypot(v.x + 44, v.z + 15) < 7) return 'Am Kap'
   if (v.mode === 'ridge' || Math.hypot(v.x - 4, v.z - 54) < 9) return 'Auf der Höhe'
   if (v.mode === 'jetty' || Math.hypot(v.x - 49, v.z) < 15) return 'In der Ostbucht'

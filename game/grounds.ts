@@ -1,6 +1,6 @@
 import type { Door, Evening, Target, Seat } from './evening.ts'
 import {
-  radius,
+  within,
   coast,
   hills,
   ease,
@@ -304,7 +304,7 @@ export class Grounds {
   }
   blocked(x: number, z: number, s: Evening, ignoreVehicle = false, aloft = false) {
     if (!ignoreVehicle && this.vehicle?.contains(x, z)) return true
-    if (Math.hypot(x, z) > radius) return true
+    if (!within(x, z)) return true
     if (z < shore(x) + 0.58 && !onPier(x, z) && !isBoardwalk(x, z) && (z > -40 || isleRadius(x, z) > 0.88))
       return true
     const bin = this.trees.get(Math.floor(x / 5) + Math.floor(z / 5) * 128)
@@ -337,7 +337,7 @@ export class Grounds {
       b = Math.abs(sn)
     const ex = a * width + b * length,
       ez = b * width + a * length
-    if (Math.hypot(x, z) + 1.56 > radius) return true
+    if (!within(x, z, 1.56)) return true
     const hits = (o: Box) => {
       if (o.post && !posts) return false
       const dx = o.x - x,

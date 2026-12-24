@@ -1,7 +1,8 @@
 import { type Anchor, type Evening, type Slot, bank, cosy, nightFire, rackSize, slots, tick } from './evening.ts'
 import { type Berth, type Player, type TravelMode } from './player.ts'
 import { floor, eye, type Point, type FocusTarget } from './grounds.ts'
-import { isleSnow, offing, radius, signal } from './region.ts'
+import { callAt, visits } from './village.ts'
+import { isleSnow, offing, radius, signal, village, within } from './region.ts'
 import { allKinds, freshRecords, restoreRecords } from './records.ts'
 import { until, winter } from './almanac.ts'
 import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
@@ -34,8 +35,17 @@ export const memories = {
   tea: 'Tee am Ofen von Kaarna',
   glow: 'Dampfend aus der Sauna in den Schnee',
   lumi: 'Eine Lumilyhty im Hof angezündet',
+  niemela: 'Weihnachtsgebäck bei Aino Niemelä',
+  aho: 'Glögi bei Pekka Aho',
+  rantala: 'Piroggen bei Helmi Rantala',
+  neighbours: 'Alle drei Nachbarn besucht',
+  koskela: 'Auf der geräumten Straße nach Koskela',
+  cafe: 'Kaffee und Korvapuusti im Lumo',
+  postcard: 'Eine Karte aus Koskela verschickt',
+  bell: 'Die Glocke von Koskela geläutet',
 }
 type Note = keyof typeof memories
+const farmhands: Note[] = ['niemela', 'aho', 'rantala']
 const titles: Record<Slot, string> = {
   wood: 'Holzscheit',
   coffee: 'Kaffeetasse',
@@ -58,6 +68,7 @@ export const points: FocusTarget[] = [
   { id: 'rack', pos: [2.842, 0.9, -1.78], half: [0.37, 0.37, 0.2] },
   { id: 'beacon', pos: [signal.x, isleSnow(signal.x, signal.z) + 1.25, signal.z + 1.28], half: [0.36, 0.8, 0.1] },
   { id: 'logbook', pos: [signal.x + 0.62, isleSnow(signal.x, signal.z) + 1.3, signal.z + 1.19], half: [0.24, 0.24, 0.13] },
+  ...visits,
 ]
 // What the thermometer and the stove promise for the night.
 export function bedside(s: Evening, now: number) {
@@ -98,6 +109,8 @@ export function idea(s: Evening, stay: Stay) {
   if (!stay.notes.includes('trail'))
     return 'Fahr mit dem Schneemobil vom Ostufer durch Moor und Wald bis zum Westhang. Am Wegweiser startet die Uhr.'
   if (!stay.notes.includes('lumi')) return 'Im Hof liegt ein Ring aus Schneebällen. Schichte daraus eine Laterne und zünde die Kerze an.'
+  if (!stay.notes.includes('koskela')) return 'Hinter dem Moorweg biegt eine geräumte Straße nach Osten ab. Sie führt ins Dorf Koskela.'
+  if (!stay.notes.includes('neighbours')) return 'Drei Höfe liegen in der Nähe: Rantala und Niemelä im Osten, Aho am Westhang. Klopf an.'
   if (!stay.notes.includes('stars'))
     return 'In klaren Nächten stehen acht Sternbilder über dem See. Orion zeigt sich um Mitternacht tief im Süden.'
   return 'Du hast alle Zeit der Welt.'
@@ -184,7 +197,7 @@ export class Stay {
     // Evenings saved before the skerry moved out into the lake.
     const moved = (z: number) => (z < -44 && z > -76 ? z - offing : z)
     const pos = x.anchor as Anchor
-    if (pos && valid(pos.x, radius) && valid(pos.z, radius) && valid(pos.pitch, 1.48) && valid(pos.yaw, 1e7))
+    if (pos && valid(pos.x, village.x1) && valid(pos.z, radius) && within(pos.x, pos.z) && valid(pos.pitch, 1.48) && valid(pos.yaw, 1e7))
       a.anchor = { ...pos, z: moved(pos.z) }
     for (const slot of slots) {
       const m = (x.placed as Stay['placed'])?.[slot]
@@ -192,7 +205,7 @@ export class Stay {
         !m ||
         !Array.isArray(m.pos) ||
         m.pos.length !== 3 ||
-        !m.pos.every((n) => valid(n, radius)) ||
+        !m.pos.every((n) => valid(n, village.x1)) ||
         !valid(m.yaw, 1e7) ||
         !Number.isInteger(m.quantity) ||
         m.quantity < (slot === 'coffee' || slot === 'water' ? 0 : 1) ||
@@ -285,8 +298,19 @@ export class Stay {
           : dishes[this.dish] +
               (this.simmer >= 22 ? ' · Essen' : ' · Umrühren · ' + Math.ceil(22 - this.simmer) + ' s')
       default:
-        return ''
+        return callAt(id)?.label ?? ''
     }
+  }
+  // Everybody has more than one thing to say. The first visit is remembered.
+  private talk: Record<string, number> = {}
+  visit(id: string) {
+    const call = callAt(id)
+    if (!call) return
+    const n = (this.talk[id] ?? -1) + 1
+    this.talk[id] = n
+    if (call.note) this.remember(call.note as Note)
+    if (farmhands.every((k) => this.notes.includes(k))) this.remember('neighbours')
+    return { ...call, line: call.lines[n % call.lines.length] }
   }
   locate(item: Slot, p: Player) {
     if (this.holding === item) return titles[item] + ' in der Hand.'

@@ -1,5 +1,10 @@
 import {
   coast,
+  farms,
+  lanes,
+  northCoast,
+  northLimit,
+  road,
   headland,
   island,
   landing,
@@ -16,20 +21,24 @@ import {
   route,
   type XZ,
 } from './region.ts'
+import { houses } from './village.ts'
 import { snow } from './grounds.ts'
 import type { View } from './world/scene.ts'
 
+// The sheet reaches from the western slope to the church of Koskela.
+const reach = 206,
+  middle = 55
 export function survey(
   canvas: HTMLCanvasElement,
   v: Pick<View, 'x' | 'z' | 'yaw'> & Partial<Pick<View, 'sled' | 'mode'>>,
 ) {
   const ctx = canvas.getContext('2d')!
-  const scale = Math.min(canvas.width, canvas.height) / (2 * (radius + 8)),
+  const scale = Math.min(canvas.width, canvas.height) / (2 * reach),
     extent = (canvas.height * 0.5) / scale,
     edgeX = Math.ceil((canvas.width * 0.5) / scale)
-  ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2)
+  ctx.setTransform(scale, 0, 0, scale, canvas.width / 2 - middle * scale, canvas.height / 2)
   ctx.fillStyle = '#102637'
-  ctx.fillRect(-edgeX, -extent, 2 * edgeX, 2 * extent)
+  ctx.fillRect(middle - edgeX, -extent, 2 * edgeX, 2 * extent)
   ctx.lineCap = ctx.lineJoin = 'round'
   function line(points: readonly XZ[], ink: string, w = 0.4) {
     ctx.strokeStyle = ink
@@ -39,7 +48,7 @@ export function survey(
     ctx.stroke()
   }
   function label(t: string, x: number, z: number, ink = '#ffefcf', size = 5.1) {
-    ctx.font = '650 ' + size + 'px Manrope Variable'
+    ctx.font = '650 ' + size * 1.3 + 'px Manrope Variable'
     ctx.textAlign = 'center'
     ctx.lineWidth = 1.46
     ctx.strokeStyle = '#112939'
@@ -48,30 +57,39 @@ export function survey(
     ctx.fillText(t, x, z)
   }
   const coastLine: XZ[] = Array.from({ length: 4 * edgeX + 1 }, (_, i) => [
-    i * 0.5 - edgeX,
-    coast(i * 0.5 - edgeX),
+    middle + i * 0.5 - edgeX,
+    coast(middle + i * 0.5 - edgeX),
   ])
-  line([...coastLine, [edgeX, extent], [-edgeX, extent]], '#78b2b9', 0.68)
+  line([...coastLine, [middle + edgeX, extent], [middle - edgeX, extent]], '#78b2b9', 0.68)
   ctx.fillStyle = '#203b40'
   ctx.fill()
+  // The lake ends in the north and in a bay before the village.
+  const north: XZ[] = Array.from({ length: 2 * edgeX + 1 }, (_, i) => [middle + i - edgeX, northCoast(middle + i - edgeX)])
+  line([[middle - edgeX, -extent], ...north, [middle + edgeX, -extent]], '#78b2b9', 0.68)
+  ctx.fill()
+  const bay: XZ[] = Array.from({ length: 170 }, (_, i) => [153 + 9 * Math.sin((i - 176) * 0.045 + 1.3) + 4 * Math.sin((i - 176) * 0.13), i - 176])
+  ctx.beginPath()
+  for (const [x, z] of [[middle + edgeX, -extent], ...bay, [153, 0], [middle + edgeX, 0]] as XZ[]) ctx.lineTo(x, z)
+  ctx.fill()
+  line(bay, '#78b2b9', 0.68)
   ctx.beginPath()
   ctx.ellipse(island.x, island.z, island.rx, island.rz, 0, 0, Math.PI * 2)
   ctx.fill()
   ctx.stroke()
   // Contours are generated from the same height field as the walk.
   ctx.beginPath()
-  for (let z = -31; z < extent; z += 1.2) {
-    let a = snow(-edgeX, z),
-      b = snow(-edgeX, z + 1.2)
-    for (let x = -edgeX; x < edgeX; x += 1.2) {
-      const c = snow(x + 1.2, z),
-        d = snow(x + 1.2, z + 1.2)
+  for (let z = -31; z < extent; z += 1.6) {
+    let a = snow(middle - edgeX, z),
+      b = snow(middle - edgeX, z + 1.6)
+    for (let x = middle - edgeX; x < middle + edgeX; x += 1.6) {
+      const c = snow(x + 1.6, z),
+        d = snow(x + 1.6, z + 1.6)
       const k = Math.ceil(Math.min(a, b, c, d) / 1.5) * 1.5
       if (k > 0 && Math.max(a, b, c, d) > k) {
         let first = true
         function cut(u: number, v: number) {
-          if (first) ctx.moveTo(x + 1.2 * u, z + 1.2 * v)
-          else ctx.lineTo(x + 1.2 * u, z + 1.2 * v)
+          if (first) ctx.moveTo(x + 1.6 * u, z + 1.6 * v)
+          else ctx.lineTo(x + 1.6 * u, z + 1.6 * v)
           first = !first
         }
         if (a < k !== b < k) cut(0, (k - a) / (b - a))
@@ -129,8 +147,8 @@ export function survey(
   line(
     [
       [-waterLimit, coast(-waterLimit)],
-      [-waterLimit, -waterLimit],
-      [waterLimit, -waterLimit],
+      [-waterLimit, -northLimit],
+      [waterLimit, -northLimit],
       [waterLimit, coast(waterLimit)],
     ],
     '#b4eff94f',
@@ -138,7 +156,7 @@ export function survey(
   line(
     [
       [-10.25, -14],
-      [-10.25, -49],
+      [-10.25, landing.z - 2],
     ],
     '#96d6fc',
     0.68,
@@ -158,6 +176,11 @@ export function survey(
           0.42,
         )
     }
+  for (const path of lanes) line(path, '#e8e2cf', 0.7)
+  for (const path of road) {
+    line(path, '#132c31', 4.2)
+    line(path, '#e8e2cf', 2.5)
+  }
   for (const path of paths) {
     if (route.includes(path)) ctx.setLineDash([3.4, 1.9])
     line(path, '#132c31', 1.79)
@@ -206,6 +229,13 @@ export function survey(
     '#f5be75',
     0.82,
   )
+  for (const h of houses) {
+    const side = h.turn % 2 === 1,
+      w = side ? h.d : h.w,
+      d = side ? h.w : h.d
+    ctx.fillStyle = h.kind === 'barn' ? '#b99c73' : '#ffe4b3'
+    ctx.fillRect(h.x - w / 2, h.z - d / 2, w, d)
+  }
   ctx.fillStyle = '#ffe4b3'
   ctx.fillRect(0.8, -2.8, 6.4, 5.6)
   ctx.fillRect(-4.4, -7.9, 4.4, 3.6)
@@ -226,6 +256,10 @@ export function survey(
     ctx.stroke()
   }
   label('Leuchtfeuerinsel', 32, island.z + 2)
+  label('KOSKELA', 208, 86, '#ffefcf', 6)
+  label('Niemelä', farms[0].x, farms[0].z - 9)
+  label('Aho', farms[1].x - 12, farms[1].z + 2)
+  label('Rantala', farms[2].x + 4, farms[2].z - 9)
   label('Kap', -45, -21)
   label('Ostbucht', 51, -15)
   label('Hütte', 9, -7)
@@ -265,7 +299,7 @@ export function survey(
     ctx.arc(x, z, 2.18, 0, 2 * Math.PI)
     ctx.fill()
     ctx.stroke()
-    label('Schneemobil', Math.max(-100, Math.min(100, x)), z > 108 ? z - 5 : z + 6, '#ffd2ad', 3.97)
+    label('Schneemobil', Math.max(-120, Math.min(236, x)), z > 108 ? z - 5 : z + 6, '#ffd2ad', 3.97)
   }
   ctx.save()
   ctx.translate(v.x, v.z)
@@ -279,7 +313,7 @@ export function survey(
       [0, -4.35],
     ],
     '#081e2a',
-    1.21,
+    1.61,
   )
   ctx.fillStyle = '#9dffda'
   ctx.fill()

@@ -68,6 +68,8 @@ const verbs: [RegExp, string][] = [
   [/buch schreiben/, 'Eintragen'],
   [/^Weiterschlagen/, 'Schlagen'],
   [/^Schneelaterne/, 'Schichten'],
+  [/anklopfen$/, 'Klopfen'],
+  [/Kaffee trinken$/, 'Kaffee'],
   [/See steigen/, 'Aussteigen'],
   [/Insel anlegen/, 'Anlegen'],
 ]
@@ -82,11 +84,11 @@ export function verb(action: string) {
 }
 const pictures: [RegExp, string][] = [
   [/Spalten|Fällen|Schlagen|Entasten/, 'axeIcon'],
-  [/Trinken|Einschenken|Eingießen|Mahlen|Aufsetzen/, 'cupIcon'],
+  [/Trinken|Kaffee|Einschenken|Eingießen|Mahlen|Aufsetzen/, 'cupIcon'],
   [/Anzünden|Nachlegen|Einlegen|Kochen|Umrühren/, 'flameIcon'],
   [/Hinsetzen|Ausruhen|Schlafen/, 'sitIcon'],
   [/Füllen|Baden|Aufguss/, 'dropIcon'],
-  [/Aufsteigen|Einsteigen|Aussteigen|Anlegen|Betreten|Öffnen/, 'enterIcon'],
+  [/Aufsteigen|Einsteigen|Aussteigen|Anlegen|Betreten|Öffnen|Klopfen/, 'enterIcon'],
 ]
 const picture = (word: string) => pictures.find(([p]) => p.test(word))?.[1] ?? 'handIcon'
 

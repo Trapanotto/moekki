@@ -14,13 +14,13 @@ import {
   type Texture,
 } from '../engine/index.ts'
 import { shore, snow } from '../grounds.ts'
-import { ease, hills, northCoast, radius, sat } from '../region.ts'
+import { ease, hills, northCoast, radius, sat, villageInset } from '../region.ts'
 import { sequence, tau, type Maps, type Palette } from './kit.ts'
 import { daylit } from './woodlight.ts'
 import { woodlandWind } from './wind.ts'
 
 const inner = 86,
-  outer = 281
+  outer = 345
 
 // The lake closes in a shallow bay on either side. Positive values are
 // metres inland from the far shore.
@@ -39,7 +39,11 @@ export function farHeight(x: number, z: number) {
   const r = Math.hypot(x, z)
   const inland = farShore(x, z),
     south = z - shore(x)
-  const rise = ease((r - 128) / 150)
+  // The hills keep their distance from the village.
+  const plot = villageInset(x, z)
+  const calm = x > 100 ? ease(-plot / 48) : 1
+  const rise = ease((r - 128) / 150) * calm
+  if (plot > 0) return hills(x, z, south) - Math.min(1.9, 0.12 + plot * 0.22)
   let y = -1.7
   if (inland > -1.2)
     y =
@@ -49,7 +53,7 @@ export function farHeight(x: number, z: number) {
       rise * ease(inland / 60) * (1 + 10 * rolling(x, z))
   if (south > 0) {
     // Continue the walkable terrain. Keep the overlap below its surface.
-    const inside = Math.min(154 - Math.abs(x), shore(x) + 170 - z)
+    const inside = Math.max(villageInset(x, z), Math.min(154 - Math.abs(x), shore(x) + 170 - z))
     const cover = inside > 0 ? Math.min(1.9, 0.12 + inside * 0.22) : 0
     y = Math.max(y, hills(x, z, south) - cover + rise * ease(-inside / 26) * (1 + 10 * rolling(x, z)))
   }
@@ -68,7 +72,7 @@ export const farForest = (x: number, z: number) =>
 
 function land(p: Palette) {
   const turns = 420,
-    rings = 58
+    rings = 70
   const pos = new Float32Array((turns + 1) * (rings + 1) * 3)
   const color = pos.slice(),
     uv = new Float32Array((pos.length / 3) * 2)
@@ -181,8 +185,8 @@ export function horizon(scene: Scene, m: Maps, p: Palette, pines: Texture) {
     firs: Stand[] = []
   // Equal steps in distance per ring give the near treeline most of the
   // individuals. The slopes behind it only have to read as a dense pile.
-  for (let i = 0; i < 32000; i++) {
-    const r = 100 + 179 * rnd() ** 0.82,
+  for (let i = 0; i < 44000; i++) {
+    const r = 100 + 240 * rnd() ** 0.86,
       a = tau * rnd()
     const x = r * Math.sin(a),
       z = -r * Math.cos(a)
@@ -196,6 +200,7 @@ export function horizon(scene: Scene, m: Maps, p: Palette, pines: Texture) {
     const age = rnd()
     const h = (2.6 + 7.4 * age ** 1.25) * (0.62 + 0.38 * ease(depth / 9)) * (rnd() < 0.05 ? 1.28 : 1) * (0.86 + 0.24 * Math.sin(x * 0.11 + 1.4) * Math.cos(z * 0.09))
     const w = h * (pine ? 0.33 + 0.11 * rnd() : 0.27 + 0.17 * rnd())
+    if (villageInset(x, z) > -10) continue
     // The walkable forest has its own trees, with trunks to bump into.
     if (south > 0 && r < radius + 9) continue
     const inside = south > 2 && Math.abs(x) < 153 && z < shore(x) + 169
@@ -210,7 +215,7 @@ export function horizon(scene: Scene, m: Maps, p: Palette, pines: Texture) {
     const x = r * Math.sin(a),
       z = -r * Math.cos(a)
     const inland = farShore(x, z)
-    if (inland < 1.3 || inland > 13 || farForest(x, z) < 0.2 * low()) continue
+    if (villageInset(x, z) > -10 || inland < 1.3 || inland > 13 || farForest(x, z) < 0.2 * low()) continue
     const h = 0.9 + 1.7 * low() ** 2
     spruces.push({ x, y: farHeight(x, z) - 0.25, z, h, w: h * (0.7 + 0.6 * low()), tint: 0.5 + 0.4 * low(), pine: false })
     n++

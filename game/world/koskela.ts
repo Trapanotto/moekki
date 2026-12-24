@@ -1,0 +1,638 @@
+import {
+  BufferAttribute,
+  ConeGeometry,
+  Geometry,
+  Matrix4,
+  Mesh,
+  PlaneGeometry,
+  SurfaceMaterial,
+  UnlitMaterial,
+  type Scene,
+} from '../engine/index.ts'
+import { snow, type Grounds } from '../grounds.ts'
+import { ease, laneOffset, road, roadDistance, village } from '../region.ts'
+import {
+  cars,
+  doorstep,
+  facing,
+  plates,
+  houses,
+  koskelaSign,
+  lamps,
+  letterbox,
+  sill,
+  tannenbaum,
+  tower,
+  type Coat,
+  type House,
+} from '../village.ts'
+import type { Weather } from '../weather.ts'
+import { vapor } from './hearth.ts'
+import { Batch, glow, half, light, painted, sequence, tau, type Mat, type Palette } from './kit.ts'
+import { drift } from './porch.ts'
+import { roofSnow } from './roofsnow.ts'
+import { settledSnow } from './snowbanks.ts'
+import { track } from './snowfield.ts'
+
+
+// Build in a convenient frame, then set the parts down where they belong.
+function set(into: Batch, part: Batch, x: number, y: number, z: number, turn = 0) {
+  const m = new Matrix4().makeRotationY(turn).setPosition(x, y, z)
+  for (const [mat, list] of part.pieces)
+    for (const g of list) {
+      g.applyMatrix4(m)
+      if (!into.pieces.has(mat)) into.pieces.set(mat, [])
+      into.pieces.get(mat)!.push(g)
+    }
+  part.pieces.clear()
+}
+
+// The ground of the village has its own, finer mesh. Houses darken the snow
+// along their walls.
+function ground(mat: Mat) {
+  const { x0, x1, z0, z1 } = village
+  const cols = 220,
+    rows = 210
+  // The rows gather along the street, where tyres and plough leave edges.
+  const across = (t: number) => {
+    const u = t * rows
+    return u < 62 ? z0 + (32 - z0) * (u / 62) : u < 132 ? 32 + (16 * (u - 62)) / 70 : 48 + ((z1 - 48) * (u - 132)) / (rows - 132)
+  }
+  const n = (cols + 1) * (rows + 1)
+  const pos = new Float32Array(3 * n),
+    color = new Float32Array(3 * n),
+    uv = new Float32Array(2 * n),
+    index = new Uint32Array(cols * rows * 6)
+  const rnd = sequence(5519)
+  let c = 0
+  for (let j = 0; j <= rows; j++)
+    for (let i = 0; i <= cols; i++) {
+      const k = j * (cols + 1) + i
+      const x = x0 + ((x1 - x0) * i) / cols,
+        z = across(j / rows)
+      const { y, path, shade } = settledSnow(x, z, track(x, z), rnd())
+      const rim = Math.min(x1 - x, z - z0, z1 - z)
+      let wall = 9
+      for (const h of houses) {
+        const [s, q] = facing(h.turn)
+        const dx = x - h.x,
+          dz = z - h.z
+        const across = Math.abs(dx * q - dz * s) - h.w / 2,
+          along = Math.abs(dx * s + dz * q) - h.d / 2
+        wall = Math.min(wall, Math.max(across, along))
+      }
+      pos.set([x, y - 0.35 * ease(1 - rim / 2.4), z], 3 * k)
+      uv.set([x * 0.42, z * 0.42], 2 * k)
+      // Two worn wheel tracks in each direction of the packed road.
+      const lane = laneOffset(x, z)
+      const rut = Math.exp(-(((lane - 0.62) / 0.2) ** 2)) + 0.7 * Math.exp(-(((lane - 1.62) / 0.2) ** 2))
+      const worn = lane < 2.3 ? 0.22 * rut * (0.75 + 0.25 * Math.sin(x * 0.7 + z)) + 0.05 : 0
+      pos[3 * k + 1] -= 0.035 * rut * Number(lane < 2.3)
+      const a = (1 - worn) * (0.58 + 0.42 * ease((wall + 0.1) / 1.5)) * (0.98 + 0.03 * rnd() - path * (0.05 + 0.06 * rnd())) * shade
+      color.set([a * (1 - 0.08 * path), a, a * (1 + 0.05 * path)], 3 * k)
+      if (i === cols || j === rows) continue
+      const l = k + cols + 1
+      index.set([k, l, k + 1, k + 1, l, l + 1], c)
+      c += 6
+    }
+  const g = new Geometry()
+  g.setAttribute('position', new BufferAttribute(pos, 3))
+  g.setAttribute('color', new BufferAttribute(color, 3))
+  g.setAttribute('uv', new BufferAttribute(uv, 2))
+  g.index = new BufferAttribute(index, 1)
+  g.computeVertexNormals()
+  const mesh = new Mesh(g, mat)
+  mesh.renderOrder = 1
+  mesh.receiveShadow = true
+  return mesh
+}
+
+// Lit rooms behind glass: curtains, a plant or the electric candle arch that
+// stands in every Finnish window in December.
+function rooms() {
+  const draw = (kind: number) =>
+    painted(192, 224, (c) => {
+      const rnd = sequence(300 + kind)
+      const dark = kind === 3
+      const wall = c.createLinearGradient(0, 0, 0, 224)
+      wall.addColorStop(0, dark ? '#10151f' : '#d98c41')
+      wall.addColorStop(0.45, dark ? '#1b2431' : '#efaa58')
+      wall.addColorStop(1, dark ? '#0c1119' : '#8a4a20')
+      c.fillStyle = wall
+      c.fillRect(0, 0, 192, 224)
+      if (!dark) {
+        const lamp = c.createRadialGradient(96, 60, 4, 96, 60, 120)
+        lamp.addColorStop(0, '#fff0c4d0')
+        lamp.addColorStop(1, '#ffcf8000')
+        c.fillStyle = lamp
+        c.fillRect(0, 0, 192, 224)
+        // A cupboard and a picture on the far wall.
+        c.fillStyle = '#7a451f70'
+        c.fillRect(kind === 1 ? 18 : 118, 112, 54, 112)
+        c.fillStyle = '#5e341a80'
+        c.fillRect(kind === 1 ? 118 : 34, 66, 34, 28)
+      }
+      for (const side of [0, 1])
+        for (let i = 0; i < 26; i++) {
+          const x = side ? 192 - i : i
+          const fold = 0.5 + 0.5 * Math.sin(i * 1.1 + side)
+          c.fillStyle = dark ? `rgba(70,80,96,${0.3 + 0.3 * fold})` : `rgba(${225 + 30 * fold},${170 + 50 * fold},${110 + 50 * fold},.86)`
+          c.fillRect(x, 0, 1.2, 224 - 10 * Math.sin(i * 0.3))
+        }
+      c.fillStyle = dark ? '#3a4454' : '#f7d49b'
+      c.fillRect(0, 0, 192, 17)
+      if (kind === 0) {
+        c.strokeStyle = '#4b2812'
+        c.lineWidth = 5
+        c.beginPath()
+        c.moveTo(48, 212)
+        c.lineTo(96, 158)
+        c.lineTo(144, 212)
+        c.stroke()
+        for (let i = -3; i <= 3; i++) {
+          const x = 96 + i * 15,
+            y = 154 + Math.abs(i) * 17
+          c.fillStyle = '#fff3d6'
+          c.fillRect(x - 2, y - 15, 4, 18)
+          const flame = c.createRadialGradient(x, y - 20, 0, x, y - 20, 13)
+          flame.addColorStop(0, '#ffffff')
+          flame.addColorStop(0.3, '#ffeeb0e0')
+          flame.addColorStop(1, '#ffc86000')
+          c.fillStyle = flame
+          c.fillRect(x - 14, y - 34, 28, 28)
+        }
+      }
+      if (kind === 1) {
+        c.fillStyle = '#4a2413'
+        c.fillRect(78, 192, 34, 32)
+        for (let i = 0; i < 26; i++) {
+          c.fillStyle = i % 5 ? '#2c3a1c' : '#a3261d'
+          c.beginPath()
+          c.ellipse(95 + 34 * (rnd() - 0.5), 178 - 36 * rnd(), 9, 4, rnd() * 3, 0, tau)
+          c.fill()
+        }
+      }
+      // Frost creeps up from the sill.
+      const frost = c.createLinearGradient(0, 224, 0, 168)
+      frost.addColorStop(0, '#dcebff90')
+      frost.addColorStop(1, '#dcebff00')
+      c.fillStyle = frost
+      c.fillRect(0, 168, 192, 56)
+    })
+  return [0, 1, 2, 3].map((k) => new UnlitMaterial({ map: draw(k) }))
+}
+
+function board(text: string, w: number, ink: string, base: string) {
+  const map = painted(1024, 160, (c) => {
+    c.fillStyle = base
+    c.fillRect(0, 0, 1024, 160)
+    c.strokeStyle = ink
+    c.lineWidth = 5
+    c.strokeRect(12, 12, 1000, 136)
+    c.fillStyle = ink
+    c.textAlign = 'center'
+    c.font = 'bold 98px Georgia'
+    c.fillText(text, 512, 114, 940)
+  })
+  map.anisotropy = 4
+  return { g: new PlaneGeometry(w, w * 0.156), m: new SurfaceMaterial({ map, roughness: 0.7 }) }
+}
+
+export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
+  scene.add(ground(soil))
+  const rnd = sequence(90217)
+  // Paint covers the colour of the timber. Rain and frost leave pale streaks.
+  const weathered = painted(256, 256, (c) => {
+    c.fillStyle = '#e6e6e6'
+    c.fillRect(0, 0, 256, 256)
+    for (let i = 0; i < 900; i++) {
+      const v = 150 + 105 * rnd()
+      c.fillStyle = `rgba(${v},${v},${v * 1.01},${0.05 + 0.13 * rnd()})`
+      const x = rnd() * 256,
+        y = rnd() * 256
+      c.fillRect(x, y, 14 + 80 * rnd(), 0.8 + 2.4 * rnd())
+    }
+  })
+  weathered.wrapS = weathered.wrapT = p.snow.map!.wrapS
+  const shade = (color: string) =>
+    new SurfaceMaterial({ color, map: weathered, bumpMap: p.light.map, bumpScale: 0.012, roughness: 0.82 })
+  const coats: Record<Coat, Mat> = {
+    red: shade('#7d2a20'),
+    ochre: shade('#c08f45'),
+    cream: shade('#d9ceb4'),
+    blue: shade('#5f7f92'),
+    green: shade('#6b8068'),
+    grey: p.dark.clone(),
+  }
+  const trim = shade('#f4efe2'),
+    doorCoat = shade('#2f4a42'),
+    needles = shade('#24402a'),
+    tar = p.carbon,
+    glass = rooms()
+  const paint = new Map<string, Mat>()
+
+  function pane(b: Batch, w: number, h: number, kind: number, dark: boolean) {
+    b.add(new PlaneGeometry(w, h), glass[kind], 0, 0, 0.032)
+    const frame = dark ? p.rail : trim
+    for (const s of [-1, 1]) {
+      b.board(frame, (s * (w + 0.11)) / 2, 0, 0.045, 0.13, h + 0.26, 0.07)
+      b.board(frame, 0, (s * (h + 0.11)) / 2, 0.047, w + 0.24, 0.13, 0.075)
+    }
+    b.box(frame, 0, 0, 0.042, 0.045, h, 0.03)
+    b.box(frame, 0, h * 0.17, 0.042, w, 0.045, 0.03)
+    b.board(frame, 0, -h / 2 - 0.13, 0.1, w + 0.3, 0.05, 0.16)
+    b.board(p.snow, 0, -h / 2 - 0.075, 0.105, w + 0.26, 0.075, 0.13, 0.03)
+    b.board(p.snow, 0, h / 2 + 0.135, 0.075, w + 0.24, 0.05, 0.09, 0.02)
+  }
+
+  function build(into: Batch, h: House) {
+    const b = new Batch(),
+      part = new Batch()
+    const wall = coats[h.coat]
+    const front = h.gable === 'front'
+    // The roof frame has its ridge along z.
+    const span = front ? h.w : h.d,
+      long = front ? h.d : h.w
+    const pitch = h.pitch ?? 0.56,
+      peak = (span / 2) * Math.tan(pitch)
+    const foot = 0.32,
+      top = foot + h.h
+    b.box(p.rock, 0, foot / 2 - 0.3, 0, span + 0.06, foot + 0.6, long + 0.06)
+    b.box(wall, 0, foot + h.h / 2, 0, span, h.h, long)
+    // The cladding stands upright, and so does its grain.
+    const grain = b.pieces.get(wall)!.at(-1)!.attributes.uv
+    for (let i = 0; i < grain.count; i++) grain.setXY(i, grain.getY(i) * 1.4, grain.getX(i) * 3)
+    for (const s of [-1, 1]) {
+      const gable = new PlaneGeometry(span, peak)
+      const v = gable.attributes.position,
+        uv = gable.attributes.uv
+      for (let i = 0; i < v.count; i++) {
+        if (v.getY(i) > 0) v.setXYZ(i, 0, v.getY(i), 0)
+        uv.setXY(i, (v.getY(i) + peak) / 1.55, v.getX(i) / 0.87)
+      }
+      b.add(gable, wall, 0, top + peak / 2, (s * long) / 2 + 0.001 * s, 0, s < 0 ? Math.PI : 0)
+      for (let x = -span / 2 + 0.17; x < span / 2; x += 0.34) {
+        const tall = h.h + peak * (1 - Math.abs(x) / (span / 2))
+        b.box(wall, x, foot + tall / 2, (s * long) / 2, 0.055, tall, 0.036)
+      }
+      for (let z = -long / 2 + 0.17; z < long / 2; z += 0.34) b.box(wall, (s * span) / 2, foot + h.h / 2, z, 0.036, h.h, 0.055)
+      for (const e of [-1, 1]) b.board(h.kind === 'barn' ? p.rail : trim, (s * span) / 2, foot + h.h / 2, (e * long) / 2, 0.17, h.h, 0.17, 0.01)
+      // Slope, verge boards and the winter's snow on top.
+      const over = 0.5,
+        reach = (span / 2 + over) / Math.cos(pitch),
+        mx = (s * (span / 2 + over)) / 2,
+        my = top + peak - ((span / 2 + over) / 2) * Math.tan(pitch) + 0.07
+      b.box(tar, mx, my, 0, reach, 0.11, long + 2 * over, 0, 0, -s * pitch)
+      for (const e of [-1, 1])
+        b.box(h.kind === 'barn' ? p.rail : trim, mx, my - 0.05, e * (long / 2 + over), reach, 0.2, 0.045, 0, 0, -s * pitch)
+      b.box(h.kind === 'barn' ? p.rail : trim, s * (span / 2 + over - 0.03), top - over * Math.tan(pitch) + 0.02, 0, 0.045, 0.18, long + 2 * over)
+      const thick = h.kind === 'church' ? 0.2 : 0.36
+      b.add(
+        roofSnow(reach + 0.12, thick, long + 2 * over + 0.12, s, h.x + s, 0.47, 26),
+        p.snow,
+        mx + s * Math.sin(pitch) * (thick / 2 + 0.03),
+        my + Math.cos(pitch) * (thick / 2 + 0.03),
+        0,
+        0,
+        0,
+        -s * pitch,
+      )
+      // Snow that slid off the eaves lies along the walls.
+      drift(b, p, s * (span / 2 + 0.75), -0.02, 0, long * 0.94, 0.5, 0.3, half, 0, h.x * 0.7 + s)
+    }
+    if (h.kind !== 'barn') {
+      const cx = span * 0.16,
+        base = top + peak - cx * Math.tan(pitch)
+      const cz = long * (h.kind === 'church' ? -0.3 : 0.14)
+      b.box(p.fieldstone, cx, base + 0.35, cz, 0.62, 1.7, 0.62)
+      b.board(p.rock, cx, base + 1.22, cz, 0.76, 0.1, 0.76)
+      b.board(p.snow, cx, base + 1.31, cz, 0.72, 0.13, 0.72, 0.05)
+    }
+    // Turn the finished body so that +z is the front.
+    const body = new Batch()
+    set(body, b, 0, 0, 0, front ? 0 : half)
+    const face = h.d / 2,
+      storeys = h.h > 4.6 ? 2 : 1
+    const place = (w: number, tall: number, u: number, y: number, side: number, kind: number) => {
+      pane(part, w, tall, kind, h.kind === 'barn')
+      if (side === 0) set(body, part, u, y, face)
+      else if (side === 2) set(body, part, -u, y, -face, Math.PI)
+      else set(body, part, (side === 1 ? 1 : -1) * (h.w / 2), y, u, side === 1 ? half : -half)
+    }
+    const pick = () => [0, 1, 2, 0, 3, 2][Math.floor(rnd() * 5.99)]
+    if (h.kind === 'barn') {
+      for (const s of [-1, 1]) {
+        body.board(p.rail, s * 0.62, foot + 1.1, face + 0.05, 1.2, 2.2, 0.07)
+        body.board(p.dark, s * 0.62, foot + 1.1, face + 0.1, 1.5, 0.13, 0.05, 0.01, 0, 0, s * 0.95)
+        body.board(p.iron, s * 0.14, foot + 1.15, face + 0.12, 0.05, 0.2, 0.05)
+      }
+      place(0.7, 0.6, -h.w / 2 + 1.1, foot + 1.9, 0, 3)
+    } else if (h.kind === 'church') {
+      for (const side of [1, 3]) for (const u of [-4.6, -1.6, 1.4, 4.4]) place(1.0, 2.7, u, foot + 2.7, side, 2)
+      const t = tower,
+        high = 9.4,
+        mid = face + t / 2
+      body.box(p.rock, 0, 0, mid, t + 0.08, 0.7, t + 0.08)
+      body.box(wall, 0, foot + high / 2, mid, t, high, t)
+      for (let i = 0; i < 11; i++) {
+        const x = -t / 2 + 0.17 + i * 0.327
+        for (const s of [-1, 1]) {
+          body.box(wall, x, foot + high / 2, mid + (s * t) / 2, 0.055, high, 0.036)
+          body.box(wall, (s * t) / 2, foot + high / 2, mid + x, 0.036, high, 0.055)
+        }
+      }
+      for (const sx of [-1, 1])
+        for (const sz of [-1, 1]) body.board(trim, (sx * t) / 2, foot + high / 2, mid + (sz * t) / 2, 0.22, high, 0.22, 0.01)
+      for (const y of [foot + 5.7, foot + high]) body.board(trim, 0, y, mid, t + 0.5, 0.2, t + 0.5, 0.02)
+      body.board(p.snow, 0, foot + high + 0.15, mid, t + 0.44, 0.13, t + 0.44, 0.05)
+      // Louvres of the bell chamber on all four sides.
+      for (let q = 0; q < 4; q++) {
+        part.box(p.black, 0, 0, 0.02, 1.2, 1.9, 0.03)
+        for (let i = 0; i < 9; i++) part.box(p.rail, 0, -0.84 + i * 0.21, 0.07, 1.2, 0.03, 0.14, 0.6)
+        for (const s of [-1, 1]) part.board(trim, s * 0.66, 0, 0.06, 0.13, 2.1, 0.09)
+        part.board(trim, 0, 1.02, 0.07, 1.5, 0.14, 0.11)
+        const a = q * half
+        set(body, part, (Math.sin(a) * t) / 2, foot + 7.6, mid + (Math.cos(a) * t) / 2, a)
+      }
+      const spire = new ConeGeometry(t * 0.76, 6.4, 4)
+      spire.applyMatrix4(new Matrix4().makeRotationY(Math.PI / 4))
+      body.add(spire, tar, 0, foot + high + 3.3, mid)
+      body.pole(p.brass, 0, foot + high + 7.1, mid, 0.035, 1.5)
+      body.box(p.brass, 0, foot + high + 7.4, mid, 0.62, 0.07, 0.07)
+      body.oval(p.brass, 0, foot + high + 6.5, mid, 0.13, 0.13, 0.13)
+      pane(part, 0.8, 1.5, 2, false)
+      set(body, part, 0, foot + 4.1, mid + t / 2)
+    } else {
+      for (let s = 0; s < storeys; s++) {
+        const y = foot + 1.62 + s * 2.45
+        if (h.kind === 'shop') {
+          for (const u of [-4.9, -2.7, 2.7, 4.9]) place(1.9, 1.75, u, y, 0, u === 2.7 ? 1 : 2)
+        } else {
+          const n = h.w > 6 ? [-h.w / 2 + 1.5, h.w / 2 - 1.5] : [-h.w / 2 + 1.05]
+          for (const u of n) place(h.w > 6 ? 1.25 : 0.7, h.w > 6 ? 1.35 : 0.7, u, y, 0, pick())
+          if (s) place(1.0, 1.35, 0, y, 0, 0)
+        }
+        if (h.w > 6) {
+          for (const u of [-1.7, 1.7]) for (const side of [1, 3]) place(1.05, 1.3, u, y, side, pick())
+          for (const u of [-h.w / 4, h.w / 4]) place(1.05, 1.3, u, y, 2, pick())
+        }
+      }
+      // A small window under the ridge.
+      if (h.w > 6) for (const side of [1, 3]) place(0.62, 0.72, 0, top + peak * 0.36, side, rnd() < 0.5 ? 2 : 3)
+    }
+    if (h.kind !== 'barn') {
+      // Door, step, canopy and an outdoor lamp.
+      const z = face + (h.kind === 'church' ? tower : 0),
+        u = h.door
+      const wide = h.kind === 'church' || h.kind === 'shop' ? 1.5 : 1
+      body.board(doorCoat, u, sill + 1.04, z + 0.04, wide, 2.08, 0.07)
+      for (const s of [-1, 1]) {
+        body.board(trim, u + s * (wide / 2 + 0.07), sill + 1.06, z + 0.05, 0.14, 2.24, 0.1)
+        for (const j of [0.55, 1.5]) body.board(doorCoat, u + s * wide * 0.23, sill + j, z + 0.085, wide * 0.34, 0.72, 0.03, 0.012)
+        const px = u + s * (wide / 2 + 0.42)
+        body.board(p.rail, px, 1.32, z + 1.16, 0.11, 2.4, 0.11)
+        body.board(p.rail, px, 2.52, z + 0.58, 0.09, 0.11, 1.3)
+      }
+      body.board(trim, u, sill + 2.16, z + 0.055, wide + 0.3, 0.15, 0.11)
+      body.board(p.brass, u + wide * 0.38, sill + 1.02, z + 0.1, 0.13, 0.03, 0.05, 0.01)
+      body.board(p.rail, u, sill - 0.09, z + 0.65, wide + 1, 0.12, 1.3)
+      body.board(p.rail, u, sill - 0.27, z + 1.45, wide + 0.7, 0.1, 0.34)
+      body.board(p.snow, u - wide / 2 - 0.22, sill + 0.005, z + 0.7, 0.44, 0.1, 1.1, 0.04)
+      body.board(tar, u, 2.72, z + 0.64, wide + 1.3, 0.09, 1.5, 0.01, 0, 0.16)
+      body.board(p.snow, u, 2.86, z + 0.64, wide + 1.34, 0.21, 1.54, 0.09, 0, 0.16)
+      const lx = u + wide / 2 + 0.3
+      body.board(p.iron, lx, sill + 1.82, z + 0.06, 0.08, 0.2, 0.08)
+      body.oval(p.filament, lx, sill + 1.8, z + 0.15, 0.05, 0.08, 0.05, 8)
+      // A wreath for Christmas.
+      for (let i = 0; i < 22; i++) {
+        const a = (i / 22) * tau
+        body.oval(needles, u + 0.2 * Math.sin(a), sill + 1.52 + 0.2 * Math.cos(a), z + 0.13, 0.05, 0.05, 0.04, 6)
+        if (i % 5 === 0) body.oval(p.fabric, u + 0.2 * Math.sin(a), sill + 1.52 + 0.2 * Math.cos(a), z + 0.175, 0.018, 0.018, 0.018, 6)
+      }
+      if (h.sign) {
+        const w = h.kind === 'shop' ? 5.2 : h.sign.length > 6 ? 3 : 2
+        const { g, m } = board(h.sign, w, h.coat === 'blue' ? '#fff1cf' : '#ffe9bd', h.coat === 'blue' ? '#263d4c' : '#5b251d')
+        const y = foot + h.h - (h.kind === 'shop' ? 0.35 : 0.52)
+        const at = h.kind === 'shop' ? 0 : u
+        body.board(p.rail, at, y, z + 0.07, w + 0.12, w * 0.156 + 0.12, 0.08)
+        body.add(g, m, at, y, z + 0.115)
+        body.board(p.snow, at, y + w * 0.078 + 0.1, z + 0.09, w + 0.14, 0.08, 0.15, 0.03)
+      }
+    }
+    set(into, body, h.x, h.y, h.z, h.turn * half)
+    const side = h.turn % 2 === 1
+    grounds.scatter(h.x, h.z, side ? h.d : h.w, side ? h.w : h.d)
+    const [s, c] = facing(h.turn)
+    if (h.kind === 'church') grounds.scatter(h.x + s * (h.d / 2 + tower / 2), h.z + c * (h.d / 2 + tower / 2), tower, tower)
+    if (h.kind !== 'barn') {
+      const [x, z] = doorstep(h, 0.75)
+      grounds.scatter(x, z, side ? 1.4 : 1.9, side ? 1.9 : 1.4)
+    }
+  }
+
+  function car(b: Batch, x: number, y: number, z: number, yaw: number, color: string) {
+    if (!paint.has(color)) paint.set(color, new SurfaceMaterial({ color, roughness: 0.36, metalness: 0.25 }))
+    const m = paint.get(color)!,
+      c = new Batch()
+    c.board(m, 0, 0.56, 0, 1.72, 0.52, 4.25, 0.16)
+    c.board(m, 0, 0.78, 0.1, 1.66, 0.16, 4.0, 0.07)
+    c.board(p.black, 0, 1.08, -0.25, 1.48, 0.5, 2.3, 0.15)
+    c.board(m, 0, 1.33, -0.25, 1.36, 0.07, 1.86, 0.03)
+    for (const s of [-1, 1]) {
+      for (const e of [-1.3, 1.32]) {
+        c.pole(p.black, s * 0.78, 0.31, e, 0.32, 0.22, 0, half, 0.32, 22)
+        c.pole(p.nickel, s * 0.895, 0.31, e, 0.19, 0.012, 0, half, 0.19, 16)
+      }
+      c.board(p.nickel, s * 0.58, 0.66, 2.12, 0.34, 0.13, 0.05, 0.03)
+      c.board(p.fabric, s * 0.66, 0.68, -2.12, 0.22, 0.15, 0.04, 0.02)
+      for (const e of [-0.95, 0.35]) c.board(m, s * 0.735, 1.08, e, 0.05, 0.48, 0.07, 0.01, 0, e > 0 ? -0.4 : 0.35)
+    }
+    c.board(p.black, 0, 0.42, 2.14, 1.6, 0.16, 0.08)
+    c.board(p.black, 0, 0.42, -2.14, 1.6, 0.16, 0.08)
+    // It has been standing here since the last snowfall.
+    c.board(p.snow, 0, 1.44, -0.25, 1.4, 0.24, 2.0, 0.11)
+    c.board(p.snow, 0, 0.93, 1.5, 1.5, 0.17, 1.1, 0.08)
+    c.board(p.snow, 0, 0.92, -1.75, 1.46, 0.16, 0.62, 0.07)
+    set(b, c, x, y, z, yaw)
+    const s = Math.abs(Math.sin(yaw)),
+      q = Math.abs(Math.cos(yaw))
+    grounds.scatter(x, z, 1.8 * q + 4.3 * s, 1.8 * s + 4.3 * q)
+  }
+
+  const quarters = [new Batch(), new Batch(), new Batch(), new Batch(), new Batch()]
+  const quarter = (x: number, _z?: number) => quarters[x < 0 ? 0 : x < 95 ? 1 : x < 149 ? 2 : x < 207 ? 3 : 4]
+  for (const h of houses) build(quarter(h.x, h.z), h)
+  for (const { x, z, yaw, paint } of cars) car(quarter(x, z), x, snow(x, z) - 0.1, z, yaw, paint)
+
+  // Street lamps on wooden poles, with a small cap of snow.
+  const bulbs = lamps.map(([x, z]) => {
+    const b = quarter(x, z),
+      y = snow(x, z)
+    const village = x > 149,
+      h = village ? 4.7 : 3.4
+    const toward = village ? (Math.abs(z - 40) < 8 ? Math.sign(40 - z) : 0) : 1
+    const dx = toward ? 0 : Math.sign(216 - x)
+    b.shaft(p.rail, x, y + h / 2 - 0.3, z, 0.1, h + 0.6, 0, 0, 0.075, 10)
+    b.stick(p.iron, [x, y + h - 0.25, z], [x + dx * 1.05, y + h + 0.12, z + toward * 1.05], 0.03, 0.026, 8)
+    const lx = x + dx * 1.1,
+      lz = z + toward * 1.1,
+      ly = y + h + 0.05
+    b.pole(p.iron, lx, ly + 0.05, lz, 0.23, 0.13, 0, 0, 0.09, 18)
+    b.oval(p.filament, lx, ly - 0.05, lz, 0.1, 0.09, 0.1, 10)
+    b.oval(p.snow, lx, ly + 0.13, lz, 0.17, 0.08, 0.17, 12)
+    b.oval(p.snow, x, y + 0.02, z, 0.42, 0.16, 0.42, 12)
+    grounds.scatter(x, z, 0.24).post = true
+    const halo = glow(scene, lx, ly - 0.05, lz, 1.9, 0.5, 0xffb060)
+    return { x: lx, y: ly - 0.25, z: lz, halo }
+  })
+  // Marker sticks show the edges of the road to the snow plough.
+  for (const line of road.slice(0, 1))
+    for (let j = 1; j < line.length; j++) {
+      const [u, v] = line[j - 1],
+        [a, c] = line[j]
+      const len = Math.hypot(a - u, c - v)
+      for (let d = 5; d < len; d += 12)
+        for (const s of [-1, 1]) {
+          const x = u + ((a - u) * d) / len - (s * 2.75 * (c - v)) / len,
+            z = v + ((c - v) * d) / len + (s * 2.75 * (a - u)) / len
+          if (x > 172 || roadDistance(x, z) < 0.45) continue
+          const y = snow(x, z),
+            b = quarter(x, z)
+          b.pole(p.end, x, y + 0.75, z, 0.022, 1.7, 0.03 * s, 0.02, 0.018, 7)
+          b.pole(p.fabric, x, y + 1.42, z, 0.025, 0.16, 0.03 * s, 0.02, 0.025, 7)
+          grounds.scatter(x, z, 0.08).post = true
+        }
+    }
+  // Overhead lines follow the street.
+  const poles = [158, 186.5, 213.6, 236].map((x) => [x, 45.4 - (x < 170 ? 7 : 0)] as const)
+  poles.forEach(([x, z], i) => {
+    const b = quarter(x, z),
+      y = snow(x, z)
+    b.shaft(p.rail, x, y + 3.5, z, 0.14, 7.6, 0, 0, 0.1, 10)
+    b.board(p.rail, x, y + 6.7, z, 0.1, 0.12, 1.3)
+    b.board(p.snow, x, y + 6.8, z, 0.11, 0.07, 1.3, 0.03)
+    grounds.scatter(x, z, 0.32)
+    for (const s of [-0.5, 0.5]) b.pole(p.white, x, y + 6.86, z + s, 0.035, 0.14)
+    if (!i) return
+    const [u, v] = poles[i - 1],
+      w = snow(u, v)
+    for (const s of [-0.5, 0.5])
+      for (let k = 0; k < 10; k++) {
+        const at = (t: number): [number, number, number] => [
+          u + (x - u) * t,
+          w + (y - w) * t + 6.93 - 2.6 * t * (1 - t),
+          v + (z - v) * t + s,
+        ]
+        quarters[3].stick(p.black, at(k / 10), at((k + 1) / 10), 0.012, 0.012, 4)
+      }
+  })
+  // Letterboxes, the yellow box at the post office and the village sign.
+  {
+    const [x, z] = letterbox,
+      y = snow(x, z),
+      b = quarter(x, z)
+    b.pole(p.iron, x, y + 0.45, z, 0.045, 1.2)
+    const yellow = new SurfaceMaterial({ color: '#d9952b', roughness: 0.42 })
+    b.board(yellow, x, village.y + 1.25, z, 0.46, 0.62, 0.38, 0.05)
+    b.board(p.black, x, village.y + 1.42, z + 0.193, 0.3, 0.03, 0.01)
+    b.board(p.snow, x, village.y + 1.6, z, 0.47, 0.12, 0.39, 0.05)
+    grounds.scatter(x, z, 0.4)
+    const [u, v] = koskelaSign,
+      w = snow(u, v)
+    const plate = board('KOSKELA', 2.3, '#fbfbf5', '#1f5e9e')
+    const s = new Batch()
+    for (const e of [-0.85, 0.85]) s.pole(p.nickel, e, 0.8, 0, 0.035, 2.3)
+    s.board(p.nickel, 0, 1.7, 0.03, 2.36, 0.42, 0.03)
+    s.add(plate.g, plate.m, 0, 1.7, 0.05)
+    s.board(p.snow, 0, 1.96, 0.03, 2.36, 0.11, 0.1, 0.04)
+    set(quarter(u, v), s, u, w, v, -half - 0.24)
+    grounds.scatter(u, v, 0.4, 1.8)
+    for (const [id, a, c] of plates) {
+      const d = snow(a, c),
+        q = quarter(a, c)
+      q.pole(p.rail, a, d + 0.5, c, 0.05, 1.3)
+      const name = board(id, 0.62, '#2b1a0f', '#e8dcc0')
+      const box = new Batch()
+      box.board(p.nickel, 0, 1.18, 0, 0.36, 0.3, 0.44, 0.05)
+      box.add(name.g, name.m, 0, 1.18, 0.226)
+      box.board(p.snow, 0, 1.37, 0, 0.37, 0.12, 0.45, 0.05)
+      set(q, box, a, d, c)
+      grounds.scatter(a, c, 0.3)
+    }
+  }
+  // Picket fences along two gardens.
+  for (const [x0, x1, z] of [
+    [174.6, 178.6, 47],
+    [181.8, 185.4, 47],
+    [221.4, 224.8, 47],
+    [228, 230.6, 47],
+  ]) {
+    const b = quarter(x0, z)
+    for (let x = x0; x <= x1; x += 0.17) {
+      const y = snow(x, z)
+      b.box(trim, x, y + 0.42, z, 0.075, 0.95, 0.022, 0, 0, 0.02 * Math.sin(x * 9))
+    }
+    const y = snow((x0 + x1) / 2, z)
+    for (const h of [0.25, 0.7]) b.box(trim, (x0 + x1) / 2, y + h, z + 0.03, x1 - x0 + 0.1, 0.07, 0.035)
+    b.board(p.snow, (x0 + x1) / 2, y + 0.93, z, x1 - x0 + 0.1, 0.075, 0.08, 0.03)
+    grounds.scatter((x0 + x1) / 2, z, x1 - x0, 0.14)
+  }
+  // Strings of light on the tree in the square.
+  {
+    const { x, z, h } = tannenbaum,
+      y = snow(x, z),
+      b = quarter(x, z)
+    for (let i = 0; i < 150; i++) {
+      const f = 0.07 + 0.86 * (i / 150),
+        a = i * 0.62,
+        r = 0.42 * h * 0.47 * (1 - 0.92 * f ** 1.15) + 0.03
+      b.oval(p.filament, x + r * Math.cos(a), y + h * (f + 0.05), z + r * Math.sin(a), 0.035, 0.045, 0.035, 5)
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * tau
+      b.stick(p.filament, [x, y + h * 1.02, z], [x + 0.32 * Math.sin(a), y + h * 1.02 + 0.32 * Math.cos(a), z], 0.05, 0.006, 5)
+    }
+    glow(scene, x, y + h * 0.45, z, 7, 0.2, 0xffa64a)
+    bulbs.push({ x: x, y: y + 2.4, z: z - 2.6, halo: glow(scene, x, y + h * 1.03, z, 1.6, 0.5, 0xffd07a) })
+  }
+  // Behind the forest nobody sees the farms and the village.
+  const parts = quarters.map((b) => b.finish(scene, false))
+  const sights = [
+    [-104, 57, 105],
+    [74, 6, 100],
+    [118, 10, 105],
+    [190, 40, 125],
+    [226, 44, 150],
+  ]
+  const smoke = houses
+    .filter((h) => h.smoke)
+    .map((h) => {
+      const pitch = h.pitch ?? 0.56,
+        a = h.turn * half + half
+      const cx = h.d * 0.16,
+        cz = h.w * 0.14
+      const y = h.y + 0.32 + h.h + (h.d / 2 - cx) * Math.tan(pitch) + 1.35
+      return { h, puff: vapor(scene, [h.x + cx * Math.cos(a) + cz * Math.sin(a), y, h.z - cx * Math.sin(a) + cz * Math.cos(a)], 1.9, 0.9) }
+    })
+  // Three lights walk along with the visitor from lamp to lamp.
+  const pool = [0, 1, 2].map(() => light(scene, 0, -50, 0, 0, 13, 0xffa85c))
+  return (t: number, x: number, z: number, weather: Weather) => {
+    parts.forEach((g, i) => (g.visible = Math.hypot(sights[i][0] - x, sights[i][1] - z) < sights[i][2]))
+    const { blue, peach } = weather.light
+    const night = 1 - 0.72 * blue - 0.2 * peach
+    glass.forEach((m, k) => (k === 3 ? Object.assign(m.color, { r: 0.5 + blue, g: 0.5 + blue, b: 0.55 + blue }) : Object.assign(m.color, { r: 1.55, g: 1.42, b: 1.25 })))
+    const near = bulbs.map((b) => ({ b, d: Math.hypot(b.x - x, b.z - z) })).sort((a, b) => a.d - b.d)
+    // Each lamp fades out before another one takes its place.
+    const edge = near[3].d
+    pool.forEach((l, i) => {
+      const { b, d } = near[i]
+      l.position.set(b.x, b.y, b.z)
+      l.intensity = 26 * night * ease((Math.min(edge, 60) - d) / 7)
+    })
+    for (const { halo } of bulbs) halo.material.opacity = 0.18 + 0.4 * night
+    for (const { h, puff } of smoke) {
+      const d = Math.hypot(h.x - x, h.z - z)
+      puff(t, d < 110 ? 0.75 * ease((110 - d) / 30) : 0, weather.wind)
+    }
+  }
+}
