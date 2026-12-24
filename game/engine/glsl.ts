@@ -6,6 +6,7 @@ import {
   Scene,
   ShaderMaterial,
   Sprite,
+  SpriteMaterial,
   type Material,
   type Shader,
   type Texture,
@@ -402,7 +403,7 @@ export function source(
     if (o.instanceColor && !shadow) features.push('COLORED_INSTANCES')
   }
   if (o instanceof Points) features.push('POINTS')
-  if (o instanceof Sprite) features.push('BILLBOARD')
+  if (o instanceof Sprite || (o && m instanceof SpriteMaterial)) features.push('BILLBOARD')
   if (m.vertexColors && !shadow) features.push('TINT')
   if (m.map && (!shadow || m.alphaTest > 0)) features.push('ALBEDO')
   if (m.bumpMap && !shadow) features.push('BUMP')

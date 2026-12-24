@@ -434,7 +434,7 @@ export function outposts(
     plaque(x, h + 1.32, z, title, yaw)
     grounds.scatter(x, z, 0.13)
   }
-  b.finish(scene, false)
+  b.strew(scene, 40, false)
   // Reuse one local lamp as the player moves between pools of light.
   const local = light(scene, 0, 0, 0, 0, 5.9)
   lights.push([signal.x, y + 2.4, signal.z + 1.86])

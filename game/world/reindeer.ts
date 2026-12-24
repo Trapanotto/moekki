@@ -745,8 +745,11 @@ function breath(scene: Scene) {
   const origin = new Vector3(),
     tip = new Vector3()
   return (mesh: Mesh, head: Group, cycle: number, dt: number, wind: number, near: boolean) => {
-    mist.visible = false
-    if (!near) return
+    let breath = false
+    if (!near) {
+      mist.visible = false
+      return
+    }
     const world = (v: Vector3) => v.applyMatrix4(head.matrixWorld).applyMatrix4(mesh.matrixWorld)
     world(origin.set(0.347, -0.12, 0))
     world(tip.set(0.72, -0.28, 0)).sub(origin)
@@ -759,7 +762,7 @@ function breath(scene: Scene) {
         shape.setXYZ(i, 0, 0, 0)
         continue
       }
-      mist.visible = true
+      breath = true
       const kick = 1.6 * Math.exp(-4 * t)
       pos.setXYZ(
         i,
@@ -769,6 +772,7 @@ function breath(scene: Scene) {
       )
       shape.setXYZ(i, (0.037 + t * 0.21) * mesh.scale.x, 0.065 * Math.sin(Math.PI * t) ** 0.77, 0)
     }
+    mist.visible = breath
     pos.needsUpdate = shape.needsUpdate = true
   }
 }

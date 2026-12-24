@@ -159,8 +159,10 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
   renderer.queue(scene, !lens.hdr)
   renderer.stageGeometry(scene)
   await stage(0.46, 'Hütten werden eingerichtet')
+  const built = scene.children.length
   const house = lodge(scene, materials, 'cabin')
   const steamHouse = lodge(scene, materials, 'sauna')
+  const homestead = [...scene.children.slice(built), ...tracks.crowns]
   const town = koskela(scene, materials, grounds, atlas.mat)
   const yard = shoreLife(scene, materials, grounds)
   renderer.queue(scene, !lens.hdr)
@@ -342,6 +344,12 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     if (tracks.animate(t, weather, pos.x, pos.z, s.fuel.pit, dt, riding ? view?.sled : undefined)) relight(1)
     grass(t, weather.wind)
     town(t, pos.x, pos.y, pos.z, weather)
+    // Beyond the forest nobody sees the yard.
+    const remote = pos.x > 150 && pos.z > 4
+    if (homestead[0].visible === remote) {
+      for (const node of homestead) node.visible = !remote
+      if (!remote) relight(-1)
+    }
     const veil = weather.cover ** 2
     const aurora = (0.5 + 0.32 * Math.sin(0.065 * t) + 0.18 * Math.sin(0.17 * t)) * (1 - veil)
     const { blue, peach, midnight } = weather.light

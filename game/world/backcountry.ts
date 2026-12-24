@@ -11,6 +11,7 @@ import {
   Vector3,
   mergeGeometries,
   type Scene,
+  within as until,
 } from '../engine/index.ts'
 import { fibreLight } from './fibreLight.ts'
 import { shore, snow, type Grounds } from '../grounds.ts'
@@ -644,6 +645,7 @@ export function backcountry(
     list.forEach((m, i) => reeds.setMatrixAt(i, m))
     reeds.computeBoundingSphere()
     reeds.layers.set(1)
+    until(reeds, 34)
     scene.add(reeds)
   }
   spoor(scene)

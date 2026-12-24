@@ -1,7 +1,7 @@
 // People, modelled as signed distances and turned into one smooth skin per
 // limb. The limbs overlap inside sleeves and trousers, so every pose keeps
 // its joints closed without weights.
-import { BufferAttribute, Geometry, Group, Mesh, RepeatWrapping, SurfaceMaterial } from '../engine/index.ts'
+import { BufferAttribute, Geometry, Group, Mesh, RepeatWrapping, SurfaceMaterial, coarse, standIn, within } from '../engine/index.ts'
 import { painted } from './kit.ts'
 import type { Look, Pose } from '../interiors.ts'
 import { ease } from '../region.ts'
@@ -595,6 +595,21 @@ export function* figure(look: Look, pose: Pose, seat = 0): Generator<void, Figur
     if (blink < 0) blink = 2 + 4 * Math.random()
     const shut = max(0, 1 - abs(blink - 0.09) / 0.09)
     lids.rotation.x = 0.36 - 0.12 * pitch + 0.78 * shut
+  }
+  // Knitwear and folds do not show from across the square.
+  const all: Mesh[] = []
+  root.traverse((o) => {
+    if (o instanceof Mesh) all.push(o)
+  })
+  for (const part of all) {
+    if (part.geometry.index!.count < 1200) {
+      if (part.geometry.bounds ? part.geometry.bounds.radius < 0.05 : part.geometry.computeBoundingSphere().radius < 0.05) within(part, 16)
+      continue
+    }
+    const twin = standIn(part, coarse(part.geometry, 0.021), 8.5)
+    twin.castShadow = false
+    part.add(twin)
+    yield
   }
   update(0, 1)
   return { root, update }

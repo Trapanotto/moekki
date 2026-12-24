@@ -8,6 +8,7 @@ import {
   Scene,
   Vector2,
   type Texture,
+  within,
 } from '../engine/index.ts'
 import { fibreLight } from './fibreLight.ts'
 import { aside, inHome, shore, snow, onPier, type Point } from '../grounds.ts'
@@ -361,8 +362,8 @@ export function understory(scene: Scene, p: Palette, surface: { texture: Texture
   const grass = new Mesh(g, blades)
   grass.receiveShadow = true
   grass.layers.set(1)
-  scene.add(grass)
-  stem.finish(scene, false).traverse((n) => {
+  scene.add(within(grass, 50))
+  within(stem.finish(scene, false), 50).traverse((n) => {
     n.layers.set(1)
     if (!(n instanceof Mesh) || !(n.material instanceof SurfaceMaterial)) return
     const bark = n.material.clone()

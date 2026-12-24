@@ -7,11 +7,14 @@ import {
   Float32BufferAttribute,
   InstancedMesh,
   Matrix4,
+  type Mesh,
   UnlitMaterial,
   PlaneGeometry,
   Scene,
   Vector3,
   mergeGeometries,
+  standIn,
+  within,
 } from '../engine/index.ts'
 import { gust } from '../weather.ts'
 import { dockX, doors, homes, start } from '../grounds.ts'
@@ -58,7 +61,11 @@ function shelter(x: number, z: number, reach: number) {
 export function boughs(m: Maps, p: Palette, trunks: Batch) {
   const rand = sequence(69342)
   const matrices: Matrix4[] = [],
+    // The cell of the trunk each spray grows on.
+    stands: string[] = [],
     colors: Color[] = []
+  // Side shoots only close gaps for somebody who stands nearby.
+  const shoots = new Set<number>()
   // Pin the woody rib in havu.webp to a common, curved axis. The lower
   // sprays hang off either side, the snow-bearing part curls upwards.
   if (m.branch) m.branch.anisotropy = 16
@@ -195,6 +202,7 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
       uv.setY(j, uv.getY(j) * h * 1.05)
     }
     trunks.add(stem, p.bark, x, y + h * 0.49, z)
+    const stand = Math.floor(x / 4.5) + ',' + Math.floor(z / 4.5)
     let phase = rand() * tau
     const crown = 1.56 + 0.48 * Math.sin(phase)
     const heavy = variation()
@@ -227,6 +235,7 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
         mat.scale(new Vector3(l, l * thickness, l))
         mat.setPosition(x + leanX, origin, z)
         matrices.push(mat)
+        stands.push(stand)
         const c = (0.72 + 0.54 * f) * (0.63 + 0.55 * rand()) * (1 + 0.26 * Math.cos(a + 0.52))
         colors.push(new Color(0.205 * c, 0.334 * c, 0.511 * c))
         // One flat spray cannot fill a long bough at eye level. Side shoots
@@ -243,7 +252,9 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
             )
             .scale(new Vector3(size, size * 0.86, size))
           twig.setPosition(u, rib.y - 0.17 * u * (1 - u), rib.z)
+          shoots.add(matrices.length)
           matrices.push(new Matrix4().multiply(mat, twig))
+          stands.push(stand)
           const g = c * (0.8 + 0.36 * shoot())
           colors.push(new Color(0.205 * g, 0.334 * g, 0.511 * g))
         }
@@ -253,15 +264,18 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
   }
   function finish(scene: Scene) {
     const cells = new Map<string, number[]>()
-    matrices.forEach((m, i) => {
-      const id = Math.floor(m.elements[12] / 8) + ',' + Math.floor(m.elements[14] / 8)
+    // Neighbours share a cell, but no tree is ever cut in two.
+    matrices.forEach((_, i) => {
+      const id = stands[i]
       if (!cells.has(id)) cells.set(id, [])
       cells.get(id)!.push(i)
     })
+    const all: Mesh[] = []
     const tips = spruceTips()
     const needles = new UnlitMaterial({ vertexColors: true, side: DoubleSide, map: m.snow })
     needles.customize = foliage.customize
     for (const indices of cells.values()) {
+      indices.sort((a, b) => Number(shoots.has(a)) - Number(shoots.has(b)) || a - b)
       const close = indices.filter((index) => {
         const m = matrices[index].elements
         return m[13] < 3.47 && Math.hypot(m[12], m[14]) < 13.7 && index % 3 === 1 && Math.hypot(m[0], m[1], m[2]) > 0.55
@@ -278,13 +292,20 @@ export function boughs(m: Maps, p: Palette, trunks: Batch) {
           fine.setColorAt(i, colors[index])
         })
         fine.layers.set(1)
-        scene.add(fine)
+        within(fine, 17, 1.5)
+        all.push(fine)
       }
       mesh.layers.set(1)
       mesh.castShadow = true
       mesh.computeBoundingSphere()
-      scene.add(mesh)
+      all.push(mesh)
+      if (close.length) all.push(standIn(mesh, canopy, 12, 3.5))
+      const sparse = standIn(mesh, canopy, 50, 16)
+      sparse.count = indices.filter((i) => !shoots.has(i)).length
+      all.push(sparse)
     }
+    scene.add(...all)
+    return all
   }
   return {
     plant,

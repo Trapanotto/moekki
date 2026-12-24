@@ -16,6 +16,7 @@ import {
   Sprite,
   SurfaceMaterial,
   Texture,
+  structure,
   type Shader,
 } from './scene.ts'
 import { Device, type Program } from './gpu.ts'
@@ -35,13 +36,31 @@ type Item = {
   motion?: Variant
   held: boolean
   z: number
+  // Draws of the same rank share a material, of the same look a kind of mesh.
+  rank: number
+  look: number
 }
 const makeItem = (
   mesh: Mesh,
   style: Material,
   start = 0,
   count = mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count,
-): Item => ({ mesh, style, start, count, held: false, z: 0 })
+): Item => ({
+  mesh,
+  style,
+  start,
+  count,
+  held: false,
+  z: 0,
+  rank: rankOf(style),
+  look: mesh instanceof InstancedMesh ? (mesh.instanceColor ? 2 : 1) : 0,
+})
+const ranks = new Map<Material, number>()
+function rankOf(m: Material) {
+  let rank = ranks.get(m)
+  if (rank === undefined) ranks.set(m, (rank = ranks.size))
+  return rank
+}
 type Kind = 'solid' | 'depth' | 'display' | 'motion'
 // Everything one camera needs to describe movement between two frames.
 export type Motion = {
@@ -83,23 +102,49 @@ const center = new Vector3(),
   corner = new Vector3()
 // Things smaller than about a pixel cost a draw call and show nothing. The
 // limit is the smallest visible radius at a distance of one metre.
-function inFrame(o: Mesh, planes: Vector4[], eye?: Vector3, limit = 0) {
+function inFrame(o: Mesh, planes: Vector4[], eye?: Vector3, limit = 0, modest = false) {
   if (!o.frustumCulled) return true
-  const obj = o instanceof InstancedMesh ? o : o.geometry
+  const lead = o.lead ?? o
+  const obj = lead instanceof InstancedMesh ? lead : lead.geometry
   const b = obj.bounds ?? obj.computeBoundingSphere()
-  center.copy(b.center).applyMatrix4(o.matrixWorld)
-  const m = o.matrixWorld.elements
-  const radius =
-    b.radius *
-    Math.sqrt(
-      Math.max(
-        m[0] ** 2 + m[1] ** 2 + m[2] ** 2,
-        m[4] ** 2 + m[5] ** 2 + m[6] ** 2,
-        m[8] ** 2 + m[9] ** 2 + m[10] ** 2,
-      ),
-    )
+  const m = o.matrixWorld.elements,
+    { around } = o
+  if (around.moves !== o.moves || around.of !== b) {
+    center.copy(b.center).applyMatrix4(o.matrixWorld)
+    around.x = center.x
+    around.y = center.y
+    around.z = center.z
+    around.r =
+      b.radius *
+      Math.sqrt(
+        Math.max(
+          m[0] ** 2 + m[1] ** 2 + m[2] ** 2,
+          m[4] ** 2 + m[5] ** 2 + m[6] ** 2,
+          m[8] ** 2 + m[9] ** 2 + m[10] ** 2,
+        ),
+      )
+    around.of = b
+    around.moves = o.moves
+  }
+  center.set(around.x, around.y, around.z)
+  const radius = around.r
   for (const p of planes) if (center.x * p.x + center.y * p.y + center.z * p.z + p.w < -radius) return false
-  if (eye && radius < limit * Math.hypot(center.x - eye.x, center.y - eye.y, center.z - eye.z)) return false
+  if (eye) {
+    const away = Math.hypot(center.x - eye.x, center.y - eye.y, center.z - eye.z)
+    if (radius < limit * away) return false
+    const [from, to] = modest ? o.modest : o.range
+    let gap = Math.max(0, away - radius)
+    // The box is much closer to the truth for broad, flat or tall things.
+    if (b.box && (from > 0 || to < Infinity) && m[0] === 1 && m[5] === 1 && m[10] === 1) {
+      const { center: c, half: h } = b.box
+      gap = Math.hypot(
+        Math.max(0, Math.abs(c.x + m[12] - eye.x) - h.x),
+        Math.max(0, Math.abs(c.y + m[13] - eye.y) - h.y),
+        Math.max(0, Math.abs(c.z + m[14] - eye.z) - h.z),
+      )
+    }
+    if (gap < from || gap >= to) return false
+  }
   // Shaders and streamed geometry may place their points elsewhere.
   if (!b.box || radius < 1 || o instanceof Points || o instanceof Sprite || o.material instanceof ShaderMaterial) return true
   if (o.geometry.attributes.position.version > 1) return true
@@ -107,12 +152,12 @@ function inFrame(o: Mesh, planes: Vector4[], eye?: Vector3, limit = 0) {
   corner.copy(b.box.center).applyMatrix4(o.matrixWorld)
   for (const p of planes) {
     // Leave room for wind, fresh snow and footprints.
-    const reach =
+    const span =
       0.5 +
       half.x * Math.abs(p.x * m[0] + p.y * m[1] + p.z * m[2]) +
       half.y * Math.abs(p.x * m[4] + p.y * m[5] + p.z * m[6]) +
       half.z * Math.abs(p.x * m[8] + p.y * m[9] + p.z * m[10])
-    if (corner.x * p.x + corner.y * p.y + corner.z * p.z + p.w < -reach) return false
+    if (corner.x * p.x + corner.y * p.y + corner.z * p.z + p.w < -span) return false
   }
   return true
 }
@@ -120,6 +165,9 @@ function inFrame(o: Mesh, planes: Vector4[], eye?: Vector3, limit = 0) {
 // and custom shaders keep their place and follow from the camera alone.
 const movable = ({ mesh, style }: Item) =>
   style instanceof SurfaceMaterial && !style.transparent && !(mesh instanceof Points)
+// Shadows ignore distance, and so do lights and effects without a range.
+const ranged = ({ mesh, style }: Item) =>
+  style instanceof SurfaceMaterial || [mesh.range, mesh.modest].some(([from, to]) => from > 0 || to < Infinity)
 const identity = new Matrix4()
 const neutral = new Texture()
 neutral.data = new Uint8Array([255, 255, 255, 255])
@@ -323,8 +371,11 @@ export class Renderer {
     }
     report?.(1)
   }
+  private nodes: Node3D[] = []
+  private collected = -1
   private collect(o: Node3D, held = false) {
     if (!o.visible) return
+    this.nodes.push(o)
     held ||= o instanceof Camera
     if (o instanceof Mesh) {
       if (o instanceof LakeMirror) this.mirror = o
@@ -339,9 +390,12 @@ export class Renderer {
     for (const c of o.children) this.collect(c, held)
   }
   private state = -1
+  private last?: Item
+  private lastKind?: Kind
   private beginPass() {
     this.state = -1
     this.device.beginPass()
+    this.last = undefined
     this.pass++
   }
   private draw(i: Item, kind: Kind) {
@@ -354,9 +408,23 @@ export class Renderer {
     if (!shadow && m.bumpMap && m.bumpScale) {
       const [map, disturbed] = d.slopes(m.bumpMap)
       slopes = map
-      if (disturbed) this.state = -1
+      if (disturbed) {
+        this.state = -1
+        this.last = undefined
+      }
     }
     const { program, uniforms } = this.variant(i, kind)
+    // A run of the same material only changes the place of the object.
+    const { last } = this
+    const again =
+      last !== undefined &&
+      last.style === m &&
+      last.look === i.look &&
+      this.lastKind === kind &&
+      last[kind]!.program === program &&
+      program.pass === this.pass
+    this.last = i
+    this.lastKind = kind
     const switched = d.use(program)
     if (program.pass !== this.pass) {
       program.pass = this.pass
@@ -382,9 +450,12 @@ export class Renderer {
     if (moving) d.uniform('previousModel', this.history.get(o)!.matrix)
     if (program.bindings.has('modelViewMatrix'))
       d.uniform('modelViewMatrix', this.modelView.multiply(this.view, o.matrixWorld))
-    d.uniform('cut', m.alphaTest)
-    d.uniform('map', m.map ?? neutral)
-    if (!shadow) {
+    if (!shadow) d.uniform('receive', o.receiveShadow)
+    if (!again) {
+      d.uniform('cut', m.alphaTest)
+      d.uniform('map', m.map ?? neutral)
+    }
+    if (!shadow && !again) {
       const fog = this.scene.fog
       d.uniform('haze', this.haze.set(fog.color.r, fog.color.g, fog.color.b, m.fog ? fog.density : 0))
       d.uniform('pointSize', m.size)
@@ -413,11 +484,10 @@ export class Renderer {
       d.uniform('relief', m.bumpMap ?? neutral)
       d.uniform('slopes', slopes)
       d.uniform('emberMap', m.emissiveMap ?? neutral)
-      d.uniform('receive', o.receiveShadow)
       d.uniform('sunDepth', this.lights.sunDepth)
       d.uniform('indoorDepth', this.lights.indoorDepth)
     }
-    for (const name in uniforms) d.uniform(name, uniforms[name].value)
+    if (!again) for (const name in uniforms) d.uniform(name, uniforms[name].value)
     // GL state is sticky within a pass. Adjacent opaque meshes usually
     // share every raster setting, even when their materials differ.
     const e = o.matrixWorld.elements
@@ -492,7 +562,7 @@ export class Renderer {
         ((mirror || this.probing) && o === this.mirror) ||
         (this.probing && (i.held || i.style.transparent || o instanceof Points)) ||
         (shadow && !o.castShadow) ||
-        !inFrame(o, planes, shadow || !(i.style instanceof SurfaceMaterial) ? undefined : this.eye, limit)
+        !inFrame(o, planes, shadow || !ranged(i) ? undefined : this.eye, limit, this.light)
       )
         continue
       if (!shadow) {
@@ -507,12 +577,20 @@ export class Renderer {
       }
       queue.push(i)
     }
+    // Keep each material together, the nearest first. This saves more time on
+    // a slow processor than a strict order from front to back does.
+    const near = this.near
+    near.clear()
+    if (!shadow && this.light)
+      for (const i of queue) if (!i.style.transparent) near.set(i.rank, Math.max(near.get(i.rank) ?? -Infinity, i.z))
     if (!shadow)
       queue.sort(
         (a, b) =>
           Number(a.style.transparent) - Number(b.style.transparent) ||
           a.mesh.renderOrder - b.mesh.renderOrder ||
-          (a.style.transparent ? a.z - b.z : b.z - a.z),
+          (a.style.transparent
+            ? a.z - b.z
+            : (near.size && (near.get(b.rank)! - near.get(a.rank)! || a.rank - b.rank)) || b.z - a.z),
       )
     const kind = shadow ? 'depth' : !mirror && !this.target ? 'display' : 'solid'
     for (const item of queue)
@@ -567,6 +645,7 @@ export class Renderer {
       this.target = old
     }
   }
+  private near = new Map<number, number>()
   private motion?: Motion
   private frame = 0
   private history = new WeakMap<Mesh, { matrix: Matrix4; frame: number }>()
@@ -590,7 +669,7 @@ export class Renderer {
         was = last.matrix.elements
       let moved = false
       for (let i = 0; i < 16 && !moved; i++) moved = Math.abs(now[i] - was[i]) > 2e-6
-      if (moved && inFrame(mesh, planes)) this.draw(item, 'motion')
+      if (moved && inFrame(mesh, planes, this.eye, 0, this.light)) this.draw(item, 'motion')
     }
     gl.disable(gl.POLYGON_OFFSET_FILL)
   }
@@ -606,12 +685,16 @@ export class Renderer {
   render(scene: Scene, camera: Camera, motion?: Motion) {
     this.frame++
     this.device.resolveProgram()
-    this.scene = scene
-    scene.updateWorldMatrix(false, true)
-    this.active.length = this.actors.length = 0
-    this.lights.points.length = 0
-    this.mirror = undefined
-    this.collect(scene)
+    if (this.scene !== scene || this.collected !== structure.revision) {
+      this.scene = scene
+      this.collected = structure.revision
+      this.active.length = this.actors.length = this.nodes.length = 0
+      this.lights.points.length = 0
+      this.mirror = undefined
+      this.collect(scene)
+    }
+    // Parents come before their children.
+    for (const node of this.nodes) node.refresh()
     this.lights.nearest(camera)
     this.lights.update(
       this.shadowMap.needsUpdate ? (v, p) => this.paint(v, p, camera.layers.mask, true, false) : undefined,

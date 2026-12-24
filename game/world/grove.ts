@@ -18,6 +18,9 @@ import {
   Vector2,
   Vector3,
   Vector4,
+  coarse,
+  standIn,
+  within,
 } from '../engine/index.ts'
 import { fibreLight } from './fibreLight.ts'
 import {
@@ -295,6 +298,15 @@ export async function grove(
       terrain.renderOrder = 1
       terrain.receiveShadow = true
       scene.add(terrain)
+      // From afar larger triangles do. The rim keeps every point, so no gap
+      // opens towards the next tile.
+      const rim = (k: number) => {
+        const u = (k % (columns + 1)) - i,
+          v = Math.floor(k / (columns + 1)) - j
+        return u === 0 || v === 0 || u === w || v === h
+      }
+      const span = Math.hypot(x1 - x0, z1 - z0)
+      scene.add(standIn(terrain, coarse(tile, span / 26, rim), 45))
     }
   await pause(0.1)
   const edges = banks(scene, p, pos, columns + 1)
@@ -450,7 +462,7 @@ export async function grove(
   }
   await pause(0.3)
   reflected.finish(scene, false).traverse((node) => node.layers.set(2))
-  branches.finish(scene)
+  const crowns = branches.finish(scene)
   trunks.finish(scene)
   await pause(0.4)
   const stems = p.end.clone()
@@ -537,7 +549,7 @@ export async function grove(
     }
   }
   await pause(0.6)
-  brush.finish(scene, false)
+  within(brush.finish(scene, false), 60)
   stones.finish(scene)
   edges.finish()
   const pines = pineSheet()
@@ -916,6 +928,8 @@ export async function grove(
     return logs.update(t)
   }
   return {
+    // The detailed trees of the yard.
+    crowns,
     timber,
     burst: spray.emit,
     regrow: logs.reset,

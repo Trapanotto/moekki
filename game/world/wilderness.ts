@@ -9,6 +9,7 @@ import {
   SurfaceMaterial,
   TorusGeometry,
   type Scene,
+  within,
 } from '../engine/index.ts'
 import { snow, type Grounds, type Point } from '../grounds.ts'
 import { ease, forestCabin } from '../region.ts'
@@ -115,7 +116,7 @@ export function wilderness(scene: Scene, p: Palette, grounds: Grounds) {
   const porch = shell(root, b, p)
   const fire = fittings(root, b, p)
   lee(b, p)
-  b.finish(root)
+  within(b.finish(root), 110)
   // A continuous tongue behind the slats and a rebated frame prevent
   // a line of sky from opening between the door planks at grazing angles.
   b.box(p.carbon, -0.65, 1.059, 0, 1.301, 2.116, 0.068)

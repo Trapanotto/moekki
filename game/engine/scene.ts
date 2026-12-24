@@ -161,6 +161,9 @@ export class Layers {
     this.mask = 1 << i
   }
 }
+// Counts every change of what belongs to a scene or can be seen in it. As
+// long as it stands still, the renderer reuses its list of visible things.
+export const structure = { revision: 0 }
 export class Node3D {
   parent?: Node3D
   children: Node3D[] = []
@@ -170,7 +173,15 @@ export class Node3D {
   scale = new Vector3(1, 1, 1)
   matrixWorld = new Matrix4()
   private local = new Matrix4()
-  visible = true
+  private shown = true
+  get visible() {
+    return this.shown
+  }
+  set visible(yes: boolean) {
+    if (this.shown === yes) return
+    this.shown = yes
+    structure.revision++
+  }
   layers = new Layers()
   renderOrder = 0
   constructor() {
@@ -182,6 +193,7 @@ export class Node3D {
       kid.parent = this
       this.children.push(kid)
     }
+    structure.revision++
     return this
   }
   remove(kid: Node3D) {
@@ -189,6 +201,7 @@ export class Node3D {
     if (i >= 0) {
       kid.parent = undefined
       this.children.splice(i, 1)
+      structure.revision++
     }
   }
   traverse(visit: (o: Node3D) => void) {
@@ -200,7 +213,7 @@ export class Node3D {
   private pose = new Float64Array(10).fill(NaN)
   private above?: Node3D
   private aboveMoves = -1
-  private moves = 0
+  moves = 0
   private settled() {
     const { position: p, quaternion: q, scale: s, pose: a, parent } = this
     if (
@@ -233,14 +246,17 @@ export class Node3D {
     this.moves++
     return false
   }
+  // The parent has to be up to date.
+  refresh() {
+    if (this.settled()) return
+    const { x, y, z } = this.position
+    this.local.rotation(this.quaternion).scale(this.scale).setPosition(x, y, z)
+    if (this.parent) this.matrixWorld.multiply(this.parent.matrixWorld, this.local)
+    else this.matrixWorld.copy(this.local)
+  }
   updateWorldMatrix(parents: boolean, kids: boolean) {
     if (parents) this.parent?.updateWorldMatrix(true, false)
-    if (!this.settled()) {
-      const { x, y, z } = this.position
-      this.local.rotation(this.quaternion).scale(this.scale).setPosition(x, y, z)
-      if (this.parent) this.matrixWorld.multiply(this.parent.matrixWorld, this.local)
-      else this.matrixWorld.copy(this.local)
-    }
+    this.refresh()
     if (kids) for (const kid of this.children) kid.updateWorldMatrix(false, true)
   }
   localToWorld(v: Vector3) {
@@ -302,6 +318,14 @@ export class Mesh<M extends Material | Material[] = Material | Material[]> exten
   dynamicShadow = false
   receiveShadow = false
   frustumCulled = true
+  // Bounding sphere in the world, valid for one pose and one set of bounds.
+  // Distance from the viewer in metres between which it is drawn.
+  range: [number, number] = [0, Infinity]
+  // The same in the light mode.
+  modest: [number, number] = [0, Infinity]
+  // A simpler stand-in is measured by the bounds of what it replaces.
+  lead?: Mesh
+  around = { x: 0, y: 0, z: 0, r: 0, of: undefined as Bound | undefined, moves: -1 }
   constructor(g: Geometry, m: M) {
     super()
     this.geometry = g

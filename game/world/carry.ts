@@ -484,7 +484,6 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       equipped = held
       raised = leftRaised = 1
     }
-    rig.visible = true
     action = handGesture(action)
     const drinking = action?.id === 'sip'
     const lamp = action?.id === 'lamp'
@@ -497,6 +496,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
     // The action rig owns the working hands until the object is released.
     // Don't bring the previous prop back between sipping and carrying.
     if (working) {
+      rig.visible = true
       equipped = held
       raised = (action?.id === 'coffee' || drinking) && held === 'coffee' ? 1 : 0
       mug.cup.visible = log.visible = pail.body.visible = false
@@ -529,6 +529,7 @@ export function carryHands(camera: PerspectiveCamera, p: Palette) {
       releaseLoad()
       return
     }
+    rig.visible = true
     const reach = Math.max(1, 0.85 / camera.aspect)
     const lower = 1 - smooth(0, 1, raised)
     const drop = 0.49 * lower * reach

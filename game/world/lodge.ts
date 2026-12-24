@@ -15,11 +15,12 @@ import {
   SphereGeometry,
   TorusGeometry,
   Vector2,
+  within,
 } from '../engine/index.ts'
-import { Batch, glow, half, light, painted, random, sequence, tau, type Palette } from './kit.ts'
+import { Batch, glow, glows, half, light, painted, random, sequence, tau, type Palette } from './kit.ts'
 import { corners, course, joinery, timber } from './joinery.ts'
 import { durations, envelope, grasp, smooth, type Gesture } from '../gesture.ts'
-import { homes, parlourX } from '../grounds.ts'
+import { homes, parlourX, type Point } from '../grounds.ts'
 import { parlour } from './parlour.ts'
 import type { Door, Evening } from '../evening.ts'
 import { roofSnow } from './roofsnow.ts'
@@ -185,6 +186,7 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
   const condensation = glassSurface(pane, id)
   const slope = 0.57,
     peak = h + slope * a
+  const walls = new Batch()
   // Each facade is built with actual openings for its glass and entrance.
   for (let side = 0; side < 4; side++) {
     const row = new Batch(),
@@ -283,17 +285,25 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       }
       row.add(new PlaneGeometry(ww * 2.61, H * 2.37), lightFilm, k, mid, 0.183)
     }
+    // Logs, boards and frames of all four walls become one mesh per material.
+    // The panes stay with their wall, since blended things are sorted.
+    const place = new Matrix4()
+      .makeRotationY(side * half)
+      .setPosition(mid + Math.sin(side * half) * (side % 2 ? a : f), 0, Math.cos(side * half) * (side % 2 ? a : f))
+    for (const [m, parts] of row.pieces) {
+      if (m.transparent || !(m instanceof SurfaceMaterial)) continue
+      for (const g of parts) g.applyMatrix4(place)
+      walls.pieces.set(m, [...(walls.pieces.get(m) ?? []), ...parts])
+      row.pieces.delete(m)
+    }
     const wall = row.finish(base)
     wall.rotation.y = side * half
-    wall.position.set(
-      mid + Math.sin(side * half) * (side % 2 ? a : f),
-      0,
-      Math.cos(side * half) * (side % 2 ? a : f),
-    )
+    wall.position.set(place.elements[12], 0, place.elements[14])
   }
   const sx = sauna ? -1.34 : -2.04,
     sz = sauna ? -0.9 : -1.78
   const top = sauna ? peak + 0.66 : 5.72
+  walls.finish(base)
   corners(shell, p, a, f, h, strips)
   joinery(shell, p, a, f, h, [sx - mid, top, sz])
   for (const s of [-1, 1]) {
@@ -389,6 +399,7 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     }
   }
   // Small festoon bulbs under the eave.
+  const halos: Point[] = []
   const bulbs = sauna ? 24 : 33,
     swags = sauna ? tau : 1.5 * tau
   for (let i = 0; i <= bulbs; i++) {
@@ -404,8 +415,9 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       )
     b.pole(p.iron, dx, y - 0.027, f + 1.23, 0.018, 0.052)
     b.oval(p.filament, dx, y - 0.07, f + 1.23, 0.032, 0.043, 0.032, 7)
-    glow(base, dx, y - 0.074, f + 1.253, 0.34, 0.51)
+    halos.push([dx, y - 0.074, f + 1.253])
   }
+  glows(base, halos, 0.34, 0.51)
   b.box(p.light, 0, 2.207, f, 1.57, 0.14, 0.307)
   const door = new Batch()
   for (let i = 0; i < 9; i++) door.board(p.smoked, (i + 0.5) * 0.13, 1.063, 0, 0.129, 2.126, 0.103, 0.006)
@@ -538,6 +550,8 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
     // The light probes in the rooms see these, but no reeds and needles.
     o.layers.enable(3)
   })
+  // Behind the panes hangs a painted view of the room.
+  within(contents, 46, 5)
   b.adopt(shell, mid)
   b.finish(base)
   const source = sauna ? 'kiuas' : 'hearth'

@@ -16,6 +16,9 @@ import {
   Vector3,
   type Scene,
   type Texture,
+  coarse,
+  standIn,
+  within,
 } from '../engine/index.ts'
 import { snow } from '../grounds.ts'
 import { sequence, tau, type Palette } from './kit.ts'
@@ -588,11 +591,35 @@ export function woods(scene: Scene, p: Palette) {
   }
   const tones = { birch: [0.37, 0.44, 0.53], pine: [0.29, 0.385, 0.49], sapling: [0.4, 0.46, 0.54] }
   const list = { birch: [] as Plant[], pine: [] as Plant[], sapling: [] as Plant[] }
+  const slims = new Map<Geometry, Geometry>()
+  const slim = (g: Geometry) => {
+    let shape = slims.get(g)
+    if (!shape) slims.set(g, (shape = coarse(g, 0.012)))
+    return shape
+  }
   function finish() {
     collars()
     const m = new Matrix4(),
       scale = new Vector3()
     for (const kind of ['birch', 'pine', 'sapling'] as const) {
+      // The light mode draws all trees of a place in one shape, turned and
+      // scaled as they stand. That saves three of four calls.
+      const plain = new Map<string, { meshes: InstancedMesh[]; next: number }>()
+      const place = (t: Plant) => Math.floor(t.x / 44) + ',' + Math.floor(t.z / 44)
+      const crowd = new Map<string, number>()
+      for (const t of list[kind]) crowd.set(place(t), (crowd.get(place(t)) ?? 0) + 1)
+      for (const [id, n] of crowd) {
+        const [trunk, crown] = kinds[kind][0]
+        const meshes = [
+          new InstancedMesh(trunk, kind === 'pine' ? plates : paper, n),
+          new InstancedMesh(crown, foliage, n),
+        ]
+        for (const mesh of meshes) {
+          mesh.range = [Infinity, Infinity]
+          mesh.modest = [0, Infinity]
+        }
+        plain.set(id, { meshes, next: 0 })
+      }
       const cells = new Map<string, Plant[]>()
       list[kind].forEach((t) => {
         const form = Math.floor((Math.abs(t.a * 7919) % 1) * kinds[kind].length)
@@ -604,14 +631,19 @@ export function woods(scene: Scene, p: Palette) {
         const [trunk, crown] = kinds[kind][Number(key.split(',')[0])]
         const stems = new InstancedMesh(trunk, kind === 'pine' ? plates : paper, plants.length)
         const leaves = new InstancedMesh(crown, foliage, plants.length)
+        const far = plain.get(place(plants[0]))!
         plants.forEach((t, i) => {
+          const j = far.next++
           m.makeRotationY(t.a)
             .scale(scale.set(t.h, t.h, t.h))
             .setPosition(t.x, t.y, t.z)
           stems.setMatrixAt(i, m)
           leaves.setMatrixAt(i, m)
+          for (const mesh of far.meshes) mesh.setMatrixAt(j, m)
           const [r, g, b] = tones[kind]
-          leaves.setColorAt(i, new Color(r * t.tint, g * t.tint, b * t.tint))
+          const hue = new Color(r * t.tint, g * t.tint, b * t.tint)
+          leaves.setColorAt(i, hue)
+          far.meshes[1].setColorAt(j, hue)
           const local = new Matrix4().makeRotationY(t.a).scale(new Vector3(t.h, t.h, t.h)),
             posed = new Matrix4()
           t.pose = (place) => {
@@ -622,6 +654,10 @@ export function woods(scene: Scene, p: Palette) {
               mesh.instanceMatrix.needsUpdate = true
               mesh.computeBoundingSphere()
             }
+            for (const mesh of far.meshes) {
+              mesh.setMatrixAt(j, posed)
+              mesh.instanceMatrix.needsUpdate = true
+            }
           }
         })
         const yard = plants.some((t) => Math.hypot(t.x, t.z) < 30)
@@ -631,6 +667,19 @@ export function woods(scene: Scene, p: Palette) {
           scene.add(mesh)
         }
         stems.receiveShadow = true
+        // Twigs thinner than a pixel only flicker.
+        const slender = standIn(stems, slim(trunk), 42)
+        scene.add(slender)
+        for (const mesh of [stems, leaves, slender]) mesh.modest = [Infinity, Infinity]
+      }
+      for (const { meshes } of plain.values()) {
+        meshes[0].receiveShadow = true
+        meshes[1].computeBoundingSphere()
+        meshes[0].lead = meshes[1]
+        const slender = standIn(meshes[0], slim(meshes[0].geometry), Infinity, 23)
+        slender.range = [Infinity, Infinity]
+        meshes[0].range = [Infinity, Infinity]
+        scene.add(...meshes, slender)
       }
     }
   }
@@ -677,6 +726,7 @@ export function woods(scene: Scene, p: Palette) {
       list.forEach((m, i) => mesh.setMatrixAt(i, m))
       mesh.receiveShadow = true
       mesh.layers.set(1)
+      within(mesh, 40)
       mesh.computeBoundingSphere()
       scene.add(mesh)
     }

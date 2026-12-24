@@ -31,6 +31,8 @@ import {
   Vector2,
   Vector3,
   mergeGeometries,
+  within,
+  InstancedMesh,
 } from '../engine/index.ts'
 import { finishes } from '../engine/glsl.ts'
 import type { Point } from '../grounds.ts'
@@ -644,6 +646,27 @@ export class Batch {
     const mid = start.lerp(end, 0.5)
     this.add(g, m, mid.x, mid.y, mid.z)
   }
+  // For things strewn over a wide area: one group per place, so those behind
+  // the viewer stay undrawn. Whatever is small fades from view with distance.
+  strew(parent: Node3D, size: number, shadow = true, near = 70) {
+    const places = new Map<string, Batch>()
+    for (const [m, parts] of this.pieces)
+      for (const g of parts) {
+        const { center, radius } = g.computeBoundingSphere()
+        const small = radius < 0.75
+        const id = [Math.floor(center.x / size), Math.floor(center.z / size), small].join()
+        let place = places.get(id)
+        if (!place) places.set(id, (place = new Batch()))
+        const list = place.pieces.get(m)
+        if (list) list.push(g)
+        else place.pieces.set(m, [g])
+      }
+    this.pieces.clear()
+    for (const [id, place] of places) {
+      const group = place.finish(parent, shadow)
+      if (id.endsWith('true')) within(group, near)
+    }
+  }
   finish(parent: Node3D, shadow = true) {
     const group = new Group()
     for (const [m, geo] of this.pieces) {
@@ -693,6 +716,18 @@ export function glow(
   sprite.position.set(x, y, z)
   parent.add(sprite)
   return sprite
+}
+// Many equal halos that never change, drawn in one go.
+export function glows(parent: Node3D, at: Point[], diameter: number, opacity: number, color = 0xff903b) {
+  const one = glow(parent, 0, 0, 0, diameter, opacity, color)
+  parent.remove(one)
+  const mesh = new InstancedMesh(one.geometry, one.material, at.length)
+  at.forEach(([x, y, z], i) =>
+    mesh.setMatrixAt(i, new Matrix4().makeScale(diameter, diameter, diameter).setPosition(x, y, z)),
+  )
+  mesh.computeBoundingSphere()
+  parent.add(mesh)
+  return mesh
 }
 export function light(
   parent: Node3D,

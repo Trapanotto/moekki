@@ -5,6 +5,9 @@ import {
   type Scene,
   Vector3,
   type SurfaceMaterial,
+  Mesh,
+  coarse,
+  standIn,
 } from '../engine/index.ts'
 import { Batch, sequence, type Mat, type Palette } from './kit.ts'
 
@@ -138,7 +141,9 @@ export class Scree {
     return field
   }
   finish(scene: Scene) {
-    for (const field of this.fields.values()) field.finish(scene, false)
+    for (const field of this.fields.values())
+      for (const mesh of field.finish(scene, false).children as Mesh[])
+        scene.add(standIn(mesh, coarse(mesh.geometry, 0.3), 30))
   }
 }
 // A stone sunk into the snowpack. Its cap swells with the slope below it and
