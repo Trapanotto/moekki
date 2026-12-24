@@ -4,7 +4,7 @@ import type { Batch, Palette } from './kit.ts'
 // The potkukelkka: two springy steel runners, a slatted seat for the shopping
 // and an upright to hold on to. The driver stands on the runners at z = 0 and
 // looks along -z.
-export const kick = { bar: [0, 1.01, -0.6] as const, half: 0.235, track: 0.2, deck: 0.035 }
+export const kick = { bar: [0, 1.07, -0.77] as const, half: 0.235, track: 0.2, deck: 0.035 }
 export const lacquer = (color: string) => new SurfaceMaterial({ color, roughness: 0.36 })
 export function kickSled(b: Batch, p: Palette, paint: SurfaceMaterial) {
   const { track } = kick
@@ -35,8 +35,12 @@ export function kickSled(b: Batch, p: Palette, paint: SurfaceMaterial) {
     b.oval(p.nickel, x, 0.03, -1.12, 0.018, 0.012, 0.026, 10)
     b.pole(p.graphite, s * 0.255, top, front, 0.0175, 0.095, 0, Math.PI / 2, 0.0175, 16)
   }
+  // A little bell of brass sits beside the right fist.
+  b.oval(p.brass, 0.13, top + 0.034, front, 0.026, 0.021, 0.026, 18)
+  b.pole(p.brass, 0.13, top + 0.016, front, 0.029, 0.005, 0, 0, 0.029, 18)
+  b.stick(p.nickel, [0.13, top + 0.012, front + 0.02], [0.168, top + 0.022, front + 0.045], 0.0035, 0.0035, 8)
   b.pole(paint, 0, top, front, 0.014, 0.52, 0, Math.PI / 2, 0.014, 16)
-  b.stick(paint, [-0.19, 0.7, -0.545], [0.19, 0.7, -0.545], 0.011, 0.011, 12)
+  b.stick(paint, [-0.193, 0.72, -0.645], [0.193, 0.72, -0.645], 0.011, 0.011, 12)
   for (const z of [-0.5, -1.04]) b.stick(paint, [-0.19, 0.405, z], [0.19, 0.405, z], 0.011, 0.011, 12)
   for (let i = 0; i < 6; i++) b.board(p.ash, 0, 0.432, -0.53 - i * 0.098, 0.43, 0.018, 0.078, 0.006)
   for (const s of [-1, 1]) for (let i = 0; i < 6; i++) b.pole(p.nickel, s * 0.185, 0.442, -0.53 - i * 0.098, 0.005, 0.003, 0, 0, 0.005, 10)

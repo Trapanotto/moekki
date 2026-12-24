@@ -53,6 +53,23 @@ test('it coasts a good way after the last kick and follows the bar', () => {
   assert.ok(p.view.speed < 0.02)
   assert.equal(p.phase + Number(p.left), stride, 'nobody kicks while coasting')
 })
+test('A and D turn the bar once the sled runs', () => {
+  const p = rider(176, 40, -Math.PI / 2)
+  p.keys.add('KeyW')
+  run(p, 2)
+  const before = p.view.yaw
+  p.keys.add('KeyD')
+  run(p, 0.6)
+  const turned = before - p.view.yaw
+  assert.ok(turned > 0.35 && turned < 1.1, 'turned ' + turned)
+  const course = Math.atan2(-p.vx, -p.vz)
+  assert.ok(Math.abs(Math.atan2(Math.sin(course - p.view.yaw), Math.cos(course - p.view.yaw))) < 0.3)
+  p.keys.delete('KeyD')
+  run(p, 1)
+  const still = p.view.yaw
+  run(p, 0.5)
+  assert.ok(Math.abs(p.view.yaw - still) < 0.01, 'it runs straight again')
+})
 test('the choice of the kick sled survives the night', () => {
   const stay = new Stay()
   stay.gear = 'kick'

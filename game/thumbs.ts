@@ -19,6 +19,8 @@ export type Situation = {
   room: boolean
   speed: number
   ashore: boolean
+  // Loose snow lies at one's feet, or a ball is ready in the hand.
+  snow?: 'loose' | 'ball' | 'bell'
 }
 export type Button = {
   id: string
@@ -192,6 +194,9 @@ export function layout(s: Situation): Button[] {
   if (s.held && !s.tool) list.push({ id: 'place', at: 'b', code: 'KeyG', brief: true, icon: 'placeIcon', label: 'Abstellen' })
   if (s.held || s.loose) list.push({ id: 'seize', at: 'c', act: 'seize', icon: 'gripIcon', label: 'Greifen' })
   if (s.coffee) list.push({ ...drink, at: 'e' })
+  else if (s.snow === 'bell') list.push({ id: 'bell', at: 'e', code: 'KeyF', brief: true, icon: 'bellIcon', label: 'Klingeln' })
+  else if (s.snow && !s.held && !s.tool)
+    list.push({ id: 'ball', at: s.loose ? 'e' : 'c', code: 'KeyF', brief: true, icon: 'ballIcon', label: s.snow === 'ball' ? 'Werfen' : 'Schneeball' })
   return list
 }
 export function waiting(last: Button[], cancel: boolean): Button[] {
@@ -224,6 +229,7 @@ const words: [RegExp, string][] = [
   [/^R halten · Einholen$/, 'Halten zum Einholen'],
   [/^R halten · /, 'Halten · '],
   [/ · R Freilassen(?: · F Mitnehmen)?/, ''],
+  [/^Zielen und mit F werfen\.$/, 'Zielen und auf „Werfen“ tippen.'],
   [/^Laterne · L$/, 'Laterne'],
   [/Drücke im Spiel P und fotografiere mit der Eingabetaste\. Mit dem Mausrad zoomst du\./, 'Öffne im Spiel „Mehr“ und tippe auf „Foto“. Mit zwei Fingern zoomst du.'],
 ]

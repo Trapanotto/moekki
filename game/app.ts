@@ -9,6 +9,9 @@ import { chapters } from './library.ts'
 import { forestCabin } from './region.ts'
 import { boltAt, notchHeight, recall, type Cut } from './timber.ts'
 import { agenda, carried as errandsOut } from './errands.ts'
+import { places } from './graveyard.ts'
+import { refusal } from './snowball.ts'
+import { streetTargets } from './interiors.ts'
 import { Stay, bedside, dishes, idea, memories } from './life.ts'
 import { winter } from './almanac.ts'
 import { monitor, Resolution, FrameClock } from './budget.ts'
@@ -257,6 +260,11 @@ async function run() {
       world.grounds,
       (x, z, yaw, left, wood, effort) => {
         if (!wood) world.stamp(x, z, yaw, left, player.travel)
+        // Every kick throws a little snow back past the boot.
+        if (player.travel === 'kick' && effort > 0.3) {
+          const back = player.view.yaw
+          world.burst('powder', x + 0.3 * Math.sin(back) - 0.2 * Math.cos(back), floor(x, z) + 0.03, z + 0.3 * Math.cos(back) + 0.2 * Math.sin(back), 0.12 + 0.1 * effort)
+        }
         const wet = stay.boots.step(x, z, yaw, left, wood, weather.depth)
         audio?.step(wood, effort, left, player.travel, x, z, weather.depth, wet)
         if (player.travel !== 'foot' && ++stay.walk > 9) stay.remember(player.travel)
@@ -960,7 +968,54 @@ async function run() {
   let rest: 'sleep' | 'refuge' = 'sleep',
     destination = 9
   const fade = get('sleepFade')
+  // The first press makes a snowball, the second one throws it.
+  function lob() {
+    const v = player.view,
+      { snowballs } = stay
+    if (v.mode !== 'walk' || player.photo || player.timer || grasp.active) return
+    if (stay.tool || player.equipped) return toast('Für einen Schneeball brauchst du freie Hände.')
+    if (snowballs.formed === 1) {
+      const why = refusal(v.x, v.z)
+      if (why === 'Nicht hier.') {
+        snowballs.drop()
+        return toast(why)
+      }
+      if (snowballs.toss([v.x, v.y, v.z], v.yaw, v.pitch)) audio?.detail('throw')
+      return
+    }
+    const why = refusal(v.x, v.z)
+    if (why) return toast(why)
+    if (snowballs.forming || snowballs.arm) return
+    snowballs.begin()
+    audio?.detail('press')
+    if (!snowballs.thrown && hints.checked) toast('Zielen und mit F werfen.')
+  }
+  function battle(dt: number) {
+    const v = player.view,
+      { snowballs } = stay
+    if (v.mode !== 'walk' || stay.tool || player.equipped) snowballs.drop()
+    for (const hit of snowballs.step(dt, player.world, player.s, streetTargets, v)) {
+      const far = Math.hypot(hit.pos[0] - v.x, hit.pos[2] - v.z)
+      audio?.detail('splat', clamp(1.1 - far / 22, 0.12, 1))
+      if (hit.kind === 'water') {
+        world.burst('drip', hit.pos[0], 0, hit.pos[2], 1.4)
+        world.ripple(hit.pos[0], hit.pos[2], visualTime, 0.8)
+      } else world.burst('powder', hit.pos[0], hit.pos[1], hit.pos[2], hit.kind === 'player' ? 0.7 : 0.42)
+      if (hit.kind === 'wall') player.world.splat?.(hit)
+      if (hit.kind === 'person') {
+        const line = snowballs.answer(hit.id!)
+        if (line) toast(line)
+        stay.address(hit.id!)
+      }
+      if (hit.kind === 'player') {
+        stay.remember('snowball')
+        toast('Niilo · „Treffer! Eins zu eins!“')
+        save()
+      }
+    }
+  }
   function advanceStay(dt: number) {
+    battle(dt)
     const v = player.view
     player.woollen = stay.woollen
     const singing = stay.hymn > 0.1
@@ -1108,6 +1163,11 @@ async function run() {
         player.eat(0.2)
         save()
         return
+      } else if (id === 'vigil') {
+        if (stay.vigil < places.length) audio?.detail('candle')
+        toast(stay.remind())
+        save()
+        return
       } else if (id === 'beacon') {
         audio?.detail('locked')
         toast('Abgeschlossen. Der Wärter kommt im Mai wieder.')
@@ -1252,13 +1312,16 @@ async function run() {
       stay.gear = tool === 'ski' || tool === 'shoe' || tool === 'kick' ? tool : 'foot'
       stay.walk = 0
       player.travelMode = stay.gear
+      if (stay.gear === 'kick') player.stepOn()
       begin()
       toast(
         stay.shovel
           ? 'E · Schnee räumen · X · Ausrüstung'
           : stay.tool
             ? 'E · Baum fällen · X · Ausrüstung'
-            : b.firstChild!.textContent!,
+            : stay.gear === 'kick'
+              ? 'W · Abstoßen · A D · Lenken · F · Klingeln'
+              : b.firstChild!.textContent!,
       )
       audio?.detail(tool)
     }
@@ -1497,7 +1560,10 @@ async function run() {
       player.fish()
     }
     else if (code === 'KeyF') {
-      if (!player.keepFish()) use('sip')
+      if (player.keepFish()) return
+      if (player.equipped === 'coffee') use('sip')
+      else if (player.travel === 'kick') audio?.detail('ring')
+      else lob()
     } else if (code === 'KeyL') use('lamp')
     else {
       if (code.startsWith('Arrow') || code === 'Space') e.preventDefault()
@@ -1590,7 +1656,7 @@ async function run() {
     if (s.memories.length < 3 && !s.memories.includes('coffee') && s.kettle === 'empty' && s.fuel.pit && !player.focus() &&
       Math.hypot(player.view.x + 2.7, player.view.z - 1.2) < 16 && deckHeight(player.view.x, player.view.z) === undefined)
       return 'Über dem Feuer hängt die Kaffeekanne. ' +
-        (touch.active ? 'Geh hin und schau sie an.' : 'Schau sie an und drücke E.')
+        (touch.active ? 'Geh dicht ans Feuer und schau sie an.' : 'Geh dicht ans Feuer, schau sie an und drücke E.')
     if (!s.memories.includes('coffee') && s.memories.length < 3 && s.kettle === 'empty' && !s.fuel.pit && !player.focus() && !stay.tool &&
       Math.hypot(player.view.x + 2.7, player.view.z - 1.2) < 16 && deckHeight(player.view.x, player.view.z) === undefined)
       return s.laid.pit
@@ -1646,6 +1712,7 @@ async function run() {
       room: s.fish < 3,
       speed: player.sled.pose.speed,
       ashore: action.endsWith(' anlegen'),
+      snow: player.travel === 'kick' && !stay.tool ? ('bell' as const) : stay.snowballs.formed || stay.snowballs.forming ? ('ball' as const) : refusal(v.x, v.z) ? undefined : ('loose' as const),
     })
     if (player.photo) {
       touch.update(situation())

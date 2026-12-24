@@ -22,6 +22,7 @@ import {
   type XZ,
 } from './region.ts'
 import { houses } from './village.ts'
+import { graves } from './graveyard.ts'
 import type { Errand } from './errands.ts'
 import { homes, snow } from './grounds.ts'
 import type { View } from './world/scene.ts'
@@ -247,6 +248,9 @@ export function survey(
     forestCabin.w,
     forestCabin.d,
   )
+  // The candles in the churchyard.
+  ctx.fillStyle = '#ffb765'
+  for (const { x, z } of graves) ctx.fillRect(x - 0.4, z - 0.4, 0.8, 0.8)
   for (const { x, z } of [headland, summit, signal, { x: cove.x, z: -9.19 }]) {
     ctx.beginPath()
     ctx.arc(x, z, 1.69, 0, Math.PI * 2)

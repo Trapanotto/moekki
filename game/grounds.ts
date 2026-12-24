@@ -149,7 +149,7 @@ export function deckHeight(x: number, z: number) {
     }
   }
 }
-export type Box = { x: number; z: number; w: number; d: number; door?: Door; low?: boolean; post?: boolean }
+export type Box = { x: number; z: number; w: number; d: number; door?: Door; low?: boolean; post?: boolean; tall?: number }
 export type FocusTarget = { id: string; pos: Point; half: Point; range?: number }
 const deckBoxes: Box[] = [
   ...doors.map((id) => {
@@ -224,6 +224,8 @@ function firstHit(
 export class Grounds {
   solids: Box[] = []
   focusExtra?: (s: Evening) => readonly FocusTarget[]
+  // Snow sticks where a ball hit a wall.
+  splat?: (hit: { pos: Point; normal?: [number, number] }) => void
   timber?: { lifts: { age: number }[] }
   vehicle?: { target: FocusTarget; yaw: number; contains: (x: number, z: number) => boolean }
   private trees = new Map<number, Box[]>()
@@ -242,6 +244,10 @@ export class Grounds {
   stone(x: number, z: number) {
     const bin = this.trees.get(Math.floor(x / 5) + Math.floor(z / 5) * 128)
     return !!bin?.some((b) => !b.low && Math.abs(x - b.x) < b.w * 0.5 + 0.3 && Math.abs(z - b.z) < b.d * 0.5 + 0.3)
+  }
+  // Everything that might be in the way close to this point.
+  near(x: number, z: number): Box[] {
+    return [...(this.trees.get(Math.floor(x / 5) + Math.floor(z / 5) * 128) ?? []), ...this.solids]
   }
   // A felled trunk leaves its place in the forest.
   clear(item: Box) {

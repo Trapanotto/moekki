@@ -4,6 +4,7 @@ import {
   DoubleSide,
   Group,
   PlaneGeometry,
+  SurfaceMaterial,
   Quaternion,
   Vector3,
   type PerspectiveCamera,
@@ -27,6 +28,10 @@ import { alignGrip } from './grasp.ts'
 import { forestCabin } from '../region.ts'
 import { restPose, restScale, restRotation } from './carry.ts'
 import { hands, knit, reachingHand } from './hands.ts'
+import { snowballs } from './snowballs.ts'
+import { pressing, throwing } from '../snowball.ts'
+import { parcels } from './freight.ts'
+import { Step, errands, freight } from '../errands.ts'
 import { kick, kickSled, lacquer } from './kicksled.ts'
 import { wilderness, cabinBedTarget, cabinBookTarget, cabinDoorTarget, cabinPotTarget } from './wilderness.ts'
 import { keepsakes, drawerTarget, drawerTargetOpen, cupboardTarget, cupboardTargetOpen } from './keepsakes.ts'
@@ -244,6 +249,18 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   const sledge = new Batch()
   kickSled(sledge, p, lacquer('#a3261c'))
   const kicker = sledge.finish(scene, false)
+  // Whatever is on its way to somebody rides on the seat.
+  const wrap = parcels((color) => new SurfaceMaterial({ color, map: p.linen.map, bumpMap: p.linen.map, bumpScale: 0.004, roughness: 0.95 }))
+  const cargo = errands
+    .filter((e) => e.thing !== 'letter' && e.thing !== 'pair')
+    .map((e) => {
+      const g = wrap(e.thing)
+      const spot = { crate: [0, -0.82, 0.05], parcel: [0, -0.8, -0.12], socks: [-0.05, -0.62, 1.2], bone: [0.06, -0.98, 0.3] }[e.thing as 'crate' | 'parcel' | 'socks' | 'bone']
+      g.position.set(spot[0], 0.443, spot[1])
+      g.rotation.y = spot[2]
+      kicker.add(g)
+      return { id: e.id, g }
+    })
   // How far the kicking leg swings: nothing while the sled just runs.
   let kicks = 0,
     lastStride = 0
@@ -335,6 +352,10 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
   }
   const axe = new Group()
   rig.add(axe)
+  const balls = snowballs(scene, p)
+  const snowball = balls.ball()
+  rig.add(snowball)
+  world.splat = balls.stick
   const hatchet = new Batch()
   hatchet.stick(p.ash, [0, -0.36, 0], [0.006, 0.1, 0], 0.0155, 0.0175)
   hatchet.stick(p.ash, [0.006, 0.08, 0], [0, 0.47, 0], 0.0145, 0.0155)
@@ -599,6 +620,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     }
     const onKick = !!view && !photo && view.mode === 'walk' && stay.gear === 'kick' && deckHeight(view.x, view.z) === undefined
     kicker.visible = onKick
+    for (const { id, g } of cargo) g.visible = freight.now[id] === Step.carried
     if (onKick && view) {
       const phase = view.stride ?? 0
       const pace = Math.abs(Math.atan2(Math.sin(phase - lastStride), Math.cos(phase - lastStride))) / Math.max(dt, 0.001)
@@ -610,7 +632,9 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
       const rake = (heights[0] - heights[2]) / 1.75
       const middle = Math.max(heights[0] - 0.5 * rake, heights[1] + 0.4 * rake, heights[2] + 1.25 * rake)
       kicker.position.set(view.x, middle, view.z)
-      kicker.rotation.set(-Math.atan(rake), view.yaw, 0, 'YXZ')
+      // The bar is turned into the bend, the sled tips a little with it.
+      const lean = view.lean ?? 0
+      kicker.rotation.set(-Math.atan(rake), view.yaw - 0.09 * lean, -0.075 * lean * Math.min(1, view.speed / 2), 'YXZ')
     }
     for (const [i, set] of shoeKit.entries())
       for (const { body, sign, shin, thigh } of set) {
@@ -669,7 +693,11 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     const poling =
       !!view && stay.gear === 'ski' && !stay.tool && !acting && !s.held && !s.lamp && deckHeight(view.x, view.z) === undefined
     const steering = onKick && !stay.tool && !acting && !s.held && !s.lamp
-    rig.visible = !!view && !grasp && (!!stay.tool || poling || steering) && !stay.meal && !photo && view.mode === 'walk'
+    balls.update(stay.snowballs, alpha)
+    const { formed, forming, arm } = stay.snowballs
+    const lobbing = !!view && !stay.tool && !acting && !s.held && (forming || formed > 0 || arm > 0)
+    snowball.visible = lobbing && formed > 0
+    rig.visible = !!view && !grasp && (!!stay.tool || poling || steering || lobbing) && !stay.meal && !photo && view.mode === 'walk'
     for (const { pole } of poles) pole.visible = poling
     if (!rig.visible || !view) return places
     // Past a glance down the arms follow the eyes, elbows out of the frame.
@@ -677,6 +705,26 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     if (poling) {
       tool.visible = axe.visible = false
       skiing(view, dt)
+      return places
+    }
+    if (lobbing) {
+      tool.visible = axe.visible = false
+      for (const { pole } of poles) pole.visible = false
+      // Pressed between both palms, then ready beside the shoulder.
+      const cup = 1 - smooth(0.7, 1, formed),
+        pat = forming ? Math.abs(Math.sin(formed * pressing * 14)) : 0
+      const u = arm ? 1 - arm / throwing : 0,
+        back = smooth(0, 0.12, u) * (1 - smooth(0.12, 0.42, u)),
+        out = smooth(0.12, 0.42, u) * (1 - smooth(0.55, 1, u))
+      const x = arm ? 0.34 - 0.2 * out : 0.02 * cup + 0.33 * (1 - cup),
+        y = arm ? -0.3 + 0.24 * back + 0.12 * out - 0.4 * smooth(0.6, 1, u) : -0.36 - 0.05 * (1 - cup) + 0.02 * pat,
+        z = arm ? -0.62 + 0.3 * back - 0.42 * out : -0.68
+      grip.right.elbowOffset.set(0.04, 0, 0)
+      grip.left.elbowOffset.set(-0.04, 0, 0)
+      grip.right.hold([x + 0.085 + 0.02 * pat, y - 0.035, z + 0.03], [0.5 - 0.9 * out, 0.35 * cup, 0.55 * cup + 0.2], arm > 0 && u > 0.2 ? 0.75 : 0.42)
+      if (cup > 0.01) grip.left.hold([x - 0.085 - 0.02 * pat - 0.4 * (1 - cup), y - 0.035 - 0.35 * (1 - cup), z + 0.03], [0.5, -0.35, -0.75], 0.42)
+      snowball.position.set(x, y + 0.045, z - 0.03)
+      snowball.scale.setScalar(0.45 + 0.55 * Math.min(1, formed * 1.3))
       return places
     }
     if (steering) {

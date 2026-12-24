@@ -74,7 +74,7 @@ try {
     [0, 0],
     'released stick',
   )
-  assert.deepEqual(await verbs(), ['Springen'], 'only what makes sense while walking')
+  assert.deepEqual(await verbs(), ['Springen', 'Schneeball'], 'only what makes sense while walking')
 
   // Lantern, equipment and photo sit behind one button.
   const extra = async (key) => {

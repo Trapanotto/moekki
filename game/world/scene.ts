@@ -63,6 +63,7 @@ export type View = {
   vx?: number
   vz?: number
   turnRate?: number
+  lean?: number
   fade?: number
   // How firmly both hands hold the rails of the bathing ladder.
   climb?: number
@@ -469,6 +470,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     ...tracks,
     ripple: (x: number, z: number, t: number, strength: number) => sky.disturbances.add(x, z, t, strength),
     grounds,
+    scene,
     stats: () => ({ ...renderer.info.render, ...renderer.info.memory }),
   }
 }

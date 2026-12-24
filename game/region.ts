@@ -307,7 +307,18 @@ export const lanes: XZ[][] = [
     [73, 18],
     [72, 11.5],
   ],
+  // To the graves beside the church.
+  [
+    [231.4, 37.4],
+    [232.2, 31],
+    [233, 26.8],
+    [235.8, 25.4],
+    [245.2, 25.4],
+  ],
 ]
+// The churchyard north of the church, with its gate towards the village.
+export const yard = { x0: 235.8, x1: 248.6, z0: 18.4, z1: 32.4, aisle: 25.4 }
+export const lychgate = { x: yard.x0, z: yard.aisle, half: 0.95 }
 // Trodden and ploughed ground in front of houses.
 const squares = [
   { x: 206, z: 47, r: 6.5 },

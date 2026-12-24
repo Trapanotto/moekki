@@ -3,6 +3,7 @@
 // the visitor and the tests all read the same plan.
 import type { Box, FocusTarget, Grounds, Point } from './grounds.ts'
 import { facing, houses, sill, tower, visits, type House } from './village.ts'
+import { lights } from './graveyard.ts'
 import type { XZ } from './region.ts'
 
 export const thick = 0.16
@@ -473,6 +474,27 @@ export const street: Passer[] = [
       'Joulupukki · „Onko täällä kilttejä lapsia? Gibt es hier brave Kinder?“',
       'Joulupukki · „Vom Korvatunturi bis hierher sind es zwei Tage. Die Rentiere ruhen sich am Waldrand aus.“',
       'Joulupukki · „Zwölf Häuser noch. Und in jedem steht ein Teller Brei.“',
+    ],
+  },
+  {
+    name: 'Eeva',
+    look: { build: 'woman', hair: 'hat', tint: '#c9c4ba', ...wool('#3c4a44', '#d9cdb2', '#26272c'), wear: 'coat' },
+    path: [[244.9, 24.7]],
+    yaw: 1.42,
+    lines: [
+      'Eeva · „An Heiligabend kommen wir zuerst hierher. Gegessen wird danach.“',
+      'Eeva · „Der große Stein ist für die, die anderswo liegen. Meine Großeltern sind in Viipuri geblieben.“',
+      'Eeva · „Nimm ruhig eine Kerze aus dem Korb. Hier fragt niemand, für wen.“',
+    ],
+  },
+  {
+    name: 'Oona',
+    look: { build: 'child', hair: 'hat', tint: '#a8763f', ...wool('#a33b52', '#f3e8d2', '#2c3550'), wear: 'coat' },
+    path: [[244.85, 26.15]],
+    yaw: 1.7,
+    lines: [
+      'Oona · „Ich habe alle Kerzen gezählt! Es sind ' + lights + '. Mummo sagt, das stimmt.“',
+      'Oona · „Man muss leise sein. Aber traurig muss man nicht sein, sagt Mummo.“',
     ],
   },
 ]

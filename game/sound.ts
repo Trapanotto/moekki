@@ -546,7 +546,7 @@ export class Soundscape {
     this.play('pour', gain, variation() * (water ? 1.12 : 1.49), 0, pan, 6400, water ? 0.44 : 0.21)
     this.play('water', gain * 0.61, variation() * 1.44, 0.075, pan * 0.92, water ? 4800 : 3200, 0.34)
   }
-  detail(id: string, item?: Slot | boolean) {
+  detail(id: string, item?: Slot | boolean | number) {
     if (this.muted) return
     const play = (
       key: Recording,
@@ -632,6 +632,22 @@ export class Soundscape {
         play('pour', 0.31, 0.133, 1.21, 5300, 0.73)
         play('cup', 0.101, 0.744, 0.76)
         break
+      case 'ring':
+        // A thumb bell strikes twice, once each way.
+        for (const [i, start] of [0, 0.11, 0.42, 0.53].entries()) play('clink', 0.15 - 0.02 * i, start, 2.35 + 0.06 * (i % 2), 11000, 0.9, 0.12)
+        break
+      case 'press':
+        for (const start of [0, 0.22, 0.45]) play('snow1', 0.13, start, 1.5 + start * 0.5, 4200, 0.4, 0.05)
+        break
+      case 'throw':
+        play('puff', 0.11, 0, 1.9, 3800, 0.35, 0.18)
+        break
+      case 'splat': {
+        const loud = typeof item === 'number' ? item : 1
+        play('snow2', 0.42 * loud, 0, 1.3, 1500 + 5200 * loud, 0.3)
+        play('puff', 0.3 * loud, 0.01, 0.72, 2300, 0.45)
+        break
+      }
       case 'lumi':
         if (item) play('clink', 0.04, 0, 1.5, 5200, 0.3)
         else for (const start of [0, 0.19, 0.36, 0.55]) play('puff', 0.085, start, 0.8 + start * 0.3, 2900, 0.5)

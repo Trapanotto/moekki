@@ -1,5 +1,6 @@
 import {
   BufferAttribute,
+  Color,
   Group,
   ConeGeometry,
   Geometry,
@@ -30,10 +31,12 @@ import {
   type House,
 } from '../village.ts'
 import type { Weather } from '../weather.ts'
-import { figure, type Figure } from './figure.ts'
+import { figure, type Figure, type Pause } from './figure.ts'
 import { parcels, shelves } from './freight.ts'
 import { vapor } from './hearth.ts'
 import { interiors, type Opening } from './interior.ts'
+import { memorial, settleGraves } from '../graveyard.ts'
+import { graveyard } from './graveyard.ts'
 import { kickSled, lacquer } from './kicksled.ts'
 import { lodging } from './lodging.ts'
 import { Batch, glow, half, light, painted, sequence, tau, type Mat, type Palette } from './kit.ts'
@@ -223,7 +226,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
   })
   weathered.wrapS = weathered.wrapT = p.snow.map!.wrapS
   const shade = (color: string) =>
-    new SurfaceMaterial({ color, map: weathered, bumpMap: p.light.map, bumpScale: 0.012, roughness: 0.82 })
+    new SurfaceMaterial({ color, map: weathered, bumpMap: weathered, bumpScale: 0.0035, roughness: 0.82 })
   const coats: Record<Coat, Mat> = {
     red: shade('#7d2a20'),
     ochre: shade('#c08f45'),
@@ -526,7 +529,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     set(b, c, x, y, z, yaw)
     const s = Math.abs(Math.sin(yaw)),
       q = Math.abs(Math.cos(yaw))
-    grounds.scatter(x, z, 1.8 * q + 4.3 * s, 1.8 * s + 4.3 * q)
+    grounds.scatter(x, z, 1.8 * q + 4.3 * s, 1.8 * s + 4.3 * q).tall = 1.5
   }
 
   const quarters = [new Batch(), new Batch(), new Batch(), new Batch(), new Batch()]
@@ -535,7 +538,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
   for (const { x, z, yaw, paint } of cars) car(quarter(x, z), x, snow(x, z) - 0.1, z, yaw, paint)
 
   // Street lamps on wooden poles, with a small cap of snow.
-  const bulbs = lamps.map(([x, z]) => {
+  const bulbs: { x: number; y: number; z: number; halo: ReturnType<typeof glow>; power?: number }[] = lamps.map(([x, z]) => {
     const b = quarter(x, z),
       y = snow(x, z)
     const village = x > 149,
@@ -648,7 +651,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     const [tail, tip] = [0.5, -1.25].map((k) => snow(x + Math.sin(turn) * k, z + Math.cos(turn) * k))
     set(quarter(x, z), sled, x, tail + ((tip - tail) * 0.5) / 1.75 + 0.004, z, turn, Math.atan((tip - tail) / 1.75))
     const across = Math.abs(Math.sin(turn)) > 0.7
-    grounds.scatter(x - Math.sin(turn) * 0.45, z - Math.cos(turn) * 0.45, across ? 2 : 0.5, across ? 0.5 : 2)
+    grounds.scatter(x - Math.sin(turn) * 0.45, z - Math.cos(turn) * 0.45, across ? 2 : 0.5, across ? 0.5 : 2).tall = 0.7
   }
   // Picket fences along two gardens.
   for (const [x0, x1, z] of [
@@ -665,7 +668,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     const y = snow((x0 + x1) / 2, z)
     for (const h of [0.25, 0.7]) b.box(trim, (x0 + x1) / 2, y + h, z + 0.03, x1 - x0 + 0.1, 0.07, 0.035)
     b.board(p.snow, (x0 + x1) / 2, y + 0.93, z, x1 - x0 + 0.1, 0.075, 0.08, 0.03)
-    grounds.scatter((x0 + x1) / 2, z, x1 - x0, 0.14)
+    grounds.scatter((x0 + x1) / 2, z, x1 - x0, 0.14).tall = 1
   }
   // Strings of light on the tree in the square.
   {
@@ -685,6 +688,10 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     glow(scene, x, y + h * 0.45, z, 7, 0.2, 0xffa64a)
     bulbs.push({ x: x, y: y + 2.4, z: z - 2.6, halo: glow(scene, x, y + h * 1.03, z, 1.6, 0.5, 0xffd07a) })
   }
+  settleGraves(grounds)
+  const candles = graveyard(scene, p, set)
+  // One real light among the offerings, the rest is painted on the snow.
+  bulbs.push({ x: memorial.x - 0.85, y: snow(memorial.x, memorial.z) + 0.34, z: memorial.z, halo: glow(scene, 0, -50, 0, 0.1, 0), power: 0.16 })
   // Behind the forest nobody sees the farms and the village.
   const parts = quarters.map((b) => b.finish(scene, false))
   const sights = [
@@ -705,11 +712,27 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       return { h, puff: vapor(scene, [h.x + cx * Math.cos(a) + cz * Math.sin(a), y, h.z - cx * Math.sin(a) + cz * Math.cos(a)], 1.9, 0.9) }
     })
   // People and rooms are made while the visitor walks up, a little per frame.
-  const jobs: { x: number; z: number; work: Generator<void, void> }[] = []
-  function* settle(look: Look, pose: Pose, seat: number, place: (f: Figure) => void): Generator<void, void> {
+  const jobs: { x: number; z: number; first?: boolean; work: Generator<Pause, void> }[] = []
+  function* settle(look: Look, pose: Pose, seat: number, place: (f: Figure) => void): Generator<Pause, void> {
     place(yield* figure(look, pose, seat))
   }
-  const passers = street.map((person, i) => ({ person, i, figure: undefined as Figure | undefined, x: person.path[0][0], z: person.path[0][1], leg: 1, yaw: person.yaw ?? 0, stride: 0, pace: 0, out: !person.hours, box: person.box ? { x: 0, z: 0, w: 0, d: 0 } : undefined }))
+  const underfoot = new PlaneGeometry(1, 1)
+  underfoot.applyMatrix4(new Matrix4().makeRotationFromEuler(new Euler(-Math.PI / 2, 0, 0)))
+  const dusk = new UnlitMaterial({
+    map: painted(64, 64, (c) => {
+      const g = c.createRadialGradient(32, 32, 0, 32, 32, 32)
+      g.addColorStop(0, 'rgba(255,255,255,1)')
+      g.addColorStop(0.35, 'rgba(255,255,255,.62)')
+      g.addColorStop(1, 'rgba(255,255,255,0)')
+      c.fillStyle = g
+      c.fillRect(0, 0, 64, 64)
+    }),
+    color: new Color(0.012, 0.018, 0.04),
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+  })
+  const passers = street.map((person, i) => ({ person, i, figure: undefined as Figure | undefined, x: person.path[0][0], z: person.path[0][1], leg: 1, yaw: person.yaw ?? 0, stride: 0, pace: 0, out: false, placed: false, shadow: undefined as Mesh | undefined, box: person.box ? { x: 0, z: 0, w: 0, d: 0 } : undefined }))
   for (const q of passers) {
     grounds.add(q.x, q.z, 0.4, 0.4)
     q.box = grounds.solids.at(-1)
@@ -793,26 +816,36 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       }
     }
     // The people outside: some look at the tree, one walks the street.
-    if (x > 118 && !invited) {
+    if (x > 104 && !invited) {
       invited = true
       for (const q of passers)
         jobs.push({
           x: q.x,
           z: q.z,
+          first: q.person.look.sack,
           work: settle(q.person.look, 'stand', 0, (f) => {
             q.figure = f
+            q.shadow = new Mesh(underfoot, dusk)
+            q.shadow.renderOrder = 1
+            f.root.add(q.shadow)
             scene.add(f.root)
           }),
         })
     }
     crate.visible = freight.now.crate === Step.done
     for (const q of passers) {
-      if (!q.figure) continue
+      if (!q.figure) {
+        // Nobody can talk to a person who is not drawn yet.
+        streetTargets[q.i].pos[1] = -50
+        if (q.box) q.box.w = q.box.d = -1
+        continue
+      }
       // Some are only out at certain hours. Nobody vanishes before one's eyes.
       const { hours } = q.person
       const { local } = weather.light
       const due = !hours || (local >= hours[0] && local < hours[1])
-      if (due !== q.out && Math.hypot(q.x - x, q.z - z) > 45) q.out = due
+      if (due !== q.out && (!q.placed || Math.hypot(q.x - x, q.z - z) > 45)) q.out = due
+      q.placed = true
       if (!q.out) {
         q.figure.root.visible = false
         streetTargets[q.i].pos[1] = -50
@@ -841,6 +874,13 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       const ground = snow(q.x, q.z)
       q.figure.root.position.set(q.x, ground - 0.02, q.z)
       q.figure.root.rotation.y = q.yaw
+      // The soft shade under the feet lies on the slope of the snow.
+      const ex = (snow(q.x + 0.3, q.z) - snow(q.x - 0.3, q.z)) / 0.6,
+        ez = (snow(q.x, q.z + 0.3) - snow(q.x, q.z - 0.3)) / 0.6
+      const s = Math.sin(q.yaw),
+        c = Math.cos(q.yaw)
+      q.shadow!.rotation.set(-Math.atan(ex * s + ez * c), 0, Math.atan(ex * c - ez * s))
+      q.shadow!.position.y = 0.035
       const pos = streetTargets[q.i].pos
       const tall = 1.62 * q.figure.root.scale.x
       pos[0] = q.x
@@ -854,15 +894,26 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     // Whoever is closest comes first. Two milliseconds of a frame are
     // enough for the modeller, some more right in front of the house.
     if (!jobs.length) return
-    const away = (j: (typeof jobs)[0]) => Math.hypot(j.x - x, j.z - z)
-    const next = jobs.reduce((a, b) => (away(b) < away(a) ? b : a))
+    // Joulupukki goes ahead of everybody else in the street.
+    const away = (j: (typeof jobs)[0]) => Math.hypot(j.x - x, j.z - z) - (j.first ? 40 : 0)
+    const line = jobs.length > 1 ? [...jobs].sort((a, b) => away(a) - away(b)) : jobs
     const start = performance.now()
-    const budget = away(next) < 16 ? 6 : 2
-    while (performance.now() - start < budget)
-      if (next.work.next().done) {
+    const budget = away(line[0]) < 16 ? 6 : 2
+    let next = line[0],
+      turn = 0
+    while (performance.now() - start < budget) {
+      const step = next.work.next()
+      // While the second thread still counts, somebody else may go on.
+      if (!step.done && step.value === 'wait') {
+        if (++turn > 2 || !line[turn]) break
+        next = line[turn]
+        continue
+      }
+      if (step.done) {
         jobs.splice(jobs.indexOf(next), 1)
         break
       }
+    }
   }
   // Three lights walk along with the visitor from lamp to lamp.
   const pool = [0, 1, 2].map(() => light(scene, 0, -50, 0, 0, 13, 0xffa85c))
@@ -873,13 +924,14 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     const { blue, peach } = weather.light
     const night = 1 - 0.72 * blue - 0.2 * peach
     glass.forEach((m, k) => (k === 3 ? Object.assign(m.color, { r: 0.5 + blue, g: 0.5 + blue, b: 0.55 + blue }) : Object.assign(m.color, { r: 1.55, g: 1.42, b: 1.25 })))
+    candles(t, x, z, night)
     const near = bulbs.map((b) => ({ b, d: Math.hypot(b.x - x, b.z - z) })).sort((a, b) => a.d - b.d)
     // Each lamp fades out before another one takes its place.
     const edge = near[3].d
     pool.forEach((l, i) => {
       const { b, d } = near[i]
       l.position.set(b.x, b.y, b.z)
-      l.intensity = 26 * night * ease((Math.min(edge, 60) - d) / 7)
+      l.intensity = 26 * (b.power ?? 1) * night * ease((Math.min(edge, 60) - d) / 7)
     })
     for (const { halo } of bulbs) halo.material.opacity = 0.18 + 0.4 * night
     for (const { h, puff } of smoke) {

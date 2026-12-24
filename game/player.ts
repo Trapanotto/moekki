@@ -3,7 +3,7 @@ import { contact, duration, smooth, type Gesture } from './gesture.ts'
 import { CameraSpring } from './camera.ts'
 import { gait } from './thumbs.ts'
 import { Snowmobile } from './snowmobile.ts'
-import { pathDistance, roadDistance, coast, cove, forestCabin, inReach, isBoardwalk, isleRadius, landing, navigable, docked, eastBerth, atEast, openWater, waterLimit, northLimit } from './region.ts'
+import { pathDistance, ploughed, roadDistance, coast, cove, forestCabin, inReach, isBoardwalk, isleRadius, landing, navigable, docked, eastBerth, atEast, openWater, waterLimit, northLimit } from './region.ts'
 import { Fishing, type FishingEvent } from './fishing.ts'
 import {
   commit,
@@ -45,7 +45,7 @@ const strideSpeed: Record<TravelMode, number> = { foot: 1, ski: 2, shoe: 0.88, k
 // Off the paths boots sink in, snowshoes carry. The yard is trodden.
 export function deepSnow(x: number, z: number) {
   if (z < -40 || deckHeight(x, z) !== undefined) return 0
-  return clamp((Math.hypot(x, z) - 17) / 7, 0, 1) * clamp((pathDistance(x, z) - 1.7) / 2.2, 0, 1)
+  return clamp((Math.hypot(x, z) - 17) / 7, 0, 1) * clamp((Math.min(pathDistance(x, z), ploughed(x, z)) - 1.7) / 2.2, 0, 1)
 }
 export type Berth = 'home' | 'isle' | 'east'
 const seatAngles = {
@@ -105,6 +105,10 @@ export class Player {
   }
   pace = 1
   travelMode: TravelMode = 'foot'
+  // One steps onto the runners and looks at the bar for a moment.
+  stepOn() {
+    this.mounting = 0.9
+  }
   get travel(): TravelMode {
     const { mode, x, z } = this.view
     return mode === 'walk' && deckHeight(x, z) === undefined ? this.travelMode : 'foot'
@@ -168,6 +172,10 @@ export class Player {
   private ax = 0
   private az = 0
   private yawInput = 0
+  // How far the rider leans into a turn of the kick sled, right is positive.
+  private lean = 0
+  // Seconds the gaze still takes to settle on the bar after stepping on.
+  private mounting = 0
   private turnRate = 0
   private vx = 0
   private vz = 0
@@ -246,7 +254,7 @@ export class Player {
   stop() {
     this.keys.clear()
     this.rise = this.turn = this.tilt = 0
-    this.ax = this.az = this.yawInput = this.turnRate = 0
+    this.ax = this.az = this.yawInput = this.turnRate = this.lean = 0
     this.vx = this.vz = this.lift = this.swayX = this.swayZ = this.incline = 0
     this.sampleTime = 0
     this.vertical.reset()
@@ -471,6 +479,7 @@ export class Player {
       vx: blend(prev.vx, this.vx),
       vz: blend(prev.vz, this.vz),
       turnRate: blend(prev.turnRate, this.turnRate),
+      lean: this.lean,
       stride: Math.PI * blend(this.lastPhase, cycle + (cycle < this.lastPhase ? 2 : 0)),
       yaw,
       pitch: v.pitch + (1 - alpha) * this.tilt,
@@ -985,7 +994,7 @@ export class Player {
     // On the snowmobile the stick only steers. Its throttle is a button.
     // The legs wait until the sleeper is out of bed.
     const up = Number(!this.rising)
-    const h = up * clamp(k('KeyD') - k('KeyA') + this.stick.x, -1, 1),
+    let h = up * clamp(k('KeyD') - k('KeyA') + this.stick.x, -1, 1),
       f = up * clamp(k('KeyW') - k('KeyS') + (v.mode === 'ride' ? 0 : this.stick.y), -1, 1)
     if (v.mode === 'ride') {
       const m = this.sled.pose
@@ -1048,6 +1057,24 @@ export class Player {
       v.y = approach(v.y, y - lean * 0.2, ease, dt)
       return
     }
+    const kicking = this.travel === 'kick'
+    // A and D turn the bar of the kick sled. It needs some way on to answer.
+    this.lean = approach(this.lean, kicking && !this.aloft ? h : 0, 6, dt)
+    if (kicking && Math.abs(this.lean) > 0.004) {
+      const way = -(Math.sin(v.yaw) * this.vx + Math.cos(v.yaw) * this.vz)
+      const swing = this.lean * dt * (way < -0.1 ? -0.7 : 0.35 + 1.05 * smooth(0.2, 2.2, way) - 0.35 * smooth(4, 8, way))
+      v.yaw -= swing
+      this.turn += swing
+    }
+    if (kicking) h = 0
+    if (this.mounting > 0) {
+      this.mounting = kicking ? Math.max(0, this.mounting - dt) : 0
+      if (v.pitch > -0.17) {
+        const down = (v.pitch + 0.17) * (1 - Math.exp(-dt * 5))
+        v.pitch -= down
+        this.tilt += down
+      }
+    }
     const len = Math.hypot(f, h)
     const { walk: ease, run: rush } = gait(push || 1)
     const fast = k('ShiftLeft') || k('ShiftRight') || (push ? rush : 0)
@@ -1056,7 +1083,6 @@ export class Player {
     const travel = this.travel
     // The kick sled needs a ploughed road. On trodden snow it still runs, in
     // the deep the runners sink in.
-    const kicking = travel === 'kick'
     const skiing = travel === 'ski' || kicking
     const deep = travel === 'ski' ? 0 : deepSnow(v.x, v.z)
     const rough = kicking ? clamp(roadDistance(v.x, v.z) / 1.6, 0, 1) : 0
@@ -1197,7 +1223,7 @@ export class Player {
       const heel = angle * 2 + 0.75
       const compression =
         -0.904 * Math.cos(heel) - 0.096 * Math.cos(2 * heel - 0.24) + 0.031 * Math.sin(angle)
-      this.lift = this.vertical.track(compression * (0.0138 + 0.005 * run) * load * (skiing ? 0.36 : 1), dt)
+      this.lift = this.vertical.track(compression * (0.0138 + 0.005 * run) * load * (kicking ? 1.1 : skiing ? 0.36 : 1), dt)
       const shift =
         (Math.sin(angle + 0.674) + 0.05 * Math.sin(3 * angle + 0.2)) * (1 - 0.72 * transverse * transverse)
       const offset = shift * (0.0134 + 0.003 * run) * load * (skiing ? 1.22 : 1)

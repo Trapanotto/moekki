@@ -105,7 +105,7 @@ export function shoulderCamera() {
     // The trunk shifts toward the planted foot. During a sideways step
     // most of that transfer already happens along the direction of travel.
     const weight = (0.0066 + 0.0035 * running) * (1 - 0.64 * side * side) * Math.sin(stride + 0.31)
-    const steering = (0.012 + 0.005 * running) * turn * Math.tanh(1.6 * forward) - 0.0088 * side
+    const steering = -0.022 * (view.lean ?? 0) + (0.012 + 0.005 * running) * turn * Math.tanh(1.6 * forward) - 0.0088 * side
     const roll = bank.track(walking * (steering + weight), dt)
     const lag = chest.track(forward, dt) - neck.track(forward, dt)
     const extension = pace.track(view.sprint ?? 0, dt)

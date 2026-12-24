@@ -9,7 +9,9 @@ import { until, winter } from './almanac.ts'
 import { Props, body, bounds, slotOf, type Contact } from './physics.ts'
 import { type Ledger, carry, freight, job, later, restoreLedger } from './errands.ts'
 import { lumiFull, lumiLit } from './lumi.ts'
+import { lights, places, vigil, vigilTarget } from './graveyard.ts'
 import { BootSnow } from './thaw.ts'
+import { Snowballs } from './snowball.ts'
 export const memories = {
   stir: 'Am Herd den Kochlöffel geschwungen',
   sleep: 'Morgendämmerung am See',
@@ -54,6 +56,8 @@ export const memories = {
   socks: 'Doppelt gestrickte Fersen für Helmi',
   crate: 'Ein Paket vor der Tür des Leuchtturms',
   pair: 'Wollsocken von Kaisa',
+  vigil: 'Eine Kerze auf dem Friedhof von Koskela',
+  snowball: 'Eine Schneeballschlacht mit Niilo',
 }
 type Note = keyof typeof memories
 const farmhands: Note[] = ['niemela', 'aho', 'rantala']
@@ -79,6 +83,7 @@ export const points: FocusTarget[] = [
   { id: 'rack', pos: [2.842, 0.9, -1.78], half: [0.37, 0.37, 0.2] },
   { id: 'beacon', pos: [signal.x, isleSnow(signal.x, signal.z) + 1.25, signal.z + 1.28], half: [0.36, 0.8, 0.1] },
   { id: 'logbook', pos: [signal.x + 0.62, isleSnow(signal.x, signal.z) + 1.3, signal.z + 1.19], half: [0.24, 0.24, 0.13] },
+  vigilTarget,
   ...visits,
 ]
 // What the thermometer and the stove promise for the night.
@@ -154,6 +159,18 @@ export class Stay {
   records = freshRecords()
   // Favours for the village and how far each of them has come.
   errands: Ledger = {}
+  snowballs = new Snowballs()
+  // Candles brought to the churchyard, one row at most.
+  vigil = 0
+  remind() {
+    if (this.vigil >= places.length) return 'Sechs kleine Flammen stehen nebeneinander. Der Wind geht über die Mauer hinweg.'
+    this.vigil++
+    this.remember('vigil')
+    vigil.now = this.vigil
+    return this.vigil === 1
+      ? 'Eine Kerze für alle, die anderswo liegen. Die Flamme steht ganz still im Frost.'
+      : ['Noch eine, für jemanden von zu Hause.', 'Eine für die, an die heute keiner denkt.'][this.vigil % 2] + ' Jetzt brennen hier ' + (lights + this.vigil) + ' Lichter.'
+  }
   // Seconds left of the current meal. Hands are busy with the spoon.
   meal = 0
   served = 0
@@ -188,8 +205,8 @@ export class Stay {
     if (!this.notes.includes(k)) this.notes.push(k)
   }
   serialize() {
-    const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands } = this
-    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, swing: true, bath: true }
+    const { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, vigil } = this
+    return { drawer, cupboard, door, anchor, gear, tool, boat, placed, dish, simmer, notes, records, glovesOff, lag, lumi, errands, vigil, swing: true, bath: true }
   }
   static restore(raw: unknown, s: Evening) {
     const a = new Stay()
@@ -198,6 +215,7 @@ export class Stay {
     for (const k of ['drawer', 'cupboard', 'door', 'glovesOff'] as const) a[k] = x[k] === true
     a.records = restoreRecords(x.records)
     a.errands = restoreLedger(x.errands)
+    if (typeof x.vigil === 'number' && Number.isInteger(x.vigil) && x.vigil >= 0 && x.vigil <= places.length) a.vigil = x.vigil
     if (valid(x.lag, s.seconds) && x.lag > 0) a.lag = x.lag
     if (Number.isInteger(x.lumi) && valid(x.lumi, lumiLit)) a.lumi = Math.max(1, x.lumi)
     if (x.gear === 'ski' || x.gear === 'shoe' || x.gear === 'kick') a.gear = x.gear
@@ -301,6 +319,8 @@ export class Stay {
         return this.door ? 'Kaarna schließen' : 'Kaarna öffnen'
       case 'beacon':
         return 'Leuchtturm öffnen'
+      case 'vigil':
+        return this.vigil < places.length ? 'Eine Kerze anzünden' : 'Innehalten'
       case 'logbook':
         return this.signedToday ? 'Im Leuchtturmbuch lesen' : 'Ins Leuchtturmbuch schreiben'
       case 'hutbook':
@@ -341,6 +361,7 @@ export class Stay {
   doors(x: number, z: number, dt: number): 'open' | 'shut' | undefined {
     this.inside = houseAt(x, z)?.house.id
     freight.now = this.errands
+    vigil.now = this.vigil
     this.hymn = this.inside === 'church' ? Math.max(0, this.hymn - dt) : 0
     chat.hymn = this.hymn > 0
     if (this.awaited && (this.awaited.left -= dt) <= 0) {
@@ -401,6 +422,10 @@ export class Stay {
   // Dry wool after the lake.
   get woollen() {
     return this.errands.pair === 3
+  }
+  // Somebody turns to the player for a moment.
+  address(id: string) {
+    Object.assign(chat, { id, left: 3 })
   }
   private told = new Set<string>()
   private sayings: Record<string, number> = {}

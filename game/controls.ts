@@ -5,7 +5,7 @@ const actions: Record<string, string> = {
   D: 'Rechts',
   E: 'Benutzen',
   Q: 'Abbrechen',
-  F: 'Trinken',
+  F: 'Trinken, Schneeball',
   L: 'Laterne',
   R: 'Angeln',
   I: 'Rucksack',
