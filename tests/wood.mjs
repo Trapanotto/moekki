@@ -54,7 +54,10 @@ try {
       p.view.yaw = Math.atan2(p.view.x - x, p.view.z - z)
     })
     await press('e')
-    await page.waitForFunction(() => !window.inspectGame.stay.chopping)
+    // Both arms carry a round before the axe swings again.
+    await page.waitForFunction(
+      () => !window.inspectGame.stay.chopping && !window.inspectGame.world.timber.lifts.length,
+    )
   }
   assert.equal((await state()).load, 2, 'rounds go onto the snowmobile')
   assert.equal((await state()).wood, 0)

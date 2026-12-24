@@ -214,12 +214,15 @@ export function lumber(scene: Scene, p: Palette, timber: Timber, needles: Textur
     offset.makeTranslation(0, (t.y - hinge) * (1 - down), 0)
     t.pose(placed.multiply(lean, offset))
   }
+  const logs = [bark, birch, ends]
+  let resting = [0, 0, 0],
+    flying = false
   let key = '',
     active = new Set<Cut>()
   return {
     // Returns true while a tree in the yard's shadow map is moving.
     update(time: number) {
-      const now = timber.cuts.map((c) => c.stage[0] + c.hits + c.lying.join('')).join() + (timber.lifts.length ? time : '')
+      const now = timber.cuts.map((c) => c.stage[0] + c.hits + c.lying.join('')).join()
       const changed = now !== key
       let shadow = false
       const next = new Set<Cut>()
@@ -240,8 +243,15 @@ export function lumber(scene: Scene, p: Palette, timber: Timber, needles: Textur
         key = now
         for (const mesh of all) mesh.count = 0
         for (const c of timber.cuts) stage(c)
-        for (const l of timber.lifts) length(l.trunk, l.yaw, l.piece, l)
         for (const mesh of all) mesh.instanceMatrix.needsUpdate = true
+        resting = logs.map((mesh) => mesh.count)
+      }
+      // Only the round in the air is placed anew in every frame.
+      if (timber.lifts.length || flying) {
+        logs.forEach((mesh, i) => (mesh.count = resting[i]))
+        for (const l of timber.lifts) length(l.trunk, l.yaw, l.piece, l)
+        for (const mesh of logs) mesh.instanceMatrix.needsUpdate = true
+        flying = timber.lifts.length > 0
       }
       return shadow
     },

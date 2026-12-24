@@ -630,9 +630,18 @@ export function heavens(scene: Scene, sky: Texture) {
       /*display*/
     }`,
   })
-  const snowfall = new Points(snowGeo, flakesMaterial)
-  snowfall.frustumCulled = false
-  scene.add(snowfall)
+  // The driven flakes are a draw of their own, left out in calm weather.
+  const [, driven] = [
+    [0, 23200],
+    [23200, 14000],
+  ].map(([start, count]) => {
+    const part = new Geometry().setAttribute('position', snowGeo.attributes.position)
+    part.addGroup(start, count, 0)
+    const flakes = new Points(part, [flakesMaterial])
+    flakes.frustumCulled = false
+    scene.add(flakes)
+    return flakes
+  })
   return {
     disturbances,
     reflections: water.reflections,
@@ -649,6 +658,7 @@ export function heavens(scene: Scene, sky: Texture) {
       boat.value.set(...(hull ?? ([-10.25, -12.74, 0] as Point)), speed)
       activity.value = (watch ? 1.45 : 1) + 0.18 * Math.sin(t * 0.065) + 0.07 * Math.sin(t * 0.17)
       density.value = weather.density
+      driven.visible = weather.density > 1 && weather.wind > 2.2
     },
   }
 }

@@ -2,11 +2,13 @@ import { glassLight } from './contactLight.ts'
 import { glints } from './glints.ts'
 import {
   DoubleSide,
+  Euler,
   Float32BufferAttribute,
   Geometry,
   Group,
   Mesh,
   PlaneGeometry,
+  Quaternion,
   ShaderMaterial,
   SurfaceMaterial,
   TorusGeometry,
@@ -646,6 +648,9 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
     }
   }
 
+  const rodGrip = [0, 1].map(() => ({ point: new Vector3(), turn: new Quaternion() }))
+  const reachFor = new Vector3(),
+    cupped = new Quaternion()
   return (game: Fishing, time: number, view: View) => {
     water.visible = rig.visible = game.active && (view.mode === 'pier' || view.mode === 'jetty')
     if (!rig.visible) return
@@ -708,6 +713,8 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
       bend(load, tip)
       reel.rotation.x = tau * (smooth(0.39, 0.97, cast) * 3 - smooth(0.05, 0.86, take) * 4 - 9 * (1 - game.line))
       right.hold(base.position.toArray(), [angle, yaw, roll])
+      rodGrip[1].point.copy(base.position)
+      rodGrip[1].turn.fromEuler(new Euler(angle, yaw, roll, 'YXZ'))
       const reach = smooth(0.74, 1, cast) * (1 - smooth(0.59, 0.793, take))
       reel.localToWorld(grip.set(-0.076, 0.045, 0))
       rig.worldToLocal(grip).lerp(target.set(-0.216, -0.44, -0.276), 1 - reach)
@@ -715,6 +722,8 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
       // between the thumb and the crooked index finger.
       grip.x -= 0.021
       left.hold(grip.toArray(), [0.45, 0.15, -0.8], 0.6 * (1 - reach), 0, 0, 1, 'knob', 0.95)
+      rodGrip[0].point.copy(grip)
+      rodGrip[0].turn.fromEuler(new Euler(0.45, 0.15, -0.8, 'YXZ'))
 
       // Flight starts at the moving tip. Once the float has landed it rides
       // the surface in lake coordinates, independent of the player's eyes.
@@ -764,21 +773,25 @@ export function fishingGear(scene: Scene, camera: PerspectiveCamera, p: Palette)
     const y = -0.036 - 0.35 * (1 - lift) + sway - extend * 0.116 - pack * 0.43
     const zHand = -depth - 0.343 * extend + pack * 0.065
     const separate = smooth(0.44, 0.98, release)
+    // The hands let go of the sinking rod one after the other for the fish.
     for (const s of [-1, 1]) {
-      // The rod is still in the hands while the fish breaks the surface.
-      if (!lift) break
+      const over = phase === 'reel' ? smooth(s < 0 ? 0.56 : 0.62, s < 0 ? 0.74 : 0.8, take) : 1
+      if (!over) continue
       const hand = s < 0 ? left : right
       const palm = s * 0.044 - 0.016
       const below = 0.001 * contourAt(game.kind, palm * 1000, 2)
-      hand.hold(
-        [
-          scale * palm + s * 0.11 * separate,
-          y + scale * below + 0.004 - 0.43 * smooth(0.77, 1.56, release),
-          zHand + 0.015,
-        ],
-        [0.235, 0.17 * s, -s * (1.32 - separate * 0.54)],
-        -0.26 - 0.43 * separate,
+      const from = rodGrip[s < 0 ? 0 : 1]
+      reachFor.set(
+        scale * palm + s * 0.11 * separate,
+        y + scale * below + 0.004 - 0.43 * smooth(0.77, 1.56, release),
+        zHand + 0.015,
       )
+      cupped.fromEuler(new Euler(0.235, 0.17 * s, -s * (1.32 - separate * 0.54), 'YXZ'))
+      if (over < 1) {
+        reachFor.lerp(from.point, 1 - over)
+        cupped.slerpQuaternions(from.turn, cupped, over)
+      }
+      hand.hold(reachFor.toArray(), cupped, (-0.26 - 0.43 * separate) * over)
     }
     // The fish leaves both palms together and turns into the water head first.
     const pos = fish.position

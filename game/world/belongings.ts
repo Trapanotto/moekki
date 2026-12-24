@@ -431,6 +431,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
     photo: boolean,
     grasp?: Grip,
     alpha = 1,
+    acting = false,
   ) => {
     wet(stay, alpha)
     boots(stay.boots, view)
@@ -636,7 +637,7 @@ export function belongings(scene: Scene, camera: PerspectiveCamera, p: Palette, 
         thigh.rotation.x = thighAngle
       }
     const poling =
-      !!view && stay.gear === 'ski' && !stay.tool && !s.held && !s.lamp && deckHeight(view.x, view.z) === undefined
+      !!view && stay.gear === 'ski' && !stay.tool && !acting && !s.held && !s.lamp && deckHeight(view.x, view.z) === undefined
     rig.visible = !!view && !grasp && (!!stay.tool || poling) && !stay.meal && !photo && view.mode === 'walk'
     for (const { pole } of poles) pole.visible = poling
     if (!rig.visible || !view) return places

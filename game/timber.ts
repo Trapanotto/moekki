@@ -278,6 +278,7 @@ export class Timber {
       // A tree caught in the middle of its fall is found on the ground.
       ['notch', 'down', 'down', 'bolts', 'gone'][['notch', 'fall', 'down', 'bolts', 'gone'].indexOf(c.stage)],
       c.bolts,
+      ...(c.stage === 'bolts' ? [c.lying] : []),
     ])
   }
   reset() {
@@ -301,7 +302,7 @@ export class Timber {
     if (!Array.isArray(raw)) return
     for (const row of raw.slice(0, 600)) {
       if (!Array.isArray(row)) continue
-      const [x, z, hits, yaw, stage, bolts] = row
+      const [x, z, hits, yaw, stage, bolts, left] = row
       if (![x, z, hits, yaw, bolts].every(Number.isFinite)) continue
       if (!['notch', 'down', 'bolts', 'gone'].includes(stage)) continue
       let trunk: Trunk | undefined
@@ -322,7 +323,12 @@ export class Timber {
         lying: [],
         boxes: [],
       }
-      cut.lying = upTo(cut.bolts)
+      const known =
+        Array.isArray(left) &&
+        left.length === cut.bolts &&
+        new Set(left).size === cut.bolts &&
+        left.every((i) => Number.isInteger(i) && i >= 0 && i < boltCount(cut.trunk))
+      cut.lying = known ? [...left] : upTo(cut.bolts)
       if (stage !== 'notch') cut.angle = cut.rest = this.lie(trunk, yaw)
       this.cuts.push(cut)
       this.settle(cut)

@@ -1105,6 +1105,8 @@ async function run() {
       stay.digging = 1
       return
     }
+    // Both arms are still busy with the last round.
+    if (stay.tool === 'axe' && !key && !player.focus() && world.timber.lifts.length) return
     if (stay.tool === 'axe' && !key && !player.focus() && !player.timer && player.view.mode === 'walk') {
       const aim = treeInReach()
       stay.chopping = 1

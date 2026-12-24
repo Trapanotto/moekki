@@ -555,10 +555,12 @@ export function lodge(scene: Scene, p: Palette, id: Door) {
       condensation.update(t, dt, s, outside, simmer, 1 - winter(calendar).blue)
       const amount = Math.min(1, s.fuel[source] / 11)
       fire(t, doorStove.update(s, dt, action))
-      const doorAngle = s.door[id] ? -1.67 : 0
+      // The way is free at once, but the leaf waits for the hand on the handle.
+      const waiting = action?.id === id && action.progress < 0.25
+      const doorAngle = s.door[id] !== waiting ? -1.67 : 0
       hinge.rotation.y = firstFrame
         ? doorAngle
-        : hinge.rotation.y + (doorAngle - hinge.rotation.y) * (1 - Math.exp(-dt * 10))
+        : hinge.rotation.y + (doorAngle - hinge.rotation.y) * (1 - Math.exp(-dt * 6.5))
       firstFrame = false
       const reaching = action?.id === 'candle' && action.progress < 0.468
       candle?.(reaching ? !s.candle : s.candle, t, calendar)

@@ -124,6 +124,10 @@ test('the length under the eyes is lifted, and the others stay', () => {
   assert.equal(timber.lifts.length, 1)
   for (let i = 0; i < 40; i++) timber.update(0.05)
   assert.equal(timber.lifts.length, 0)
+  // A save keeps the same lengths in their places.
+  const saved = JSON.parse(JSON.stringify(timber.serialize()))
+  timber.restore(saved)
+  assert.ok(!timber.cuts[0].lying.includes(1) && timber.cuts[0].lying.includes(0))
   // Looking at the gap picks the closest one that is left.
   assert.notEqual(at(1.84).piece, 1)
 })

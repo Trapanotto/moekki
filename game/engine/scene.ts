@@ -366,7 +366,7 @@ export class InstancedMesh extends Mesh<Material> {
     return this.bounds
   }
 }
-export class Points extends Mesh<Material> {}
+export class Points extends Mesh {}
 const billboard = new PlaneGeometry(1, 1)
 export class Sprite extends Mesh<SpriteMaterial> {
   constructor(m: SpriteMaterial) {

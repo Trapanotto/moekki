@@ -791,9 +791,11 @@ export class Player {
       const vehicle = v.mode === 'ride',
         wet = v.mode === 'dip'
       const climbing = wet && Math.hypot(v.x - ladderFoot.x, v.z - ladderFoot.z) < 2.9
+      // Only whoever is at the foot climbs straight up.
+      const rung = wet && Math.hypot(v.x - ladderFoot.x, v.z - ladderFoot.z) < 0.9
       const reason = this.leave()
       if (reason) return reason
-      if (climbing && this.transfer && !this.transfer.far) Object.assign(this.transfer, { rungs: 'up', span: 1.25 })
+      if (climbing && rung && this.transfer && !this.transfer.far) Object.assign(this.transfer, { rungs: 'up', span: 1.25 })
       if (wet) this.effect('ladder')
       this.timer = this.transfer?.rungs ? 1.1 : vehicle || this.transfer?.far ? 0.6 : 0.22
       return

@@ -394,7 +394,7 @@ export async function landscape(canvas: HTMLCanvasElement, phase?: (share: numbe
     const bare = view && !photo && !indoor && view.mode === 'walk' ? stay.glow * Math.min(1, -weather.light.frost / 8) : 0
     aura.position.set(pos.x - 0.55 * Math.sin(pos.yaw), pos.y - 0.95, pos.z - 0.55 * Math.cos(pos.yaw))
     haze(t, 0.62 * bare * (1 - 0.7 * Math.min(1, (view?.speed ?? 0) / 3)), weather.wind)
-    cast(stay, home(stay, s, t, dt, view, photo, grip, alpha))
+    cast(stay, home(stay, s, t, dt, view, photo, grip, alpha, !!action))
     dust(t, pos.x, pos.z, lens.available && optics.shafts)
     exhale(view, dt, weather.wind, photo || (indoor && !(s.warmth < 9 && inHome(pos.x, pos.z, 'cabin'))) || fishing.active || !!action || !fine, s.lamp)
     if (view) angling(fishing, t, view)

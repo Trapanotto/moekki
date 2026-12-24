@@ -510,7 +510,10 @@ export function rituals(
     }
     if (a === 'sauna' || a === 'cabin') {
       const house = a === 'sauna' ? sauna : cabin
-      reach(left, house.hinge, [0.947, 1.101, v.z > targets[a]![2] ? 0.144 : -0.144], amount, 1.37, -1)
+      // The handle is on the right from outside and on the left from within.
+      const outside = v.z > targets[a]![2]
+      const hold = smooth(0, 0.25, u) * (1 - (outside ? smooth(0.34, 0.62, u) : smooth(0.52, 0.86, u)))
+      reach(outside ? right : left, house.hinge, [0.947, 1.101, outside ? 0.144 : -0.144], hold, outside ? -1.37 : 1.37, outside ? 1 : -1)
     }
     if (a === 'chop') {
       const angle = Math.atan2(chopZ - v.z, v.x - chopX) + 0.54
