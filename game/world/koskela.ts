@@ -267,6 +267,8 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     needles = shade('#24402a'),
     // Untreated timber turns silver out here.
     grey = shade('#6b625a'),
+    // Poles have stood in the weather for decades: dry cracks run up them.
+    pole = new SurfaceMaterial({ color: '#837a72', map: p.ash.map, bumpMap: p.ash.map, bumpScale: 0.03, roughness: 0.9 }),
     tar = p.carbon,
     glass = rooms()
   const furnish = interiors(p, shade, needles)
@@ -606,7 +608,9 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       h = village ? 4.7 : 3.4
     const toward = village ? (Math.abs(z - 40) < 8 ? Math.sign(40 - z) : 0) : 1
     const dx = toward ? 0 : Math.sign(216 - x)
-    b.shaft(grey, x, y + h / 2 - 0.3, z, 0.1, h + 0.6, 0, 0, 0.075, 10)
+    b.shaft(pole, x, y + h / 2 - 0.3, z, 0.105, h + 0.6, 0, 0, 0.075, 10)
+    b.shaft(p.snow, x - 0.011, y + h / 2 - 0.5, z - 0.013, 0.09, h, 0, 0, 0.0615, 14)
+    b.oval(p.snow, x - 0.03, y + 0.06, z - 0.03, 0.27, 0.13, 0.25, 14)
     b.stick(p.iron, [x, y + h - 0.25, z], [x + dx * 1.05, y + h + 0.12, z + toward * 1.05], 0.03, 0.026, 8)
     const lx = x + dx * 1.1,
       lz = z + toward * 1.1,
@@ -643,7 +647,9 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
   poles.forEach(([x, z], i) => {
     const b = quarter(x, z),
       y = snow(x, z)
-    b.shaft(grey, x, y + 3.5, z, 0.14, 7.6, 0, 0, 0.1, 10)
+    b.shaft(pole, x, y + 3.5, z, 0.145, 7.6, 0, 0, 0.095, 12)
+    b.shaft(p.snow, x - 0.013, y + 3.2, z - 0.015, 0.1275, 7, 0, 0, 0.081, 14)
+    b.oval(p.snow, x - 0.03, y + 0.07, z - 0.04, 0.34, 0.16, 0.31, 14)
     b.board(grey, x, y + 6.7, z, 0.1, 0.12, 1.3)
     b.board(p.snow, x, y + 6.8, z, 0.11, 0.07, 1.3, 0.03)
     mound(b, soil, x, z, 0.8, 0.17)

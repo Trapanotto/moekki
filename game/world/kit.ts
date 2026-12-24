@@ -507,7 +507,7 @@ export function palette(m: Maps) {
     color: 0xeff8ff,
     map: snowtex,
     bumpMap: snowtex,
-    bumpScale: 0.015,
+    bumpScale: 0.0075,
     roughness: 0.84,
   })
   // The low eaves reach into the box that marks each room. Without this the

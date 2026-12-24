@@ -118,6 +118,7 @@ export function mound(b: Batch, m: Mat, x: number, z: number, r: number, high: n
     n = 20
   const position: number[] = [],
     uv: number[] = [],
+    color: number[] = [],
     index: number[] = []
   for (let j = 0; j <= rings; j++)
     for (let i = 0; i <= n; i++) {
@@ -129,6 +130,10 @@ export function mound(b: Batch, m: Mat, x: number, z: number, r: number, high: n
       const fall = (1 - t * t) ** 2 * (0.86 + 0.14 * Math.sin(2 * a + z))
       position.push(px, level(px, pz) + high * fall - 0.06 * t ** 4, pz)
       uv.push(px * 0.42, pz * 0.42)
+      // The rim takes on the colour of the ground it runs out into.
+      const { path, shade } = settledSnow(px, pz, track(px, pz), 0.5)
+      const tone = (0.995 - 0.08 * path) * shade * (0.84 + 0.16 * Math.min(1, 1.6 * t))
+      color.push(tone * (1 - 0.08 * path), tone, tone * (1 + 0.05 * path))
       if (!i || !j) continue
       const k = j * (n + 1) + i,
         q = k - n - 1
@@ -137,7 +142,7 @@ export function mound(b: Batch, m: Mat, x: number, z: number, r: number, high: n
   const g = new Geometry()
   g.setAttribute('position', new BufferAttribute(new Float32Array(position), 3))
   g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2))
-  g.setAttribute('color', new BufferAttribute(new Float32Array(position.length).fill(0.8), 3))
+  g.setAttribute('color', new BufferAttribute(new Float32Array(color), 3))
   g.setIndex(index)
   g.computeVertexNormals()
   b.add(g, m, 0, 0, 0)

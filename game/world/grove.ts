@@ -166,10 +166,10 @@ export function snowAtlas(p: Palette) {
       stampColor=mix(stampColor,iceTint,lane);
       stampColor=mix(stampColor,vec3(1.21,1.27,1.34),lip);
       diffuseColor.rgb*=mix(vec3(1.),stampColor,foot.a);
-      diffuseColor.rgb*=1.+nearSnow*(crust-.66)*.2;
+      diffuseColor.rgb*=1.+nearSnow*(crust-.66)*.2*(1.-.5*packedTrail);
       diffuseColor.rgb*=mix(vec3(1.),vec3(.899,.93,.969),compacted);
       diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.62,.72),glaze)*(1.-.41*wet);
-      float reliefHeight=nearSnow*(edge*(.027+.013*mantle.x)+(.0104*crust+.0022*dust.r)*(1.-.68*compacted))*(1.-.72*wet);
+      float reliefHeight=nearSnow*(edge*(.027+.013*mantle.x)+(.0068*crust+.0016*dust.r)*(1.-.86*compacted))*(1.-.72*wet);
       // Beyond the reach of single grains, wind crust and soft pockets
       // still break up an open slope. Mipmaps fade them with distance.
       vec2 windward=vec2(soil.x*.83+soil.y*.56,soil.y*.83-soil.x*.56);
@@ -189,11 +189,12 @@ export function snowAtlas(p: Palette) {
       vec2 tread=soil*vec2(.61,.53)+.09*flow;
       float hollow=texture(map,tread).g;
       float steps=hollow*.6+fineSnow.r*.4;
-      float trodden=packedTrail*(1.-foot.a);
+      // The plough and the cars leave the village street smooth.
+      float trodden=packedTrail*(1.-foot.a)*(townPrint(soil)?.22:1.);
       vec2 pressed=.05*trodden*vec2(
         texture(map,tread+vec2(.03,0.)).g-hollow,
         texture(map,tread+vec2(0.,.03)).g-hollow)/.05;
-      diffuseColor.rgb*=1.+trodden*(.34*(steps-.62));
+      diffuseColor.rgb*=1.+trodden*(.2*(steps-.62));
       vec2 broadSlope=open*vec2(dot(rise,dFdx(windward)),dot(rise,dFdy(windward)))
         +vec2(dot(pressed,dFdx(soil)),dot(pressed,dFdy(soil)));
       diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.95,.966,.988),vec3(1.02,1.02,1.015),smoothstep(.42,.8,.5*sastrugi+.5*scour)),open);

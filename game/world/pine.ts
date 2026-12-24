@@ -40,8 +40,8 @@ export function pineSheet() {
     const first = [0.52, 0.4, 0.6, 0.34][tree]
     const thin = tree % 2 ? 1 : -1
     const clumps: number[][] = []
-    for (let i = 0; i < 25; i++) {
-      const f = i / 24
+    for (let i = 0; i < 32; i++) {
+      const f = i / 31
       // Whorls crowd together and leave gaps of sky between them.
       const u = first + (0.985 - first) * (f ** 0.86 + 0.034 * Math.sin(f * 19 + tree * 2.1))
       const side = i % 2 ? 1 : -1
@@ -55,15 +55,15 @@ export function pineSheet() {
       c.moveTo(sway(u), at(u))
       c.quadraticCurveTo(sway(u) + reach * 0.5, at(u) + 4, x, y + 5)
       c.stroke()
-      clumps.push([x, y, 12 + 13 * r() + 11 * (1 - f)])
-      if (Math.abs(reach) > 56) clumps.push([sway(u) + reach * 0.52, y + 6, 10 + 10 * r()])
+      clumps.push([x, y, 14 + 13 * r() + 10 * (1 - f)])
+      if (Math.abs(reach) > 56) clumps.push([sway(u) + reach * 0.52, y + 6, 12 + 11 * r()])
     }
     for (const [x, y, size] of clumps) {
       for (let k = 0; k < size * 9; k++) {
         const a = r() * tau,
           d = Math.sqrt(r())
         const px = x + Math.cos(a) * d * size * 1.22,
-          py = y + Math.sin(a) * d * size * 0.5
+          py = y + Math.sin(a) * d * size * 0.74
         const tone = 0.62 + 0.62 * r() - 0.25 * Math.sin(a) * d
         c.strokeStyle = `rgba(${[46, 64, 55].map((v) => Math.round(v * tone)).join()},.94)`
         c.lineWidth = 1.5
@@ -77,7 +77,7 @@ export function pineSheet() {
       for (let k = 0; k < size * 1.7; k++) {
         const t = 2 * r() - 1
         const px = x + t * size * 1.16
-        const top = y - size * 0.5 * Math.sqrt(1 - t * t)
+        const top = y - size * 0.72 * Math.sqrt(1 - t * t)
         const tone = Math.round(188 + 42 * r())
         c.fillStyle = `rgba(${tone - 9},${tone},${Math.min(255, tone + 15)},.9)`
         c.beginPath()

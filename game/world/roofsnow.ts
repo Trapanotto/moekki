@@ -37,7 +37,9 @@ export function roofSnow(length: number, height: number, depth: number, side: nu
       0.03 * Math.sin(u * 1.9 + v * 1.3 + seed) +
       0.022 * Math.cos(v * 2.9 - u * 1.1 + seed * 2) +
       0.011 * Math.sin(v * 6.3 + u * 4.1 + seed)
-    const lip = 0.04 * Math.sin(v * 1.7 + seed * 3) + 0.022 * Math.sin(v * 4.6 + seed)
+    // The wind has eaten bays into the lip and let short stretches break off.
+    const broken = Math.max(0, Math.sin(v * 0.83 + seed * 5) + 0.45 * Math.sin(v * 2.7 + seed) - 0.75)
+    const lip = 0.05 * Math.sin(v * 1.7 + seed * 3) + 0.026 * Math.sin(v * 4.6 + seed) - 0.13 * Math.min(1, broken * 2.4)
     const curl = 0.034 * Math.sin(u * 2.3 + seed) + 0.018 * Math.sin(u * 6.1 + seed * 2)
     position.setXYZ(
       i,
