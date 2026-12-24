@@ -31,6 +31,7 @@ import {
   type House,
 } from '../village.ts'
 import type { Weather } from '../weather.ts'
+import { car, socketPost } from './car.ts'
 import { figure, type Figure, type Pause } from './figure.ts'
 import { parcels, shelves } from './freight.ts'
 import { vapor } from './hearth.ts'
@@ -44,6 +45,7 @@ import { drift } from './porch.ts'
 import { roofSnow } from './roofsnow.ts'
 import { settledSnow } from './snowbanks.ts'
 import { track } from './snowfield.ts'
+import { mound, spills, wear } from './streetlife.ts'
 
 
 // Build in a convenient frame, then set the parts down where they belong.
@@ -115,33 +117,57 @@ function ground(mat: Mat) {
   const mesh = new Mesh(g, mat)
   mesh.renderOrder = 1
   mesh.receiveShadow = true
-  return mesh
+  const { g: strip, m } = wear(g, cols, rows)
+  const used = new Mesh(strip, m)
+  used.renderOrder = 2
+  used.receiveShadow = true
+  return [mesh, used]
 }
 
 // Lit rooms behind glass: curtains, a plant or the electric candle arch that
 // stands in every Finnish window in December.
 function rooms() {
-  const draw = (kind: number) =>
+  // Three households: warm lamps, a bright kitchen, dim light behind green paper.
+  const tones = [
+    ['#d98c41', '#efaa58', '#8a4a20', '#fff0c4d0', '#7a451f70', '#5e341a80'],
+    ['#d8b98a', '#f1d9ae', '#a5805a', '#fffbe8e0', '#8d7a6470', '#6f7f7a80'],
+    ['#8d6a34', '#b98d4a', '#54371c', '#ffdc9ac0', '#3d2a1670', '#7a2f2280'],
+  ]
+  const draw = (kind: number, home: number) =>
     painted(192, 224, (c) => {
-      const rnd = sequence(300 + kind)
+      const rnd = sequence(300 + kind + 40 * home)
       const dark = kind === 3
+      const [high, middle, low, bright, wood, frame] = tones[home]
       const wall = c.createLinearGradient(0, 0, 0, 224)
-      wall.addColorStop(0, dark ? '#10151f' : '#d98c41')
-      wall.addColorStop(0.45, dark ? '#1b2431' : '#efaa58')
-      wall.addColorStop(1, dark ? '#0c1119' : '#8a4a20')
+      wall.addColorStop(0, dark ? '#10151f' : high)
+      wall.addColorStop(0.45, dark ? '#1b2431' : middle)
+      wall.addColorStop(1, dark ? '#0c1119' : low)
       c.fillStyle = wall
       c.fillRect(0, 0, 192, 224)
       if (!dark) {
-        const lamp = c.createRadialGradient(96, 60, 4, 96, 60, 120)
-        lamp.addColorStop(0, '#fff0c4d0')
-        lamp.addColorStop(1, '#ffcf8000')
+        const lamp = c.createRadialGradient(96 + 34 * (home - 1), 60 - 12 * home, 4, 96 + 34 * (home - 1), 60 - 12 * home, 120)
+        lamp.addColorStop(0, bright)
+        lamp.addColorStop(1, bright.slice(0, 7) + '00')
         c.fillStyle = lamp
         c.fillRect(0, 0, 192, 224)
         // A cupboard and a picture on the far wall.
-        c.fillStyle = '#7a451f70'
-        c.fillRect(kind === 1 ? 18 : 118, 112, 54, 112)
-        c.fillStyle = '#5e341a80'
-        c.fillRect(kind === 1 ? 118 : 34, 66, 34, 28)
+        const flip = (kind === 1) !== (home === 1)
+        c.filter = 'blur(1.6px)'
+        c.fillStyle = wood
+        c.fillRect(flip ? 18 : 118, 112 - 26 * (home === 2 ? 1 : 0), 54 + 14 * home, 140)
+        c.fillStyle = frame
+        if (home === 1) for (let i = 0; i < 9; i++) c.fillRect(112 + i * 7, 92 - 10 * rnd(), 4 + 2 * rnd(), 18)
+        else c.fillRect(flip ? 118 : 34, 66, 34, 28)
+        // The shade of the lamp over the table.
+        const lx = 96 + 34 * (home - 1)
+        c.fillStyle = home === 1 ? '#fffaf0' : '#ffe9b8'
+        c.beginPath()
+        c.moveTo(lx - 7, 44 - 12 * home)
+        c.lineTo(lx + 7, 44 - 12 * home)
+        c.lineTo(lx + 19, 62 - 12 * home)
+        c.lineTo(lx - 19, 62 - 12 * home)
+        c.fill()
+        c.filter = 'none'
       }
       for (const side of [0, 1])
         for (let i = 0; i < 26; i++) {
@@ -190,7 +216,7 @@ function rooms() {
       c.fillStyle = frost
       c.fillRect(0, 168, 192, 56)
     })
-  return [0, 1, 2, 3].map((k) => new UnlitMaterial({ map: draw(k) }))
+  return [0, 1, 2].flatMap((home) => [0, 1, 2, 3].map((k) => new UnlitMaterial({ map: draw(k, home) })))
 }
 
 function board(text: string, w: number, ink: string, base: string) {
@@ -210,7 +236,7 @@ function board(text: string, w: number, ink: string, base: string) {
 }
 
 export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
-  scene.add(ground(soil))
+  for (const m of ground(soil)) scene.add(m)
   const rnd = sequence(90217)
   // Paint covers the colour of the timber. Rain and frost leave pale streaks.
   const weathered = painted(256, 256, (c) => {
@@ -238,17 +264,20 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
   const trim = shade('#f4efe2'),
     doorCoat = shade('#2f4a42'),
     needles = shade('#24402a'),
+    // Untreated timber turns silver out here.
+    grey = shade('#6b625a'),
     tar = p.carbon,
     glass = rooms()
-  const paint = new Map<string, Mat>()
   const furnish = interiors(p, shade, needles)
   const make = parcels((color) => new SurfaceMaterial({ color, map: p.linen.map, bumpMap: p.linen.map, bumpScale: 0.004, roughness: 0.95 }))
   type Home = { plan: Plan; base: Group; leaves: { group: Group; turn: number }[]; angle: number; openings: Opening[]; room?: Group; fire?: (t: number) => void; stock?: () => void; people: { figure: Figure; index: number }[]; queued?: boolean }
   const residences: Home[] = []
 
-  function pane(b: Batch, w: number, h: number, kind: number, dark: boolean) {
-    b.add(new PlaneGeometry(w, h), glass[kind], 0, 0, 0.032)
-    const frame = dark ? p.rail : trim
+  const spill = spills(),
+    halos = new Batch()
+  function pane(b: Batch, w: number, h: number, kind: number, dark: boolean, home = 0) {
+    b.add(new PlaneGeometry(w, h), glass[kind + 4 * home], 0, 0, 0.032)
+    const frame = dark ? grey : trim
     for (const s of [-1, 1]) {
       b.board(frame, (s * (w + 0.11)) / 2, 0, 0.045, 0.13, h + 0.26, 0.07)
       b.board(frame, 0, (s * (h + 0.11)) / 2, 0.047, w + 0.24, 0.13, 0.075)
@@ -282,7 +311,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
         uv.setXY(i, (v.getY(i) + peak) / 1.55, v.getX(i) / 0.87)
       }
       b.add(gable, wall, 0, top + peak / 2, (s * long) / 2 + 0.001 * s, 0, s < 0 ? Math.PI : 0)
-      for (const e of [-1, 1]) b.board(h.kind === 'barn' ? p.rail : trim, (s * span) / 2, foot + h.h / 2, (e * long) / 2, 0.17, h.h, 0.17, 0.01)
+      for (const e of [-1, 1]) b.board(h.kind === 'barn' ? grey : trim, (s * span) / 2, foot + h.h / 2, (e * long) / 2, 0.17, h.h, 0.17, 0.01)
       // Slope, verge boards and the winter's snow on top.
       const over = 0.5,
         reach = (span / 2 + over) / Math.cos(pitch),
@@ -290,8 +319,8 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
         my = top + peak - ((span / 2 + over) / 2) * Math.tan(pitch) + 0.07
       b.box(tar, mx, my, 0, reach, 0.11, long + 2 * over, 0, 0, -s * pitch)
       for (const e of [-1, 1])
-        b.box(h.kind === 'barn' ? p.rail : trim, mx, my - 0.05, e * (long / 2 + over), reach, 0.2, 0.045, 0, 0, -s * pitch)
-      b.box(h.kind === 'barn' ? p.rail : trim, s * (span / 2 + over - 0.03), top - over * Math.tan(pitch) + 0.02, 0, 0.045, 0.18, long + 2 * over)
+        b.box(h.kind === 'barn' ? grey : trim, mx, my - 0.05, e * (long / 2 + over), reach, 0.2, 0.045, 0, 0, -s * pitch)
+      b.box(h.kind === 'barn' ? grey : trim, s * (span / 2 + over - 0.03), top - over * Math.tan(pitch) + 0.02, 0, 0.045, 0.18, long + 2 * over)
       const thick = h.kind === 'church' ? 0.2 : 0.36
       b.add(
         roofSnow(reach + 0.12, thick, long + 2 * over + 0.12, s, h.x + s, 0.47, 26),
@@ -322,7 +351,14 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     const openings: Opening[] = []
     const place = (w: number, tall: number, u: number, y: number, side: number, kind: number) => {
       openings.push({ side, u, y, w, h: tall, kind })
-      pane(part, w, tall, kind, h.kind === 'barn')
+      const home = h.kind === 'church' ? 0 : h.kind === 'shop' ? 1 : Math.floor(3 * Math.abs(Math.sin(h.x * 3.1 + u * 5.7 + y * 2.3 + side)))
+      pane(part, w, tall, kind, h.kind === 'barn', home)
+      if (kind !== 3 && y < foot + 3) {
+        // The room shines out on the snow.
+        const [lx, lz, q] = side === 0 ? [u, face, 0] : side === 2 ? [-u, -face, 2] : side === 1 ? [h.w / 2, u, 1] : [-h.w / 2, u, 3]
+        const a = h.turn * half
+        spill.window(halos, h.x + lx * Math.cos(a) + lz * Math.sin(a), h.z - lx * Math.sin(a) + lz * Math.cos(a), a + q * half, w, (q % 2 === 1) === front)
+      }
       if (side === 0) set(body, part, u, y, face)
       else if (side === 2) set(body, part, -u, y, -face, Math.PI)
       else set(body, part, (side === 1 ? 1 : -1) * (h.w / 2), y, u, side === 1 ? half : -half)
@@ -330,7 +366,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     const pick = () => [0, 1, 2, 0, 3, 2][Math.floor(rnd() * 5.99)]
     if (h.kind === 'barn') {
       for (const s of [-1, 1]) {
-        body.board(p.rail, s * 0.62, foot + 1.1, face + 0.05, 1.2, 2.2, 0.07)
+        body.board(grey, s * 0.62, foot + 1.1, face + 0.05, 1.2, 2.2, 0.07)
         body.board(p.dark, s * 0.62, foot + 1.1, face + 0.1, 1.5, 0.13, 0.05, 0.01, 0, 0, s * 0.95)
         body.board(p.iron, s * 0.14, foot + 1.15, face + 0.12, 0.05, 0.2, 0.05)
       }
@@ -358,7 +394,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       // Louvres of the bell chamber on all four sides.
       for (let q = 0; q < 4; q++) {
         part.box(p.black, 0, 0, 0.02, 1.2, 1.9, 0.03)
-        for (let i = 0; i < 9; i++) part.box(p.rail, 0, -0.84 + i * 0.21, 0.07, 1.2, 0.03, 0.14, 0.6)
+        for (let i = 0; i < 9; i++) part.box(grey, 0, -0.84 + i * 0.21, 0.07, 1.2, 0.03, 0.14, 0.6)
         for (const s of [-1, 1]) part.board(trim, s * 0.66, 0, 0.06, 0.13, 2.1, 0.09)
         part.board(trim, 0, 1.02, 0.07, 1.5, 0.14, 0.11)
         const a = q * half
@@ -370,7 +406,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       body.pole(p.brass, 0, foot + high + 7.1, mid, 0.035, 1.5)
       body.box(p.brass, 0, foot + high + 7.4, mid, 0.62, 0.07, 0.07)
       body.oval(p.brass, 0, foot + high + 6.5, mid, 0.13, 0.13, 0.13)
-      pane(part, 0.8, 1.5, 2, false)
+      pane(part, 0.8, 1.5, 3, false)
       set(body, part, 0, foot + 4.1, mid + t / 2)
     } else {
       for (let s = 0; s < storeys; s++) {
@@ -448,12 +484,19 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       for (const s of [-1, 1]) {
         body.board(trim, u + s * (wide / 2 + 0.07), sill + 1.06, z + 0.05, 0.14, 2.24, 0.1)
         const px = u + s * (wide / 2 + 0.42)
-        body.board(p.rail, px, 1.32, z + 1.16, 0.11, 2.4, 0.11)
-        body.board(p.rail, px, 2.52, z + 0.58, 0.09, 0.11, 1.3)
+        body.board(grey, px, 1.32, z + 1.16, 0.11, 2.4, 0.11)
+        body.board(grey, px, 2.52, z + 0.58, 0.09, 0.11, 1.3)
       }
       body.board(trim, u, sill + 2.16, z + 0.055, wide + 0.3, 0.15, 0.11)
-      body.board(p.rail, u, sill - 0.09, z + 0.65, wide + 1, 0.12, 1.3)
-      body.board(p.rail, u, sill - 0.27, z + 1.45, wide + 0.7, 0.1, 0.34)
+      body.board(grey, u, sill - 0.09, z + 0.65, wide + 1, 0.12, 1.3)
+      body.board(grey, u, sill - 0.27, z + 1.45, wide + 0.7, 0.06, 0.34)
+      // Boards close the porch down to the snow.
+      body.board(grey, u, sill - 0.5, z + 1.25, wide + 0.96, 0.76, 0.03)
+      body.board(grey, u, sill - 0.62, z + 1.56, wide + 0.66, 0.66, 0.03)
+      for (const s of [-1, 1]) {
+        body.board(grey, u + s * (wide / 2 + 0.47), sill - 0.5, z + 0.64, 0.03, 0.76, 1.24)
+        body.board(grey, u + s * (wide / 2 + 0.32), sill - 0.6, z + 1.43, 0.035, 0.66, 0.3)
+      }
       body.board(p.snow, u - wide / 2 - 0.22, sill + 0.005, z + 0.7, 0.44, 0.1, 1.1, 0.04)
       body.board(tar, u, 2.72, z + 0.64, wide + 1.3, 0.09, 1.5, 0.01, 0, 0.16)
       body.board(p.snow, u, 2.86, z + 0.64, wide + 1.34, 0.21, 1.54, 0.09, 0, 0.16)
@@ -465,7 +508,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
         const { g, m } = board(h.sign, w, h.coat === 'blue' ? '#fff1cf' : '#ffe9bd', h.coat === 'blue' ? '#263d4c' : '#5b251d')
         const y = foot + h.h - (h.kind === 'shop' ? 0.35 : 0.52)
         const at = h.kind === 'shop' ? 0 : u
-        body.board(p.rail, at, y, z + 0.07, w + 0.12, w * 0.156 + 0.12, 0.08)
+        body.board(grey, at, y, z + 0.07, w + 0.12, w * 0.156 + 0.12, 0.08)
         body.add(g, m, at, y, z + 0.115)
         body.board(p.snow, at, y + w * 0.078 + 0.1, z + 0.09, w + 0.14, 0.08, 0.15, 0.03)
       }
@@ -503,39 +546,39 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     }
   }
 
-  function car(b: Batch, x: number, y: number, z: number, yaw: number, color: string) {
-    if (!paint.has(color)) paint.set(color, new SurfaceMaterial({ color, roughness: 0.36, metalness: 0.25 }))
-    const m = paint.get(color)!,
-      c = new Batch()
-    c.board(m, 0, 0.56, 0, 1.72, 0.52, 4.25, 0.16)
-    c.board(m, 0, 0.78, 0.1, 1.66, 0.16, 4.0, 0.07)
-    c.board(p.black, 0, 1.08, -0.25, 1.48, 0.5, 2.3, 0.15)
-    c.board(m, 0, 1.33, -0.25, 1.36, 0.07, 1.86, 0.03)
-    for (const s of [-1, 1]) {
-      for (const e of [-1.3, 1.32]) {
-        c.pole(p.black, s * 0.78, 0.31, e, 0.32, 0.22, 0, half, 0.32, 22)
-        c.pole(p.nickel, s * 0.895, 0.31, e, 0.19, 0.012, 0, half, 0.19, 16)
-      }
-      c.board(p.nickel, s * 0.58, 0.66, 2.12, 0.34, 0.13, 0.05, 0.03)
-      c.board(p.fabric, s * 0.66, 0.68, -2.12, 0.22, 0.15, 0.04, 0.02)
-      for (const e of [-0.95, 0.35]) c.board(m, s * 0.735, 1.08, e, 0.05, 0.48, 0.07, 0.01, 0, e > 0 ? -0.4 : 0.35)
+  function park(b: Batch, { x, z, yaw, paint, body, post }: (typeof cars)[0], seed: number) {
+    const c = new Batch(),
+      sin = Math.sin(yaw),
+      cos = Math.cos(yaw)
+    car(c, p, body, paint, seed)
+    // The wheels follow the slope and have sunk in a little.
+    const [nose, tail] = [1.38, -1.3].map((k) => snow(x + sin * k, z + cos * k))
+    set(b, c, x, (nose + tail) / 2 - 0.075, z, yaw, -Math.atan((nose - tail) / 2.68))
+    const s = Math.abs(sin),
+      q = Math.abs(cos)
+    grounds.scatter(x, z, 1.8 * q + 4.5 * s, 1.8 * s + 4.5 * q).tall = 1.5
+    if (!post) return
+    // The cable hangs from the socket to the grille.
+    const y = snow(...post)
+    const stand = new Batch()
+    socketPost(stand, p)
+    const fx = x + sin * 2.29,
+      fz = z + cos * 2.29,
+      fy = nose + 0.55
+    set(b, stand, post[0], y, post[1], Math.atan2(fx - post[0], fz - post[1]))
+    grounds.scatter(post[0], post[1], 0.26).post = true
+    const at = (t: number): [number, number, number] => {
+      const px = post[0] + (fx - post[0]) * t,
+        pz = post[1] + (fz - post[1]) * t
+      return [px, Math.max(snow(px, pz) + 0.015, y + 1 + (fy - y - 1) * t - 3.2 * t * (1 - t)), pz]
     }
-    c.board(p.black, 0, 0.42, 2.14, 1.6, 0.16, 0.08)
-    c.board(p.black, 0, 0.42, -2.14, 1.6, 0.16, 0.08)
-    // It has been standing here since the last snowfall.
-    c.board(p.snow, 0, 1.44, -0.25, 1.4, 0.24, 2.0, 0.11)
-    c.board(p.snow, 0, 0.93, 1.5, 1.5, 0.17, 1.1, 0.08)
-    c.board(p.snow, 0, 0.92, -1.75, 1.46, 0.16, 0.62, 0.07)
-    set(b, c, x, y, z, yaw)
-    const s = Math.abs(Math.sin(yaw)),
-      q = Math.abs(Math.cos(yaw))
-    grounds.scatter(x, z, 1.8 * q + 4.3 * s, 1.8 * s + 4.3 * q).tall = 1.5
+    for (let i = 0; i < 14; i++) b.stick(p.black, at(i / 14), at((i + 1) / 14), 0.008, 0.008, 6)
   }
 
   const quarters = [new Batch(), new Batch(), new Batch(), new Batch(), new Batch()]
   const quarter = (x: number, _z?: number) => quarters[x < 0 ? 0 : x < 95 ? 1 : x < 149 ? 2 : x < 207 ? 3 : 4]
   for (const h of houses) build(quarter(h.x, h.z), h)
-  for (const { x, z, yaw, paint } of cars) car(quarter(x, z), x, snow(x, z) - 0.1, z, yaw, paint)
+  cars.forEach((c, i) => park(quarter(c.x, c.z), c, i * 1.9 + 1))
 
   // Street lamps on wooden poles, with a small cap of snow.
   const bulbs: { x: number; y: number; z: number; halo: ReturnType<typeof glow>; power?: number }[] = lamps.map(([x, z]) => {
@@ -545,7 +588,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       h = village ? 4.7 : 3.4
     const toward = village ? (Math.abs(z - 40) < 8 ? Math.sign(40 - z) : 0) : 1
     const dx = toward ? 0 : Math.sign(216 - x)
-    b.shaft(p.rail, x, y + h / 2 - 0.3, z, 0.1, h + 0.6, 0, 0, 0.075, 10)
+    b.shaft(grey, x, y + h / 2 - 0.3, z, 0.1, h + 0.6, 0, 0, 0.075, 10)
     b.stick(p.iron, [x, y + h - 0.25, z], [x + dx * 1.05, y + h + 0.12, z + toward * 1.05], 0.03, 0.026, 8)
     const lx = x + dx * 1.1,
       lz = z + toward * 1.1,
@@ -553,7 +596,8 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     b.pole(p.iron, lx, ly + 0.05, lz, 0.23, 0.13, 0, 0, 0.09, 18)
     b.oval(p.filament, lx, ly - 0.05, lz, 0.1, 0.09, 0.1, 10)
     b.oval(p.snow, lx, ly + 0.13, lz, 0.17, 0.08, 0.17, 12)
-    b.oval(p.snow, x, y + 0.02, z, 0.42, 0.16, 0.42, 12)
+    mound(b, soil, x, z, 0.75, 0.15)
+    spill.lamp(halos, lx, lz, village ? 6.4 : 5)
     grounds.scatter(x, z, 0.24).post = true
     const halo = glow(scene, lx, ly - 0.05, lz, 1.9, 0.5, 0xffb060)
     return { x: lx, y: ly - 0.25, z: lz, halo }
@@ -571,7 +615,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
           if (x > 172 || roadDistance(x, z) < 0.45) continue
           const y = snow(x, z),
             b = quarter(x, z)
-          b.pole(p.end, x, y + 0.75, z, 0.022, 1.7, 0.03 * s, 0.02, 0.018, 7)
+          b.pole(grey, x, y + 0.75, z, 0.022, 1.7, 0.03 * s, 0.02, 0.018, 7)
           b.pole(p.fabric, x, y + 1.42, z, 0.025, 0.16, 0.03 * s, 0.02, 0.025, 7)
           grounds.scatter(x, z, 0.08).post = true
         }
@@ -581,9 +625,10 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
   poles.forEach(([x, z], i) => {
     const b = quarter(x, z),
       y = snow(x, z)
-    b.shaft(p.rail, x, y + 3.5, z, 0.14, 7.6, 0, 0, 0.1, 10)
-    b.board(p.rail, x, y + 6.7, z, 0.1, 0.12, 1.3)
+    b.shaft(grey, x, y + 3.5, z, 0.14, 7.6, 0, 0, 0.1, 10)
+    b.board(grey, x, y + 6.7, z, 0.1, 0.12, 1.3)
     b.board(p.snow, x, y + 6.8, z, 0.11, 0.07, 1.3, 0.03)
+    mound(b, soil, x, z, 0.8, 0.17)
     grounds.scatter(x, z, 0.32)
     for (const s of [-0.5, 0.5]) b.pole(p.white, x, y + 6.86, z + s, 0.035, 0.14)
     if (!i) return
@@ -605,6 +650,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
       y = snow(x, z),
       b = quarter(x, z)
     b.pole(p.iron, x, y + 0.45, z, 0.045, 1.2)
+    mound(b, soil, x, z, 0.5, 0.11)
     const yellow = new SurfaceMaterial({ color: '#d9952b', roughness: 0.42 })
     b.board(yellow, x, village.y + 1.25, z, 0.46, 0.62, 0.38, 0.05)
     b.board(p.black, x, village.y + 1.42, z + 0.193, 0.3, 0.03, 0.01)
@@ -623,7 +669,8 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     for (const [id, a, c] of plates) {
       const d = snow(a, c),
         q = quarter(a, c)
-      q.pole(p.rail, a, d + 0.5, c, 0.05, 1.3)
+      q.pole(grey, a, d + 0.5, c, 0.05, 1.3)
+      mound(q, soil, a, c, 0.5, 0.12)
       const name = board(id, 0.62, '#2b1a0f', '#e8dcc0')
       const box = new Batch()
       box.board(p.nickel, 0, 1.18, 0, 0.36, 0.3, 0.44, 0.05)
@@ -694,6 +741,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
   bulbs.push({ x: memorial.x - 0.85, y: snow(memorial.x, memorial.z) + 0.34, z: memorial.z, halo: glow(scene, 0, -50, 0, 0.1, 0), power: 0.16 })
   // Behind the forest nobody sees the farms and the village.
   const parts = quarters.map((b) => b.finish(scene, false))
+  for (const m of halos.finish(scene, false).children) m.renderOrder = 3
   const sights = [
     [-104, 57, 105],
     [74, 6, 100],
@@ -920,14 +968,15 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
     }
   }
   // Three lights walk along with the visitor from lamp to lamp.
-  const pool = [0, 1, 2].map(() => light(scene, 0, -50, 0, 0, 13, 0xffa85c))
+  const pool = [0, 1, 2].map(() => light(scene, 0, -50, 0, 0, 13, 0xffb55a))
   return (t: number, x: number, y: number, z: number, weather: Weather) => {
     indoors(t, Math.min(0.1, Math.max(0, t - before)), x, y, z, weather)
     before = t
     parts.forEach((g, i) => (g.visible = Math.hypot(sights[i][0] - x, sights[i][1] - z) < sights[i][2]))
     const { blue, peach } = weather.light
     const night = 1 - 0.72 * blue - 0.2 * peach
-    glass.forEach((m, k) => (k === 3 ? Object.assign(m.color, { r: 0.5 + blue, g: 0.5 + blue, b: 0.55 + blue }) : Object.assign(m.color, { r: 1.55, g: 1.42, b: 1.25 })))
+    spill.set(night)
+    glass.forEach((m, k) => (k % 4 === 3 ? Object.assign(m.color, { r: 0.5 + blue, g: 0.5 + blue, b: 0.55 + blue }) : Object.assign(m.color, { r: 1.55, g: 1.42, b: 1.25 })))
     candles(t, x, z, night)
     const near = bulbs.map((b) => ({ b, d: Math.hypot(b.x - x, b.z - z) })).sort((a, b) => a.d - b.d)
     // Each lamp fades out before another one takes its place.

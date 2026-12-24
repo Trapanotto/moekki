@@ -97,11 +97,11 @@ export const lamps: XZ[] = [
   [-96.6, 50.2],
   [68.6, 12.4],
 ]
-export const cars: { x: number; z: number; yaw: number; paint: string }[] = [
-  { x: 188.4, z: 34.9, yaw: 1.5, paint: '#7d2f2c' },
-  { x: 201.6, z: 34.8, yaw: 1.62, paint: '#3d5870' },
-  { x: 219.8, z: 60, yaw: 0.05, paint: '#8c938f' },
-  { x: 124.6, z: 14.6, yaw: 0.4, paint: '#55633f' },
+export const cars: { x: number; z: number; yaw: number; paint: string; body: 'estate' | 'saloon'; post?: XZ }[] = [
+  { x: 188.4, z: 34.9, yaw: 1.5, paint: '#7d2f2c', body: 'saloon' },
+  { x: 201.6, z: 34.8, yaw: 1.62, paint: '#3d5870', body: 'estate' },
+  { x: 219.8, z: 60, yaw: 0.05, paint: '#8c938f', body: 'saloon', post: [220.6, 62.9] },
+  { x: 124.6, z: 14.6, yaw: 0.4, paint: '#55633f', body: 'estate', post: [126.4, 17.1] },
 ]
 export const letterbox: XZ = [213.8, 32.9]
 export const koskelaSign: XZ = [163, 32.4]

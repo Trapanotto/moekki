@@ -164,8 +164,9 @@ function sprays() {
         }
       }
       // Snow settles in a few large pillows across neighbouring tufts and
-      // leaves the rest green. The second cell carries none at all.
-      if (left > 1024 || tufts.indexOf(tufts.find((t) => t[0] === x && t[1] === y)!) % 4 !== 1) continue
+      // leaves the rest green. The second cell carries less.
+      const order = tufts.findIndex((t) => t[0] === x && t[1] === y)
+      if (left > 1024 ? order % 5 !== 1 : order % 5 !== 1 && order % 5 !== 3) continue
       const wide = 34 + 40 * r(),
         high = 9 + 13 * r(),
         lean = (r() - 0.5) * 14,
@@ -434,16 +435,16 @@ function pine(seed: number, young: boolean) {
     wood.tube(joints.map(p), joints.map((t) => thin * (1 - 0.86 * t + 0.35 * Math.exp(-t * 22))), 7, (_, up) =>
       up > 0.5 ? [0.9, 0.95, 1.02] : [0.7, 0.47, 0.36],
     )
-    const clumps = reach > 0.1 ? [0.48, 0.76, 1] : reach > 0.05 ? [0.55, 1] : [0.9]
+    const clumps = reach > 0.1 ? [0.5, 0.78, 1.02] : reach > 0.05 ? [0.58, 1.02] : [0.9]
     for (const t of clumps) {
-      const size = (young ? 0.078 : 0.094) * (0.7 + 0.5 * r()) * (0.72 + 0.4 * (1 - u))
+      const size = (young ? 0.074 : 0.084) * (0.66 + 0.5 * r()) * (0.72 + 0.4 * (1 - u))
       const heart = p(t).add(vec(0, size * 0.12, 0))
       const spin = r() * tau
       for (let k = 0; k < 4; k++) {
         const b = spin + (k * tau) / 8
         const axis = vec(Math.cos(b), 0.22 * (r() - 0.5), Math.sin(b)).multiplyScalar(size * 1.5)
         // Tilted planes give the cloud a top when seen from a hill.
-        const wide = vec(-Math.sin(b) * 0.42, 1, Math.cos(b) * 0.42).multiplyScalar(size * 1.12)
+        const wide = vec(-Math.sin(b) * 0.42, 1, Math.cos(b) * 0.42).multiplyScalar(size * 0.92)
         const start = heart.clone().addScaledVector(axis, -0.5).addScaledVector(wide, -0.47)
         needles.card(start, axis, wide, k % 2 ? 3 : 2, 0.74 + 0.36 * f, k % 2 > 0)
       }

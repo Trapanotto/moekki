@@ -19,6 +19,7 @@ import { course, hitch, seatHeight } from '../sleigh.ts'
 import type { Weather } from '../weather.ts'
 import { hands } from './hands.ts'
 import { Batch, glow, half, painted, sequence, tau, type Mat, type Palette } from './kit.ts'
+import { drift } from './porch.ts'
 import { lantern } from './hearth.ts'
 import { animal } from './reindeer.ts'
 import type { MarkAnimal } from './snowprint.ts'
@@ -279,7 +280,11 @@ export function sleighRide(scene: Scene, p: Palette, grounds: Grounds) {
     const x = stop.x - side * Math.sin(stop.yaw),
       z = stop.z - side * Math.cos(stop.yaw),
       y = floor(x, z)
-    b.pole(p.rail, x, y + 0.95, z, 0.06, 2.3, 0, 0, 0.052, 14)
+    const post = p.ash.clone()
+    post.color.set('#6f655b')
+    b.pole(post, x, y + 0.95, z, 0.06, 2.3, 0, 0, 0.052, 14)
+    // Snow has blown up around its foot.
+    drift(b, p, x, y - 0.03, z, 0.86, 0.34, 0.16, stop.yaw + 0.6, 0, 4)
     lantern(b, p, scene, x, y + 2.08, z, true)
     glow(scene, x, y + 2.27, z, 1.7, 0.34)
     const board = painted(768, 256, (c) => {

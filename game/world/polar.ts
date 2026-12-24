@@ -267,9 +267,14 @@ export function heavens(scene: Scene, sky: Texture) {
         float a=atan(d.x,-d.z),el=asin(clamp(d.y,-1.,1.));
         // The painted hills at the foot of the picture stay out of frame.
         vec2 coord=vec2(.5+a/3.141593,max(.094,.017+el*.87));
+        // Due south the angle leaps by a full turn. Taken for a slope, the leap
+        // would draw a dark line up the sky.
+        vec2 across=dFdx(coord),down=dFdy(coord);
+        across.x-=2.*round(across.x*.5);
+        down.x-=2.*round(down.x*.5);
         // Blur the lowest rows, or single pixels of cloud would run down
         // to the horizon as vertical streaks.
-        vec3 base=mix(textureLod(sky,vec2(coord.x,.15),6.5).rgb,texture(sky,coord).rgb,smoothstep(.1,.19,coord.y));
+        vec3 base=mix(textureLod(sky,vec2(coord.x,.15),6.5).rgb,textureGrad(sky,coord,across,down).rgb,smoothstep(.1,.19,coord.y));
         base=mix(base,vec3(.002,.008,.037),smoothstep(.74,1.,coord.y));
         base=mix(vec3(dot(base,vec3(.21,.71,.08))),base,.56)*vec3(.49,.52,.6)+vec3(.001,.004,.009);
         base*=1.-.46*smoothstep(.075,.51,el);
