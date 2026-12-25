@@ -8,6 +8,7 @@ import {
   DoubleSide,
   Group,
   InstancedMesh,
+  LatheGeometry,
   Matrix4,
   Mesh,
   PlaneGeometry,
@@ -16,9 +17,11 @@ import {
   TorusGeometry,
   TubeGeometry,
   UnlitMaterial,
+  Vector2,
   Vector3,
   type PerspectiveCamera,
   type Scene,
+  type Texture,
 } from '../engine/index.ts'
 import { clamp, floor, type Point } from '../grounds.ts'
 import { drifts } from './snowbanks.ts'
@@ -45,6 +48,45 @@ function cowl(ribs: Rib[], power = 0.44, pleats = false) {
     const tuck = pleats ? 0.007 * Math.max(0, h) * Math.sin(z * 82) : 0
     position.setXYZ(i, w * round(Math.sin(a)), base + (0.5 + 0.5 * h) * (top - base) + tuck, z)
     uv.setY(i, z)
+  }
+  return g.computeVertexNormals()
+}
+
+const bonnet: Rib[] = [
+  [-1.163, 0, 0.58, 0.58],
+  [-1.154, 0.223, 0.48, 0.66],
+  [-1.113, 0.287, 0.478, 0.701],
+  [-1.025, 0.352, 0.461, 0.738],
+  [-0.846, 0.397, 0.457, 0.801],
+  [-0.653, 0.418, 0.474, 0.864],
+  [-0.426, 0.423, 0.459, 0.905],
+  [-0.241, 0.409, 0.436, 0.893],
+  [-0.11, 0.378, 0.421, 0.814],
+  [-0.02, 0.344, 0.41, 0.701],
+  [0.026, 0.291, 0.45, 0.619],
+  [0.037, 0, 0.5, 0.51],
+]
+// The height of the pressed bonnet, for what lies on it.
+function onBonnet(x: number, z: number) {
+  const i = clamp(bonnet.findIndex((r) => r[0] > z), 1, bonnet.length - 1)
+  const lo = bonnet[i - 1],
+    hi = bonnet[i]
+  const f = clamp((z - lo[0]) / (hi[0] - lo[0]), 0, 1)
+  const [, w, base, top] = lo.map((v, k) => v + (hi[k] - v) * f)
+  const side = Math.min(1, Math.abs(x) / w) ** (1 / 0.395)
+  return base + (0.5 + 0.5 * Math.sqrt(1 - side * side) ** 0.395) * (top - base)
+}
+// A sheet laid over the bonnet, from its front edge towards the seat.
+function overlay(x0: number, x1: number, z0: number, z1: number, lift: number, bulge = 0) {
+  const g = new PlaneGeometry(1, 1, 12, 20)
+  const { position, uv } = g.attributes
+  for (let i = 0; i < position.count; i++) {
+    const u = uv.getX(i),
+      v = uv.getY(i)
+    const x = x0 + (x1 - x0) * u,
+      z = z1 + (z0 - z1) * v
+    const soft = Math.min(1, 7 * Math.min(u, 1 - u, 1.6 * v, 1.6 - 1.6 * v))
+    position.setXYZ(i, x, onBonnet(x, z) + lift + bulge * Math.sqrt(soft), z)
   }
   return g.computeVertexNormals()
 }
@@ -90,20 +132,7 @@ function chassis(parent: Group, p: Palette, { red, black, vinyl, cream }: Trim) 
   )
   b.add(
     cowl(
-      [
-        [-1.163, 0, 0.58, 0.58],
-        [-1.154, 0.223, 0.48, 0.66],
-        [-1.113, 0.287, 0.478, 0.701],
-        [-1.025, 0.352, 0.461, 0.738],
-        [-0.846, 0.397, 0.457, 0.801],
-        [-0.653, 0.418, 0.474, 0.864],
-        [-0.426, 0.423, 0.459, 0.905],
-        [-0.241, 0.409, 0.436, 0.893],
-        [-0.11, 0.378, 0.421, 0.814],
-        [-0.02, 0.344, 0.41, 0.701],
-        [0.026, 0.291, 0.45, 0.619],
-        [0.037, 0, 0.5, 0.51],
-      ],
+      bonnet,
       0.395,
     ),
     red,
@@ -182,7 +211,26 @@ function chassis(parent: Group, p: Palette, { red, black, vinyl, cream }: Trim) 
   b.board(black, 0, 0.75, -1.043, 0.313, 0.153, 0.056, 0.022, 0, -0.17)
   b.board(p.nickel, 0, 0.749, -1.063, 0.287, 0.132, 0.037, 0.015, 0, -0.17)
   b.board(black, 0, 0.474, 1.295, 0.242, 0.092, 0.039, 0.014)
-  b.board(black, 0, 0.947, -0.413, 0.552, 0.168, 0.194, 0.049, 0, -0.38)
+  // A padded cover for the knees and the lines that frame it.
+  b.add(overlay(-0.082, 0.082, -0.36, -0.035, -0.002, 0.011), vinyl, 0, 0, 0)
+  for (const d of signs) {
+    b.add(overlay(d * 0.096 - 0.005, d * 0.096 + 0.005, -0.4, -0.022, 0.0042), cream, 0, 0, 0)
+    pipe(b, cream, 0.0014, [-0.33, -0.25, -0.17, -0.1, -0.05].map((z): Point => [d * 0.066, onBonnet(d * 0.066, z) + 0.0093, z]), 20)
+  }
+  const label = painted(512, 220, (c) => {
+    c.fillStyle = '#efe4bc'
+    c.fillRect(0, 0, 512, 220)
+    c.strokeStyle = c.fillStyle = '#231c20'
+    c.lineWidth = 7
+    c.strokeRect(12, 12, 488, 196)
+    c.textAlign = 'center'
+    c.font = '900 62px Arial'
+    c.fillText('BENSIINI', 256, 92)
+    c.font = '700 36px Arial'
+    c.fillText('ÖLJYÄ 2 %  ·  25 L', 256, 158)
+  })
+  label.anisotropy = 8
+  b.add(overlay(0.135, 0.235, -0.165, -0.105, 0.003), new SurfaceMaterial({ map: label, roughness: 0.4 }), 0, 0, 0)
   // Recessed filler neck and knurled cap on the sloping tank shoulder.
   const cap = new Batch()
   cap.pole(black, 0, 0, 0, 0.066, 0.026, 0, 0, 0.061, 36)
@@ -418,185 +466,499 @@ function undercarriage(parent: Group, p: Palette, { black, red }: Trim) {
 }
 
 const sweep = 4.62
+const dialX = 0.123,
+  dialY = 0.026
+// Printed dials under domed glass, lit from behind through their figures.
+function lit(map: Texture, tint = '#fff0cd') {
+  const face = new SurfaceMaterial({ map, roughness: 0.58, emissive: tint })
+  face.emissiveMap = map
+  return face
+}
 function dialMap(tach: boolean) {
-  const map = painted(384, 384, (c) => {
-    c.translate(192, 192)
-    const fade = c.createRadialGradient(-37, -74, 12, 0, 0, 200)
-    fade.addColorStop(0, '#343943')
-    fade.addColorStop(0.84, '#12191c')
-    fade.addColorStop(1, '#040707')
+  return painted(768, 768, (c) => {
+    c.translate(384, 384)
+    c.scale(2, 2)
+    const fade = c.createRadialGradient(-20, -60, 10, 0, 0, 200)
+    fade.addColorStop(0, '#1d2226')
+    fade.addColorStop(0.75, '#0d1113')
+    fade.addColorStop(1, '#040506')
     c.fillStyle = fade
     c.fillRect(-192, -192, 384, 384)
     c.textAlign = 'center'
     c.textBaseline = 'middle'
+    // A fine ring carries the scale, with the red range of the engine on it.
+    const at = (f: number) => sweep * (f - 0.5) - Math.PI / 2
+    c.lineWidth = 2
+    c.strokeStyle = '#c9bd9f'
+    c.beginPath()
+    c.arc(0, 0, 176, at(0), at(1))
+    c.stroke()
+    if (tach) {
+      c.lineWidth = 13
+      c.strokeStyle = '#d8371c'
+      c.beginPath()
+      c.arc(0, 0, 168, at(0.86), at(1))
+      c.stroke()
+    }
     const marks = tach ? 40 : 50
     for (let i = 0; i <= marks; i++) {
       const a = sweep * (i / marks - 0.5),
         long = i % 5 === 0
       c.save()
       c.rotate(a)
-      c.fillStyle = tach && i >= 34 ? '#f45424' : '#fff4d6'
-      c.fillRect(long ? -3 : -1.5, -175, long ? 6 : 3, long ? 27 : 13)
-      c.translate(0, -127)
+      c.fillStyle = '#fbf0d4'
+      c.fillRect(long ? -2.8 : -1.1, -175, long ? 5.6 : 2.2, long ? 25 : 12)
+      c.translate(0, -126)
       c.rotate(-a)
-      c.font = 'bold 25px Arial'
-      if (long) c.fillText(String((i / 5) * (tach ? 1 : 10)), 0, 0)
+      if (long) {
+        // Every other figure of the speed stands larger, as on a real dial.
+        const big = tach || i % 10 === 0
+        c.fillStyle = tach && i >= 35 ? '#ff6a45' : big ? '#fbf0d4' : '#b9b09a'
+        c.font = big ? '600 31px "Arial Narrow", Arial' : '600 19px "Arial Narrow", Arial'
+        c.fillText(String((i / 5) * (tach ? 1 : 10)), 0, 0)
+      }
       c.restore()
     }
-    c.fillStyle = '#ffe5b5'
-    c.font = 'bold italic 24px Arial'
-    c.fillText(tach ? '× 1000' : 'km/h', 0, 63)
-    c.font = 'bold 18px Arial'
-    c.fillStyle = '#cbbba5'
-    c.fillText(tach ? 'r/min' : 'HALLA', 0, tach ? 93 : -61)
-    if (!tach) {
-      c.fillStyle = '#050508'
-      c.fillRect(-75, 91, 150, 41)
-      c.font = 'bold 32px monospace'
-      for (let i = 0; i < 6; i++) {
-        c.fillStyle = i < 5 ? '#fff2da' : '#ed7333'
-        c.fillText('024836'[i], -60 + i * 24, 113)
-      }
-    } else {
-      c.fillStyle = '#e04e2b'
-      c.font = '900 italic 45px Arial'
-      c.fillText('440', 0, -57)
-    }
+    c.fillStyle = '#d9ceb4'
+    c.font = '600 17px Arial'
+    c.fillText(tach ? 'r/min × 1000' : 'km/h', 0, tach ? 70 : 60)
+    c.fillStyle = tach ? '#e8552c' : '#efe4c8'
+    c.font = tach ? 'italic 900 40px Arial' : 'italic 900 25px Arial'
+    c.fillText(tach ? '440' : 'HALLA', 0, -58)
   })
-  const face = new SurfaceMaterial({ map, roughness: 0.61, emissive: '#fff3cf' })
-  face.emissiveMap = map
-  return face
+}
+function fuelMap() {
+  return painted(256, 256, (c) => {
+    c.fillStyle = '#0b0f11'
+    c.fillRect(0, 0, 256, 256)
+    c.translate(128, 160)
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    for (let i = 0; i <= 4; i++) {
+      c.save()
+      c.rotate((i / 4 - 0.5) * 1.9)
+      c.fillStyle = i ? '#fbf0d4' : '#ef4a25'
+      c.fillRect(-4, -112, 8, i % 2 ? 16 : 27)
+      c.restore()
+    }
+    c.font = '700 40px Arial'
+    c.fillStyle = '#ef4a25'
+    c.fillText('E', -62, -16)
+    c.fillStyle = '#fbf0d4'
+    c.fillText('F', 62, -16)
+    c.font = '700 25px Arial'
+    c.fillStyle = '#b9b09a'
+    c.fillText('BENSA', 0, 52)
+  })
+}
+// The odometer turns its last wheel every hundred metres.
+function mileage() {
+  let pen!: CanvasRenderingContext2D
+  const map = painted(264, 64, (c) => (pen = c))
+  let shown = -1
+  const show = (metres: number) => {
+    const count = 24836 + Math.floor(Math.abs(metres) / 100)
+    if (count === shown) return
+    shown = count
+    const text = String(count).padStart(6, '0')
+    pen.textAlign = 'center'
+    pen.textBaseline = 'middle'
+    for (let i = 0; i < 6; i++) {
+      const wheel = pen.createLinearGradient(0, 0, 0, 64)
+      const last = i === 5
+      wheel.addColorStop(0, last ? '#5a1408' : '#030303')
+      wheel.addColorStop(0.5, last ? '#c8401d' : '#24262a')
+      wheel.addColorStop(1, last ? '#5a1408' : '#030303')
+      pen.fillStyle = wheel
+      pen.fillRect(i * 44, 0, 44, 64)
+      pen.fillStyle = '#000'
+      pen.fillRect(i * 44, 0, 2, 64)
+      pen.fillStyle = '#fbf0d4'
+      pen.font = '600 45px "Arial Narrow", Arial'
+      pen.fillText(text[i], i * 44 + 23, 34)
+    }
+    map.needsUpdate = true
+  }
+  show(0)
+  return { map, show }
 }
 
-function instruments(parent: Group, p: Palette, { black, red }: Trim) {
+// The outline of the instrument pod. Its upper edge arches over both dials.
+const podWide = 0.252
+function podEdge(a: number, scale: number, drop = 0): [number, number] {
+  const round = (u: number) => Math.sign(u) * Math.abs(u) ** 0.42
+  const x = podWide * round(Math.sin(a))
+  const up = Math.cos(a) > 0
+  const brow = up ? 0.021 * Math.exp(-(((Math.abs(x) - dialX) / 0.062) ** 2)) * round(Math.cos(a)) : 0
+  const y = (up ? 0.112 : 0.131) * round(Math.cos(a)) + brow
+  // Shoulders narrow a little towards the bottom, clear of the bars.
+  const taper = 1 - 0.07 * clamp(-y / 0.13, 0, 1)
+  return [x * taper * scale, y * scale - drop]
+}
+function pod() {
+  // From the bonnet to the rolled lip, over it and back down to the plate.
+  const rings: [number, number, number][] = [
+    [-0.25, 1.16, 0.04],
+    [-0.17, 1.12, 0.019],
+    [-0.09, 1.07, 0.006],
+    [-0.02, 1.03, 0],
+    [0.012, 1.012, 0],
+    [0.024, 0.99, 0],
+    [0.026, 0.968, 0],
+    [0.02, 0.95, 0],
+    [-0.012, 0.935, 0],
+  ]
+  const n = 96
+  const g = new PlaneGeometry(1, 1, n, rings.length - 1)
+  const { position, uv } = g.attributes
+  for (let i = 0; i < position.count; i++) {
+    const [z, scale, drop] = rings[Math.floor(i / (n + 1))]
+    const [x, y] = podEdge(uv.getX(i) * tau, scale, drop)
+    position.setXYZ(i, x, y, z)
+    uv.setXY(i, uv.getX(i) * 5, z * 3)
+  }
+  return g.computeVertexNormals()
+}
+// The plate behind the lip, printed with a key line and the names of the
+// controls. It takes its picture from its position.
+const plateWide = 0.5,
+  plateHigh = 0.27
+function plate() {
+  const n = 96
+  const g = new PlaneGeometry(1, 1, n, 1)
+  const { position, uv } = g.attributes
+  for (let i = 0; i < position.count; i++) {
+    const [x, y] = i > n ? [0, 0] : podEdge(uv.getX(i) * tau, 0.938)
+    position.setXYZ(i, x, y, -0.01)
+    uv.setXY(i, x / plateWide + 0.5, y / plateHigh + 0.5)
+  }
+  return g.computeVertexNormals()
+}
+const controls = [
+  [-0.166, 'RYYPPY'],
+  [-0.088, 'VALOT'],
+  [0, 'VIRTA'],
+  [0.088, 'LÄMPÖ'],
+  [0.166, '12 V'],
+] as const
+const controlY = -0.0855
+function plateMap() {
+  return painted(1024, 553, (c) => {
+    const px = (x: number) => (x / plateWide + 0.5) * 1024,
+      py = (y: number) => (0.5 - y / plateHigh) * 553
+    const base = c.createLinearGradient(0, 0, 0, 553)
+    base.addColorStop(0, '#2b2d31')
+    base.addColorStop(1, '#1d1f22')
+    c.fillStyle = base
+    c.fillRect(0, 0, 1024, 553)
+    // Crinkle paint: no two specks alike.
+    const r = sequence(517)
+    for (let i = 0; i < 9000; i++) {
+      c.fillStyle = r() < 0.5 ? '#ffffff0d' : '#00000026'
+      c.fillRect(r() * 1024, r() * 553, 1 + 2 * r(), 1 + 2 * r())
+    }
+    // A brushed strip carries the switches.
+    const top = py(controlY + 0.0165),
+      high = py(controlY - 0.0345) - top
+    const metal = c.createLinearGradient(0, top, 0, top + high)
+    metal.addColorStop(0, '#a5a39d')
+    metal.addColorStop(0.5, '#c4c1b9')
+    metal.addColorStop(1, '#8d8b86')
+    c.fillStyle = metal
+    c.fillRect(px(-0.214), top, px(0.214) - px(-0.214), high)
+    for (let i = 0; i < 260; i++) {
+      c.fillStyle = r() < 0.5 ? '#ffffff20' : '#33302b1c'
+      c.fillRect(px(-0.214) + r() * 500, top + r() * high, 120 + r() * 250, 1)
+    }
+    c.fillStyle = '#d8371c'
+    c.fillRect(px(-0.214), top - 7, px(0.214) - px(-0.214), 4)
+    c.fillStyle = '#26211d'
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.font = '700 17px Arial'
+    for (const [x, name] of controls) c.fillText(name, px(x), py(controlY - 0.0275))
+  })
+}
+
+function instruments(parent: Group, p: Palette, { black, red, cream }: Trim) {
   const b = new Batch(),
     dash = new Group()
-  dash.position.set(0, 1.088, -0.371)
+  dash.position.set(0, 1.082, -0.371)
   dash.rotation.x = -0.537
   parent.add(dash)
   const lens = new SurfaceMaterial({
     color: '#9bc5d4',
     metalness: 0.28,
-    roughness: 0.138,
+    roughness: 0.1,
     transparent: true,
-    opacity: 0.097,
+    opacity: 0.085,
     depthWrite: false,
     side: DoubleSide,
   })
-  const enamel = new SurfaceMaterial({ color: '#df501d', emissive: '#fe3907', roughness: 0.26 })
+  const enamel = new SurfaceMaterial({ color: '#f25a1f', emissive: '#fe3907', roughness: 0.26 })
+  const lamp = (color: string, emissive: string) => new SurfaceMaterial({ color, emissive, roughness: 0.2 })
+  const go = lamp('#1c4a31', '#6dff8b'),
+    beam = lamp('#1c3158', '#5a9bff'),
+    oil = lamp('#54150e', '#ff3a1c')
   const needles: Group[] = [],
     faces: SurfaceMaterial[] = []
-  b.add(new RoundedBoxGeometry(0.48, 0.239, 0.092, 3, 0.041), black, 0, -0.013, -0.084)
-  b.add(new RoundedBoxGeometry(0.461, 0.225, 0.018, 2, 0.009), p.graphite, 0, -0.013, -0.035)
-  for (const d of signs) {
-    const x = d * 0.108
-    b.pole(black, x, 0, -0.012, 0.099, 0.049, half, 0, 0.097, 52)
-    b.add(new TorusGeometry(0.091, 0.006, 8, 52), p.nickel, x, 0, 0.013)
-    b.add(new TorusGeometry(0.084, 0.003, 7, 44), black, x, 0, 0.012)
-    const face = dialMap(d > 0)
-    faces.push(face)
-    b.add(new CircleGeometry(0.087, 48), face, x, 0, 0.013)
-    b.add(new CircleGeometry(0.086, 48), lens, x, 0, 0.021)
-    const n = new Batch()
-    n.board(enamel, 0, 0.024, 0, 0.005, 0.094, 0.002, 0.0006)
-    n.board(p.enamel, 0, 0.059, 0.0011, 0.003, 0.027, 0.0004, 0.0001)
-    n.pole(p.nickel, 0, 0, 0.0008, 0.009, 0.003, half, 0, 0.009, 20)
-    n.pole(black, 0, 0, 0.0023, 0.006, 0.002, half, 0, 0.006, 18)
-    const needle = n.finish(dash, false)
-    needle.position.set(x, 0, 0.016)
-    needles.push(needle)
-    for (const y of [-0.087, 0.067]) {
-      b.pole(p.nickel, d * 0.207, y, -0.024, 0.007, 0.007, half, 0, 0.007, 10)
-      b.add(new BoxGeometry(0.009, 0.0016, 0.001), black, d * 0.207, y, -0.02, 0, 0, d * 0.46)
-    }
-  }
-  const indicator = new SurfaceMaterial({ color: '#265b40', emissive: '#7fff96' })
-  for (let j = 0; j < 2; j++) {
-    const y = 0.043 + j * 0.027
-    b.pole(p.nickel, 0, y, -0.023, 0.01, 0.007, half)
-    b.pole(j === 0 ? indicator : red, 0, y, -0.018, 0.008, 0.008, half)
-  }
-  b.finish(dash, false)
-  // A single bent smoked shield. Both edges return to the cowl instead
-  // of ending in the rider's blind spots as the bars turn.
-  const shield = new PlaneGeometry(1, 1, 32, 8)
-  const points: Point[] = []
-  const pos = shield.attributes.position
-  for (let i = 0; i < pos.count; i++) {
-    const s = (i % 33) / 16 - 1,
-      u = Math.floor(i / 33) / 8
-    const h = 1 - u
-    const x = s * (0.397 - 0.062 * h)
-    const y = 0.828 + h * (0.494 - 0.137 * s ** 4)
-    const z = -0.698 + 0.361 * h + 0.238 * s * s * (1 - 0.379 * h)
-    pos.setXYZ(i, x, y, z)
-    if (i <= 32 && i % 2 === 0) points.push([x, y, z])
-  }
-  const smoke = lens.clone()
-  smoke.color.set('#395965')
-  smoke.opacity = 0.202
-  b.add(shield.computeVertexNormals(), smoke, 0, 0, 0)
-  pipe(b, black, 0.006, points, 38)
-  for (const d of signs) {
-    pipe(b, black, 0.007, [
-      [0.397 * d, 0.828, -0.46],
-      [0.366 * d, 1.007, -0.325],
-      [0.335 * d, 1.185, -0.189],
+  b.add(pod(), black, 0, 0, 0)
+  const sheet = plateMap()
+  sheet.anisotropy = 8
+  b.add(plate(), new SurfaceMaterial({ map: sheet, roughness: 0.6, metalness: 0.12 }), 0, 0, 0)
+  // A turned ring, its dark throat and the dial at the bottom of it.
+  const well = (x: number, y: number, r: number, map: Texture) => {
+    const s = r / 0.084
+    const around = (m: Mat, profile: [number, number][]) =>
+      b.add(new LatheGeometry(profile.map(([u, v]) => new Vector2(u * s, v)), 56), m, x, y, 0, half)
+    around(p.nickel, [
+      [0.0965, -0.011],
+      [0.0965, 0.007],
+      [0.094, 0.0112],
+      [0.0905, 0.0122],
+      [0.0875, 0.0105],
+      [0.0865, 0.007],
     ])
-    for (let j = 0; j < 3; j++)
-      b.pole(p.nickel, d * (0.377 - j * 0.003), 0.848 + 0.02 * j, -0.45 + 0.018 * j, 0.009, 0.009, half)
+    around(black, [
+      [0.0868, 0.0078],
+      [0.0852, 0.0072],
+      [0.0838, -0.0085],
+    ])
+    around(lens, [
+      [0.0866, 0.0072],
+      [0.07, 0.0096],
+      [0.045, 0.0114],
+      [0.0001, 0.0124],
+    ])
+    map.anisotropy = 8
+    const face = lit(map)
+    faces.push(face)
+    b.add(new CircleGeometry(r * 1.002, 56), face, x, y, -0.0085)
+  }
+  const pointer = (x: number, y: number, long: number, wide: number) => {
+    const n = new Batch()
+    n.board(enamel, 0, long * 0.36, 0, wide, long * 1.12, 0.0016, 0.0005)
+    n.pole(black, 0, 0, 0.0014, wide * 2.1, 0.0052, half, 0, wide * 1.9, 24)
+    n.pole(p.nickel, 0, 0, 0.0042, wide * 0.8, 0.0012, half, 0, wide * 0.8, 14)
+    const needle = n.finish(dash, false)
+    needle.position.set(x, y, -0.004)
+    needles.push(needle)
+  }
+  well(-dialX, dialY, 0.084, dialMap(false))
+  well(dialX, dialY, 0.084, dialMap(true))
+  well(0, 0.066, 0.027, fuelMap())
+  pointer(-dialX, dialY, 0.071, 0.0042)
+  pointer(dialX, dialY, 0.071, 0.0042)
+  pointer(0, 0.0592, 0.0195, 0.002)
+  const odometer = mileage()
+  const wheels = lit(odometer.map)
+  faces.push(wheels)
+  b.board(black, -dialX, dialY - 0.047, -0.0078, 0.053, 0.0165, 0.0016, 0.0006)
+  b.add(new PlaneGeometry(0.0495, 0.012), wheels, -dialX, dialY - 0.047, -0.0068)
+  for (const [i, m] of [oil, go, beam].entries()) {
+    const y = 0.022 - 0.021 * i
+    b.pole(p.nickel, 0, y, -0.007, 0.0082, 0.007, half, 0, 0.0078, 22)
+    b.oval(m, 0, y, -0.0035, 0.0062, 0.0062, 0.0035, 14)
+  }
+  // Choke, light switch, ignition key, heated grips and the socket.
+  const [choke, valot, key, heat, volts] = controls.map(([x]) => x)
+  const nut = (x: number) => b.pole(p.nickel, x, controlY, -0.0055, 0.0112, 0.007, half, 0, 0.0104, 6)
+  nut(choke)
+  b.pole(p.nickel, choke, controlY, 0.004, 0.0036, 0.02, half)
+  b.pole(black, choke, controlY, 0.0165, 0.0135, 0.009, half, 0, 0.0115, 26)
+  for (const x of [valot, heat]) {
+    nut(x)
+    const up = x === valot ? 1 : -1
+    b.stick(p.nickel, [x, controlY, -0.002], [x, controlY + 0.0075 * up, 0.0165], 0.0022, 0.0034, 12)
+    b.oval(p.nickel, x, controlY + 0.0077 * up, 0.017, 0.0037, 0.0037, 0.0037, 10)
+  }
+  b.pole(p.nickel, key, controlY, -0.005, 0.0145, 0.009, half, 0, 0.0135, 30)
+  b.pole(black, key, controlY, 0, 0.0085, 0.003, half, 0, 0.0085, 24)
+  b.board(p.nickel, key, controlY, 0.009, 0.0032, 0.007, 0.017, 0.001)
+  b.board(black, key, controlY + 0.002, 0.025, 0.007, 0.023, 0.019, 0.0032)
+  b.pole(p.graphite, volts, controlY, -0.004, 0.0122, 0.01, half, 0, 0.0114, 28)
+  b.oval(black, volts, controlY, 0.001, 0.0105, 0.0105, 0.0045, 18)
+  for (const d of signs)
+    for (const y of [controlY + 0.027, 0.09]) {
+      const x = d * (y > 0 ? 0.212 : 0.219)
+      b.oval(p.nickel, x, y, -0.0095, 0.0056, 0.0056, 0.003, 12)
+      b.add(new BoxGeometry(0.0085, 0.0013, 0.0008), black, x, y, -0.0066, 0, 0, d * 0.5 + y * 4)
+    }
+  b.finish(dash, false)
+  // The key hangs on a leather fob and swings as the sled leans.
+  const tag = new Batch()
+  tag.add(new TorusGeometry(0.0062, 0.0008, 6, 22), p.nickel, 0, -0.005, 0, 0, half * 0.6)
+  tag.board(red, 0, -0.03, 0, 0.015, 0.038, 0.0028, 0.0012)
+  tag.board(cream, 0, -0.03, 0.0015, 0.0085, 0.022, 0.0004, 0.0001)
+  const fob = tag.finish(dash, false)
+  fob.position.set(key, controlY - 0.008, 0.033)
+
+  // A single bent shield. Both edges return to the cowl instead of ending in
+  // the rider's blind spots as the bars turn. It is smoked at the foot and
+  // clear where the rider looks through, with rime left in the corners.
+  const shield = new PlaneGeometry(1, 1, 40, 12)
+  const crest: Point[] = [],
+    foot: Point[] = []
+  const pos = shield.attributes.position
+  const pane = (s: number, h: number): Point => {
+    const sill = onBonnet(s * 0.402, -0.7 + 0.24 * s * s) + 0.004
+    return [
+      s * (0.402 - 0.054 * h),
+      sill + h * (1.34 - 0.13 * s ** 4 - sill),
+      -0.7 + 0.361 * h + 0.24 * s * s * (1 - 0.379 * h),
+    ]
+  }
+  for (let i = 0; i < pos.count; i++) {
+    const s = (i % 41) / 20 - 1,
+      row = Math.floor(i / 41)
+    const at = pane(s, 1 - row / 12)
+    pos.setXYZ(i, ...at)
+    if (i % 2 === 0 && !row) crest.push(at)
+    if (i % 2 === 0 && row === 12) foot.push(at)
+  }
+  const tint = painted(1024, 512, (c) => {
+    c.clearRect(0, 0, 1024, 512)
+    const smoke = c.createLinearGradient(0, 0, 0, 512)
+    smoke.addColorStop(0, '#27414a18')
+    smoke.addColorStop(0.45, '#22383f2e')
+    smoke.addColorStop(0.8, '#1b2b3052')
+    smoke.addColorStop(1, '#141e2278')
+    c.fillStyle = smoke
+    c.fillRect(0, 0, 1024, 512)
+    const r = sequence(9241)
+    // Rime grows out of both lower corners and along the rubber.
+    for (let i = 0; i < 5200; i++) {
+      const edge = r() ** 2.4,
+        side = r() < 0.5
+      const x = r() < 0.72 ? (side ? edge * 0.3 : 1 - edge * 0.3) : r()
+      const from = Math.min(x, 1 - x)
+      const y = 1 - r() ** 1.7 * (0.75 * Math.exp(-from * 11) + 0.05)
+      c.fillStyle = 'rgba(232,242,250,' + (0.1 + 0.4 * r()) + ')'
+      const size = 1 + 4 * r() ** 3
+      c.fillRect(x * 1024, y * 512, size, size)
+    }
+    // Two pinstripes follow the foot.
+    c.fillStyle = '#efe0b4e6'
+    c.fillRect(0, 474, 1024, 5)
+    c.fillStyle = '#e2561fe6'
+    c.fillRect(0, 483, 1024, 9)
+  })
+  tint.anisotropy = 8
+  const smoke = lens.clone()
+  smoke.color.set('#ffffff')
+  smoke.map = tint
+  smoke.metalness = 0.05
+  smoke.opacity = 1
+  b.add(shield.computeVertexNormals(), smoke, 0, 0, 0)
+  pipe(b, black, 0.0075, crest, 48)
+  pipe(b, black, 0.011, foot, 48)
+  for (const d of signs) pipe(b, black, 0.0075, [0, 0.25, 0.5, 0.75, 1].map((h) => pane(d, h)), 14)
+  for (const d of signs) for (const h of [0, 1]) b.oval(black, ...pane(d, h), 0.0105, 0.0105, 0.0105, 12)
+  for (let j = -4; j <= 4; j++) {
+    const [x, y, z] = pane(j / 4.35, 0.075)
+    b.oval(p.nickel, x, y, z + 0.004, 0.0075, 0.0075, 0.005, 12)
   }
   b.finish(parent, false)
-  let revs = 0
+  let revs = 0,
+    since = 0,
+    slosh = 0,
+    sway = 0,
+    rate = 0
   return (s: Sled, dt: number, t: number, running: boolean) => {
     const gas = Math.abs(s.throttle)
     const load = Math.min(1, Math.abs(s.speed) / 20)
     const idle = 1.29 + 0.076 * Math.sin(t * 17) + 0.041 * Math.sin(t * 27)
     const target = running ? Math.min(7.65, idle + gas * 4.1 + load * 2.03) : 0
     revs += (target - revs) * (1 - Math.exp(-dt * (target > revs ? 13 : 6)))
-    needles[0].rotation.z = sweep * (0.5 - Math.min(1, Math.abs(s.speed) * 0.036))
-    needles[1].rotation.z = sweep * (0.5 - revs * 0.125)
-    for (const face of faces) face.emissiveIntensity = running ? 0.93 : 0
-    indicator.emissiveIntensity = running ? 2.1 : 0
-    enamel.emissiveIntensity = running ? 1.75 : 0
+    since = running ? since + dt : 0
+    // Both dials swing once over their scale as the key is turned.
+    const wake = running ? Math.sin(Math.PI * clamp((since - 0.15) / 1.1, 0, 1)) : 0
+    const shake = running ? 0.004 * Math.sin(t * 61) + 0.003 * Math.sin(t * 43) : 0
+    needles[0].rotation.z = sweep * (0.5 - clamp(Math.max(wake, Math.abs(s.speed) * 0.036), 0, 1)) + shake
+    needles[1].rotation.z = sweep * (0.5 - clamp(Math.max(wake, revs * 0.125), 0, 1)) + 1.6 * shake
+    const level = running ? 0.72 - 0.5 * s.pitch - 0.05 * s.throttle + 0.07 * s.brake : 0
+    slosh += (level - slosh) * (1 - Math.exp(-dt * 1.4))
+    needles[2].rotation.z = 1.9 * (0.5 - clamp(slosh, 0, 1))
+    // A light pendulum, pushed by the bends.
+    const push = -s.roll - 0.05 * s.steer * Math.min(12, Math.abs(s.speed))
+    const step = Math.min(dt, 0.05)
+    rate += ((push - sway) * 70 - rate * 3.2) * step
+    sway = clamp(sway + rate * step, -0.9, 0.9)
+    fob.rotation.set(0.5, 0, sway + 2 * shake)
+    odometer.show(s.distance)
+    for (const face of faces) face.emissiveIntensity = running ? 0.85 : 0
+    go.emissiveIntensity = running && Math.abs(s.speed) < 0.3 ? 2.4 : 0
+    beam.emissiveIntensity = running ? 2.2 : 0
+    oil.emissiveIntensity = running && since < 1.5 ? 2.6 : 0
+    enamel.emissiveIntensity = running ? 1.5 : 0
   }
 }
 
-function handlebar(parent: Group, p: Palette, { black, red }: Trim) {
+function handlebar(parent: Group, p: Palette, { black, red, vinyl, cream }: Trim) {
   const b = new Batch()
   const y = 1.138,
     z = -0.184
-  b.stick(p.graphite, [0, 0.846, z - 0.096], [0, 1.039, z], 0.038)
+  b.stick(p.graphite, [0, 0.846, z - 0.096], [0, 1.01, z], 0.038)
+  // A rubber gaiter closes the gap around the column.
+  for (let i = 0; i < 6; i++) b.oval(black, 0, 0.9 + 0.017 * i, z - 0.069 + 0.0084 * i, 0.066 - 0.0045 * i, 0.0125, 0.066 - 0.0045 * i, 24)
   b.finish(parent)
   for (const d of signs) {
-    pipe(b, p.nickel, 0.016, [
-      [0, -0.11, 0],
-      [0.114 * d, -0.104, 0],
+    pipe(b, p.nickel, 0.0155, [
+      [0, -0.136, 0],
+      [0.114 * d, -0.129, 0],
       [0.197 * d, -0.011, -0.021],
       [0.238 * d, 0, 0],
-      [0.395 * d, 0, 0],
-    ])
-    b.board(black, d * 0.218, 0.002, 0, 0.055, 0.064, 0.07, 0.013)
-    b.board(red, d * 0.214, 0.026, 0.033, 0.026, 0.023, 0.014, 0.005)
-    b.board(p.nickel, d * 0.209, -0.003, 0.036, 0.021, 0.01, 0.006, 0.003)
+      [0.262 * d, 0, 0],
+    ], 40)
+    // Two half shells with a seam and screws, slim enough to show the bar.
+    b.board(black, d * 0.217, 0.001, -0.002, 0.05, 0.052, 0.054, 0.014)
+    b.board(p.graphite, d * 0.217, 0.001, -0.002, 0.0515, 0.0025, 0.0555, 0.001)
+    for (const e of signs) b.pole(p.nickel, d * 0.217 + 0.016 * e, 0.0155, 0.025, 0.0028, 0.003, half, 0, 0.0028, 8)
     b.pole(black, d * 0.314, 0, 0, 0.017, 0.143, 0, half, 0.017, 18)
     for (let j = 0; j < 18; j++)
       b.pole(black, d * (0.251 + 0.0076 * j), 0, 0, 0.0187, 0.0024, 0, half, 0.0187, 12)
     b.pole(black, d * 0.247, 0, 0, 0.027, 0.005, 0, half, 0.027, 18)
     b.pole(p.nickel, d * 0.389, 0, 0, 0.02, 0.009, 0, half, 0.02, 16)
     b.pole(black, d * 0.395, 0, 0, 0.015, 0.007, 0, half, 0.015, 16)
-    b.pole(p.graphite, d * 0.057, -0.112, 0, 0.024, 0.037, 0, half)
-    b.pole(p.nickel, d * 0.057, -0.085, 0, 0.009, 0.011, 0, 0, 0.009, 6)
-    pipe(b, black, 0.004, [
-      [d * 0.21, -0.021, -0.006],
-      [d * 0.143, -0.106, -0.044],
-      [d * 0.061, -0.146, -0.046],
-      [d * 0.031, -0.175, -0.025],
+    b.pole(p.graphite, d * 0.092, -0.132, 0, 0.0225, 0.03, 0, half)
+    for (const e of signs) b.pole(p.nickel, d * 0.092, -0.1085, 0.012 * e, 0.0062, 0.009, 0, 0, 0.0062, 6)
+    pipe(b, black, 0.0042, [
+      [d * 0.204, -0.021, -0.016],
+      [d * 0.15, -0.115, -0.05],
+      [d * 0.075, -0.142, -0.056],
+      [d * 0.031, -0.175, -0.035],
     ])
   }
+  // Right: the red engine stop on its collar. Left: dip switch and grip heat.
+  b.pole(p.nickel, 0.213, 0.029, -0.002, 0.0125, 0.005, 0, 0, 0.0115, 26)
+  b.turn(red, 0.213, 0.031, -0.002, [
+    [0.0065, 0],
+    [0.0065, 0.005],
+    [0.0135, 0.0075],
+    [0.0142, 0.0115],
+    [0.011, 0.0148],
+    [0.0001, 0.0158],
+  ], 30)
+  b.board(p.graphite, -0.213, 0.008, 0.026, 0.024, 0.013, 0.004, 0.0015)
+  b.board(cream, -0.209, 0.008, 0.0295, 0.009, 0.0085, 0.006, 0.002)
+  b.pole(p.graphite, -0.217, 0.028, -0.004, 0.0095, 0.006, 0, 0, 0.0088, 20)
+  b.board(cream, -0.217, 0.0317, -0.007, 0.002, 0.0008, 0.0085, 0.0003)
+  // A stitched pad over the middle of the bar.
+  b.add(new RoundedBoxGeometry(0.146, 0.052, 0.058, 4, 0.024), vinyl, 0, -0.131, 0.003)
+  for (const d of signs) b.add(new TorusGeometry(0.0262, 0.0012, 5, 30), cream, d * 0.058, -0.131, 0.003, 0, half)
+  const badge = painted(512, 128, (c) => {
+    c.clearRect(0, 0, 512, 128)
+    c.fillStyle = '#f3dfb3'
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.font = 'italic 900 92px Arial'
+    c.fillText('HALLA', 256, 68)
+  })
+  badge.anisotropy = 8
+  b.add(new PlaneGeometry(0.092, 0.023), new SurfaceMaterial({ map: badge, roughness: 0.6, transparent: true, depthWrite: false }), 0, -0.1152, 0.0282, -0.72)
   const bars = b.finish(parent)
   bars.position.set(0, y, z)
-  pipe(b, p.nickel, 0.006, [
+  pipe(b, p.nickel, 0.0068, [
     [0, 0, 0],
     [-0.03, 0.002, -0.056],
     [-0.104, 0.003, -0.062],
@@ -605,7 +967,10 @@ function handlebar(parent: Group, p: Palette, { black, red }: Trim) {
   b.oval(p.nickel, -0.154, 0.004, -0.041, 0.011, 0.011, 0.011)
   const brake = b.finish(bars, false)
   brake.position.set(-0.221, 0.003, -0.004)
-  b.board(black, 0.032, 0, 0.014, 0.073, 0.037, 0.013, 0.004)
+  // The thumb paddle bends towards the grip and carries a ribbed pad.
+  b.board(p.nickel, 0.014, 0.002, 0.01, 0.036, 0.018, 0.005, 0.002)
+  b.board(black, 0.045, 0, 0.0155, 0.046, 0.034, 0.011, 0.005, 0, 0, 0.12)
+  for (let i = 0; i < 5; i++) b.board(p.graphite, 0.03 + 0.0075 * i, 0, 0.0215, 0.0022, 0.026, 0.003, 0.001)
   const lever = b.finish(bars, false)
   lever.position.set(0.22, -0.029, 0.003)
   const shoulders = new Group()

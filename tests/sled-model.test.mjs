@@ -65,7 +65,7 @@ test('sled uses moving shadows, keeps hands out of photos and only illuminates t
       assert.ok(m.geometry.attributes.position.array.every(Number.isFinite))
     }
   })
-  assert.ok(batchCount <= 64)
+  assert.ok(batchCount <= 80)
   let now = 1
   const frame = (ride, photo, distance = 0) => {
     // The hands close around the bars within a second of mounting.
