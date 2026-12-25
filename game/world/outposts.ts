@@ -6,6 +6,8 @@ import { drift } from './porch.ts'
 import { lantern } from './hearth.ts'
 import { boulder, mineral } from './mineral.ts'
 import { roofSnow } from './roofsnow.ts'
+import { sledSigns } from './sledsigns.ts'
+import { sledway } from '../sledway.ts'
 
 export function outposts(
   scene: Scene,
@@ -400,6 +402,8 @@ export function outposts(
       if (d < 4) continue
       const xx = (u + a) / 2 - (1.42 * (v - c)) / d,
         zz = (v + c) / 2 + (1.42 * (u - a)) / d
+      // The groomed trails stay free. They have signs of their own.
+      if (sledway(xx, zz) < 2.8) continue
       const y = snow(xx, zz)
       b.pole(p.rail, xx, y + 0.427, zz, 0.058, 1.1, 0, 0, 0.05, 8)
       for (let i = 0; i < 5; i++) {
@@ -424,16 +428,14 @@ export function outposts(
   for (const [x, z, title, yaw = Math.PI] of [
     [-6.47, 11.41, 'LAAVU  ›'],
     [0.87, 14.21, '‹  VAARA'],
-    [40, 18.35, 'RANTA  ›'],
-    // Both ends of the timed trail across the mire.
-    [59.2, 22.7, 'SUO  ›', -1.93],
-    [-52.4, 20.6, 'METSÄ  ›', 1.77],
+    [40.5, 12.4, 'RANTA  ›', 0],
   ] as const) {
     const h = snow(x, z)
     b.pole(p.rail, x, h + 0.68, z, 0.066, 1.55)
     plaque(x, h + 1.32, z, title, yaw)
     grounds.scatter(x, z, 0.13)
   }
+  sledSigns(b, p, grounds, shade, plaque)
   b.strew(scene, 40, false)
   // Reuse one local lamp as the player moves between pools of light.
   const local = light(scene, 0, 0, 0, 0, 5.9)

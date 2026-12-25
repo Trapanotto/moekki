@@ -185,11 +185,15 @@ export function survey(
     line(path, '#e8e2cf', 2.5)
   }
   for (const path of paths) {
-    if (route.includes(path)) ctx.setLineDash([3.4, 1.9])
     line(path, '#132c31', 1.79)
-    line(path, route.includes(path) ? '#f08c68' : '#f5be75', 0.74)
-    ctx.setLineDash([])
+    line(path, '#f5be75', 0.74)
   }
+  // The groomed trails are broad and easy to follow at a glance.
+  for (const path of route) line(path, '#132c31', 3.1)
+  for (const path of route) line(path, '#f08c68', 1.9)
+  ctx.setLineDash([2.6, 2.6])
+  for (const path of route) line(path, '#ffe3d2', 0.42)
+  ctx.setLineDash([])
   ctx.fillStyle = '#f08c68'
   for (const { x, z, yaw } of ramps) {
     const s = 2.7 * Math.sin(yaw),

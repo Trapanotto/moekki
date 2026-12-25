@@ -15,6 +15,7 @@ import {
   eastBerth,
 } from './region.ts'
 import { boards } from './interiors.ts'
+import { groomed } from './sledway.ts'
 export type Point = [number, number, number]
 export const homes = {
   // The entrance lies off the middle of the lake cabin. Its door is also the
@@ -86,7 +87,15 @@ export function clamp(v: number, a: number, b: number) {
 export function shore(x: number) {
   return coast(x)
 }
-export function snow(x: number, z: number, relief = 1) {
+function level(x: number, z: number) {
+  return natural(x, z, 0)
+}
+// The drag levels the trails of the snowmobile, whatever lies below.
+export function snow(x: number, z: number, relief = 1): number {
+  const y = natural(x, z, relief)
+  return z < 8 ? y : groomed(x, z, y, level)
+}
+function natural(x: number, z: number, relief: number) {
   if (z < -40) return isleSnow(x, z)
   const dist = z - shore(x)
   const bank = clamp(dist / 2.4, 0, 1)

@@ -9,6 +9,7 @@ import {
   smoothstep,
 } from '../engine/index.ts'
 import { chopX, chopZ, dockX, doors, homes, pitX, pitZ, snow } from '../grounds.ts'
+import { sledway } from '../sledway.ts'
 import { sequence, tau, type Palette } from './kit.ts'
 
 const crest = (d: number) => Math.max(0, 1 - d * d) ** 2
@@ -55,12 +56,14 @@ export function settledSnow(x: number, z: number, trail: number, fleck: number) 
     const verge = trail + 0.13 * Math.sin(x * 2.12 + z * 2.43)
     const path = 1 - smoothstep(verge, 0.42, 1.22)
     const berm = crest((verge - 1.28) / 0.51)
+    // The drag has already settled its own trail.
+    const cut = 0.02 + 0.075 * smoothstep(sledway(x, z), 1.9, 3)
     return {
       y:
         base +
         fleck * 0.0015 +
         drifts(x, z) * smoothstep(verge, 0.9, 3.4) * smoothstep(base, 0.05, 0.4) -
-        0.095 * path +
+        cut * path +
         0.1 * berm,
       path,
       shade: 1 - 0.03 * berm - 0.07 * path,

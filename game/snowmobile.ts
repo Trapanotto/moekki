@@ -1,4 +1,5 @@
 import { clamp, deckHeight, floor, support, type FocusTarget, type Grounds } from './grounds.ts'
+import { sledway } from './sledway.ts'
 import type { Anchor, Evening } from './evening.ts'
 
 // Metres and radians. The runner tips point along local -Z. Steering
@@ -291,10 +292,12 @@ export class Snowmobile {
     p.brake = approach(p.brake, Number(brake), brake ? 30 : 13, dt)
     p.throttle = approach(p.throttle, gas, gas ? 5.8 : 14, dt)
     const speed = Math.abs(p.speed)
-    const limit = 0.625 / (1 + 0.028 * speed * speed)
+    // Packed snow carries: more pull, more grip and a higher top speed.
+    const firm = clamp((3.2 - sledway(p.x, p.z)) / 1.4, 0, 1)
+    const limit = 0.625 / (1 + (0.028 - 0.008 * firm) * speed * speed)
     p.steer = approach(p.steer, turn * limit, turn ? 7.4 : 10.2, dt)
-    const top = gas < 0 ? 3.2 : fast ? 16.4 : 8.6
-    const pull = (gas < 0 ? 3.25 : fast ? 7.6 : 5.4) * (1 - 0.88 * (speed / top) ** 2)
+    const top = gas < 0 ? 3.2 : (fast ? 16.4 : 8.6) * (1 + 0.16 * firm)
+    const pull = (gas < 0 ? 3.25 : fast ? 7.6 : 5.4) * (1 - 0.88 * (speed / top) ** 2) * (1 + 0.12 * firm)
     if (this.aloft) {
       p.speed = reduce(p.speed, dt * 0.12)
     } else if (brake) {
@@ -303,7 +306,7 @@ export class Snowmobile {
       const slope = Math.sin(p.pitch) * clamp(speed / 1.5, 0, 1)
       p.speed += ((gas ? pull * p.throttle : 0) - 4.1 * slope) * dt
       p.speed = reduce(p.speed, dt * (gas ? 0.45 : 1.5 + 0.175 * speed))
-      p.speed = clamp(p.speed, -3.55, 17.5)
+      p.speed = clamp(p.speed, -3.55, 17.5 + 2 * firm)
     }
     // Bicycle model with a damped yaw rate. Reverse naturally reverses
     // the turning direction. Steering alone cannot spin a stationary sled.

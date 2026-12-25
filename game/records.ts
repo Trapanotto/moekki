@@ -155,7 +155,7 @@ export const gates = [
   { x: 58, z: 20, r: 6, name: 'Ostufer' },
   { x: mire.x, z: mire.z, r: 24, name: 'Moor' },
   { x: 6, z: 106, r: 14, name: 'Hinter Kaarna' },
-  { x: -54, z: 23, r: 6, name: 'Westhang' },
+  { x: -54, z: 19, r: 6, name: 'Westhang' },
 ]
 export class Course {
   private next = -1

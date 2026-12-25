@@ -57,22 +57,25 @@ test('the timed trail runs both ways, needs every gate and forgets a rider who g
     }
     return marks
   }
-  const there = ride(route[0]),
-    back = ride([...route[0]].reverse())
+  // The part of the round between the two ends of the clock.
+  const nearest = (g) => route[0].reduce((best, p, i) => (Math.hypot(p[0] - g.x, p[1] - g.z) < Math.hypot(route[0][best][0] - g.x, route[0][best][1] - g.z) ? i : best), 0)
+  const timed = route[0].slice(nearest(gates[0]), nearest(gates[3]) + 1)
+  const there = ride(timed),
+    back = ride([...timed].reverse())
   for (const marks of [there, back]) {
     assert.equal(marks[0], 'start')
     assert.ok(marks[1] > 20 && marks[1] < 60, String(marks))
   }
   // Riding on after the finish is not another start. Coming back is.
-  const end = route[0].at(-1)
-  assert.equal(ride([...route[0], [end[0] + 30, end[1]]]).length, 2)
-  assert.equal(ride([...route[0], [end[0] + 30, end[1]], end, route[0].at(-3)]).length, 3)
+  const end = timed.at(-1)
+  assert.equal(ride([...timed, [end[0] + 30, end[1]]]).length, 2)
+  assert.equal(ride([...timed, [end[0] + 30, end[1]], end, timed.at(-7)]).length, 3)
   const [a, , , d] = gates
   assert.deepEqual(ride([[a.x, a.z], [d.x, d.z]]), ['start'])
   const c = new Course()
-  ride(route[0].slice(0, 6), c)
+  ride(timed.slice(0, 6), c)
   c.reset()
-  assert.deepEqual(ride(route[0].slice(6), c).filter((m) => m !== 'start'), [])
+  assert.deepEqual(ride(timed.slice(6), c).filter((m) => m !== 'start'), [])
 })
 
 test('six chapters of a comfortable length lie on the shelf', () => {

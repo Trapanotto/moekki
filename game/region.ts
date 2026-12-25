@@ -1,5 +1,7 @@
 // Metres in the same frame as the yard. North is -Z. Terrain, trails,
 // navigation, collision and journal all use the same survey.
+import { half, sledway, sledways } from './sledway.ts'
+
 export type XZ = readonly [number, number]
 export const radius = 140
 // Koskela lies beyond the eastern edge of the walk. A surveyed rectangle of
@@ -144,7 +146,7 @@ function bank(x: number, z: number) {
   const d = roadDistance(x, z)
   if (d <= 0.15 || d > 2.2) return 0
   const u = (d - 1.05) / 0.95
-  const gap = Math.min(...squares.map((s) => Math.hypot(x - s.x, z - s.z) - s.r), spanDistance(x, z, drives) - 1.2, spanDistance(x, z, tracks) - 1.6)
+  const gap = Math.min(...squares.map((s) => Math.hypot(x - s.x, z - s.z) - s.r), spanDistance(x, z, drives) - 1.2, sledway(x, z) - 2.4)
   const lumps = 0.78 + 0.2 * Math.sin(x * 1.3 + z * 0.7) + 0.13 * Math.sin(x * 3.1 - z * 2.3)
   return 0.36 * Math.max(0, 1 - u * u) ** 1.5 * lumps * ease(gap / 1.6)
 }
@@ -241,38 +243,8 @@ const footpaths: XZ[][] = [
     [-26, 80],
   ],
 ]
-// The snowmobile route leaves the shore trail, crosses the mire and returns
-// behind Kaarna and along the western slope.
-export const route: XZ[][] = [
-  [
-    [47, 16],
-    [58, 20],
-    [71, 26],
-    [86, 32],
-    [102, 43],
-    [108, 50],
-    [96, 66],
-    [84.3, 83],
-    [73, 99],
-    [58, 109],
-    [40, 113],
-    [22, 111],
-    [6, 106],
-    [-8, 104],
-    [-26, 104],
-    [-44, 104],
-    [-60, 98],
-    [-74, 88],
-    [-84, 76],
-    [-87.6, 68],
-    [-87.6, 60],
-    [-87.6, 48],
-    [-80, 36],
-    [-66, 28],
-    [-54, 23],
-    [-45, 21],
-  ],
-]
+// The groomed trails of the snowmobile have a survey of their own.
+export const route = sledways
 // The road is wide enough for a plough. Lanes lead from it to the farms.
 export const road: XZ[][] = [
   [
@@ -298,6 +270,7 @@ export const lanes: XZ[][] = [
     [119, 14.5],
   ],
   [
+    [-82.4, 50.4],
     [-87.6, 51],
     [-93, 52.5],
     [-97, 53],
@@ -328,7 +301,7 @@ const squares = [
   { x: -97.5, z: 54, r: 3 },
   { x: 72, z: 11.5, r: 3 },
 ]
-export const paths: XZ[][] = [...footpaths, ...route]
+export const paths: XZ[][] = footpaths
 const connect = (group: XZ[][], pad = 5) => group.flatMap((points) =>
   points.slice(1).map(([x, z], i) => {
     const [u, v] = points[i],
@@ -365,12 +338,8 @@ function survey(links: Link[]) {
 const verge = 9
 const streets = survey(connect(road, verge)),
   drives = survey(connect(lanes))
-const trails = survey(connect(paths)),
-  walks = survey(connect(footpaths))
-// The first stands of trees were laid out around the footpaths alone.
-// Keep that distance available, so a new route never reshuffles them.
-export const footpathDistance = (x: number, z: number) => pathDistance(x, z, walks)
-const tracks = survey(connect(route))
+const trails = survey(connect(paths))
+export const footpathDistance = (x: number, z: number) => pathDistance(x, z, trails)
 export const roadHalf = 2.1
 export const laneOffset = (x: number, z: number) => spanDistance(x, z, streets, verge)
 export const roadDistance = (x: number, z: number) => Math.max(0, laneOffset(x, z) - roadHalf)
@@ -382,7 +351,8 @@ export const settled = (x: number, z: number) =>
   )
 export const routeDistance = (x: number, z: number) =>
   Math.min(
-    spanDistance(x, z, tracks),
+    // Broad enough for the drag and for the boughs beside it.
+    Math.max(0, sledway(x, z) - 0.95),
     roadDistance(x, z) + 0.6,
     spanDistance(x, z, drives),
     Math.max(0, settled(x, z) + 2.7),
@@ -395,12 +365,12 @@ export const ploughed = (x: number, z: number) =>
   )
 // The open country ends in a ring of forest. Only the road leaves it.
 export function within(x: number, z: number, margin = 0) {
-  if (Math.hypot(x, z) + margin <= radius) return true
+  if (Math.hypot(x, z) + margin <= radius || sledway(x, z) + margin < 4.6) return true
   if (x < 118 || x + margin > 250 || z - margin < 10 || z + margin > 78) return false
   return x - margin > 166 || laneOffset(x, z) + margin < 7
 }
 export const pathDistance = (x: number, z: number, bins?: typeof trails) =>
-  bins ? spanDistance(x, z, bins) : Math.min(spanDistance(x, z, trails), ploughed(x, z))
+  bins ? spanDistance(x, z, bins) : Math.min(spanDistance(x, z, trails), Math.max(0, sledway(x, z) - half + 0.4), ploughed(x, z))
 function spanDistance(x: number, z: number, bins: typeof trails, reach = 5) {
   const spans = bins.get(Math.floor(x / 8) + Math.floor(z / 8) * 64)
   let d = reach * reach
