@@ -25,6 +25,7 @@ test('everybody has a face, and every face has a file', () => {
   for (const p of everybody) {
     const role = castOf(p.look)
     assert.ok(role, p.name)
+    if (role.model.startsWith('wear-')) assert.ok(role.head && !role.head.startsWith('wear-'), p.name)
     for (const name of [role.model, role.head]) if (name) {
       assert.ok(existsSync('public/people/' + name + '.bin'), name)
       used.add(name + '.bin')
@@ -44,7 +45,10 @@ test('the files hold closed and well fastened skins', () => {
     assert.equal(meta.joints.length, 18)
     const parts = Object.fromEntries(meta.parts.map((p) => [p.name, p]))
     for (const p of meta.parts) assert.ok(p.at + p.count * (p.kind === 'u32' ? 4 : 2) <= body.length, file + p.name)
-    for (const key of ['body', 'head']) {
+    // Winter clothes come without a head and are never worn without one.
+    const clothes = file.startsWith('wear-')
+    assert.equal(!parts['head.position'], clothes, file)
+    for (const key of clothes ? ['body'] : ['body', 'head']) {
       const count = parts[key + '.position'].count / 3
       const index = parts[key + '.index']
       for (let i = 0; i < index.count; i++) assert.ok(body.readUInt32LE(index.at + 4 * i) < count)
@@ -61,6 +65,9 @@ test('the files hold closed and well fastened skins', () => {
     }
     for (const [from, size] of Object.values(meta.pictures)) assert.ok(size < 400000 && from + size <= body.length, file)
   }
+})
+test('nobody goes outside without winter clothes', () => {
+  for (const p of street) assert.match(castOf(p.look).model, /^wear-/, p.name)
 })
 test('hands reach their goal and joints keep their length', () => {
   const from = [0.17, 1.4, 0]

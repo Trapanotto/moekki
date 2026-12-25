@@ -556,14 +556,14 @@ function* played(model: NonNullable<ReturnType<typeof person>>, role: NonNullabl
       dye: role.dye ? rgb(role.dye) : undefined,
       mane: role.mane ? rgb(role.mane) : undefined,
       mittens: coat ? (look.sack ? [0.05, 0.035, 0.025] : blend(accent, [0.02, 0.02, 0.025], 0.25)) : undefined,
-      trim: look.sack ? [0.72, 0.7, 0.66] : undefined,
+      trim: look.sack && !role.model.startsWith('wear') ? [0.72, 0.7, 0.66] : undefined,
       padding: role.padding,
       legs: role.legs ? rgb(role.legs) : undefined,
       plain: role.plain,
       grip: [mug || pose === 'push' || pose === 'bear' || !!look.sack, pose === 'push' || pose === 'bear'],
       hat: hatted ? (_x, y, z) => edge(y, z) : undefined,
     },
-    { pose, seat, seed, size: (role.size ?? 1) * (look.size ?? 1), outdoors: coat, sack: look.sack, mug, troupe: /female/.test(role.model) ? 'moves-female' : 'moves-male', shy: !!look.crown },
+    { pose, seat, seed, size: (role.size ?? 1) * (look.size ?? 1), outdoors: coat, sack: look.sack, mug, troupe: /female/.test(role.head ?? role.model) ? 'moves-female' : 'moves-male', shy: !!look.crown },
   )
   yield
   const part = (g: Geometry, m: SurfaceMaterial, into: Group) => {
