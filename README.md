@@ -168,4 +168,4 @@ Die vorberechneten Texturen für Strick und Leder sowie die statischen Lichtdate
 - `npm run bench` misst nach dem Build den ersten Aufruf, das Neuladen und die Bildabstände in Millisekunden bei 1920 × 1080 in Edge oder Chromium. `npm run bench -- pfad/zum/alten/dist` misst zuerst den angegebenen Vergleichsbuild. Die Zahlen hängen von Grafikkarte, Treiber und Bildschirmfrequenz ab.
 - `npm run test:dist` prüft nach dem Build den Unterpfad und die Einzeldatei bei abgeschaltetem Netzwerk. Die Browsertests verwenden unter Windows Edge. Auf anderen Systemen verwenden sie Playwright Chromium, installierbar mit `npx playwright install chromium`. `BROWSER_CHANNEL` kann den Browser wählen.
 
-[Audit und Architektur](docs/AUDIT.md) · [Materialien und Prompts](docs/art.md) · [Klangquellen und Mischung](docs/audio.md) · [Bedienoberfläche und Karte](docs/diary.jpg)
+[Audit und Architektur](docs/AUDIT.md) · [Materialien und Prompts](docs/art.md) · [Klangquellen und Mischung](docs/audio.md) · [Menschen und ihre Lizenz](docs/people.md) · [Bedienoberfläche und Karte](docs/diary.jpg)

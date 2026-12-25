@@ -7,6 +7,10 @@ import type { Look, Pose } from '../interiors.ts'
 import { ease } from '../region.ts'
 import { aged, frames, fingers, knitOf, traits, linear as rgb, pictured, portraitSize, seedOf, shapes, skinned, type Knit, type Skin, type Slot } from './anatomy.ts'
 import { eye, mouth, type V } from './head.ts'
+import { castOf } from './cast.ts'
+import { persona } from './persona.ts'
+import { person, understudies } from './people.ts'
+import { whiskers } from './whiskers.ts'
 import WorkerThread from './figureWorker.ts?worker&inline'
 
 const { hypot, max, min, sin, cos, abs, atan2, exp } = Math
@@ -82,11 +86,11 @@ function hire() {
 function assign() {
   while (idle.length && waiting.length) idle.pop()!.postMessage(waiting.shift())
 }
-function order(look: Look, pose: Pose) {
+function order(look: Look, pose: Pose, only?: Slot[]) {
   if (!crew) hire()
   if (!thread) return
   const plan = shapes(look, pose)
-  for (const slot of Object.keys(plan) as Slot[]) {
+  for (const slot of only ?? (Object.keys(plan) as Slot[])) {
     const key = plan[slot]?.key
     if (!key || ordered.has(key) || skins.has(key)) continue
     ordered.add(key)
@@ -353,6 +357,11 @@ export function rehearse(scene: Group) {
   materials()
   const shape = new BoxGeometry(0.001, 0.001, 0.001)
   shape.setAttribute('color', new BufferAttribute(new Float32Array(shape.attributes.position.count * 3), 3))
+  for (const o of understudies()) {
+    o.castShadow = o.receiveShadow = true
+    o.visible = false
+    scene.add(o)
+  }
   for (const m of [flesh, strands, cloth, felt()]) {
     const o = new Mesh(shape, m)
     o.castShadow = o.receiveShadow = true
@@ -507,8 +516,134 @@ export type Figure = {
   root: Group
   // Radians the head may still turn towards somebody.
   update: (t: number, dt: number, toward?: { yaw: number; pitch: number }, talking?: boolean | 'song', stride?: number) => void
+  // The eyes above the floor. Unknown for a figure without a model.
+  tall?: number
+}
+// A ready-made person, with hat, scarf, mug or sack from this workshop.
+function* played(model: NonNullable<ReturnType<typeof person>>, role: NonNullable<ReturnType<typeof castOf>>, look: Look, pose: Pose, seat: number): Generator<Pause, Figure> {
+  materials()
+  const plan = shapes(look, pose),
+    seed = seedOf(look)
+  const coat = look.wear === 'coat'
+  const hatted = !role.capped && !!plan.hat
+  const mug = pose === 'mug'
+  const wanted: Slot[] = []
+  if (hatted) wanted.push('hat')
+  if (look.glasses) wanted.push('glasses')
+  if (coat && !look.sack) wanted.push('scarf')
+  if (look.sack) wanted.push('sack')
+  if (mug) wanted.push('mug')
+  if (wanted.some((s) => plan[s] && !skins.has(plan[s].key))) order(look, pose, wanted)
+  const skinOf = function* (slot: Slot): Generator<Pause, Skin> {
+    const shape = plan[slot]!
+    while (!skins.has(shape.key)) {
+      if (thread) yield 'wait'
+      else skins.set(shape.key, yield* skinned(shape))
+    }
+    return skins.get(shape.key)!
+  }
+  const { eyes, skull, joints } = model.meta
+  const level = eyes[0][1],
+    front = (eyes[0][2] + eyes[1][2]) / 2
+  // The hat was knitted for another head: 17 cm wide, eyes at 'eye'.
+  const fit = ((skull[1] - skull[0]) / 0.156) * (role.fit ?? 1)
+  const top = rgb(look.top),
+    accent = rgb(look.accent)
+  const edge = (y: number, z: number) => y - level - 0.036 * fit - 0.12 * (z - front)
+  const who = persona(
+    model,
+    {
+      dye: role.dye ? rgb(role.dye) : undefined,
+      mane: role.mane ? rgb(role.mane) : undefined,
+      mittens: coat ? (look.sack ? [0.05, 0.035, 0.025] : blend(accent, [0.02, 0.02, 0.025], 0.25)) : undefined,
+      trim: look.sack ? [0.72, 0.7, 0.66] : undefined,
+      padding: role.padding,
+      legs: role.legs ? rgb(role.legs) : undefined,
+      plain: role.plain,
+      grip: [mug || pose === 'push' || pose === 'bear' || !!look.sack, pose === 'push' || pose === 'bear'],
+      hat: hatted ? (_x, y, z) => edge(y, z) : undefined,
+    },
+    { pose, seat, seed, size: (role.size ?? 1) * (look.size ?? 1), outdoors: coat, sack: look.sack, mug },
+  )
+  yield
+  const part = (g: Geometry, m: SurfaceMaterial, into: Group) => {
+    const o = new Mesh(g, m)
+    o.receiveShadow = o.castShadow = true
+    into.add(o)
+    return o
+  }
+  const cap = new Group()
+  cap.scale.setScalar(fit)
+  cap.position.set(0, level - eye.y * fit - (hatted ? 0.012 : 0), front - eye.z * fit - 0.004)
+  who.head.add(cap)
+  if (hatted)
+    part(
+      yield* dress(yield* skinOf('hat'), (x, y, z) => {
+        if (look.sack) {
+          const brim = 0.156 + 0.1 * (-z - 0.01)
+          return (y < brim + 0.0225 && x < 0.112) || hypot(x - 0.124, y - 0.236, z + 0.112) < 0.036 ? [1.75, 1.72, 1.66] : [top[0] * 1.5, top[1] * 1.5, top[2] * 1.5]
+        }
+        const rib = 0.9 + 0.12 * sin(atan2(x, -z) * 40)
+        const c = y > 0.225 || (y > 0.176 && y < 0.187) ? accent : top
+        return [c[0] * rib * 1.5, c[1] * rib * 1.5, c[2] * rib * 1.5]
+      }, 3),
+      locks,
+      cap,
+    )
+  if (look.crown) part(paperCrown(), foil(look.crown), cap)
+  if (look.glasses) part(yield* dress(yield* skinOf('glasses'), () => [1, 1, 1]), new SurfaceMaterial({ color: '#2a2320', roughness: 0.35, metalness: 0.4 }), cap)
+  yield
+  if (coat && !look.sack) {
+    const knit = yield* skinOf('scarf')
+    // The ends hang in front of lapels and buttons.
+    const wrap = { ...knit, position: knit.position.slice() }
+    for (let i = 0; i < wrap.position.length; i += 3) if (wrap.position[i + 2] > 0) wrap.position[i + 2] += (role.drape ?? 0.024) * max(0, min(1, (0.49 - wrap.position[i + 1]) / 0.07))
+    const pale = blend(accent, [0.8, 0.76, 0.66], 0.8)
+    const shawl = part(yield* dress(wrap, (x, y) => blend(blend(accent, pale, y < 0.4 && y > 0.19 && sin(y * 190) > 0.55 ? 1 : 0), [0, 0, 0], 0.1 + 0.1 * sin(atan2(x, 1) * 300)), 3), felt(), who.chest)
+    const wide = role.shawl ?? 1
+    shawl.scale.set(wide, wide, wide)
+    shawl.position.set(0, joints[2][1] + 0.028 - 0.508 * wide, joints[2][2] + 0.018)
+  }
+  if (look.sack) {
+    const burlap = rgb('#8a6a42')
+    const load = part(yield* dress(yield* skinOf('sack'), (x, y) => blend(burlap, [0.05, 0.03, 0.015], 0.18 + 0.16 * sin(x * 160) * sin(y * 160))), cloth, who.chest)
+    // It hangs over the right shoulder.
+    load.scale.x = -1
+    load.position.set(0, joints[2][1] - 0.545, joints[2][2] - 0.03)
+    part(whiskers(model), strands, who.head)
+  }
+  if (mug) {
+    const glaze = rgb(['#d8d2c2', '#39566e', '#8d3a2e'][seed % 3])
+    part(yield* dress(yield* skinOf('mug'), (x, y, z) => (hypot(x, z) < 0.0325 && y > 0 ? [0.03, 0.014, 0.006] : glaze)), wet, who.cup)
+  } else if (seat) who.book.add(hymnBook())
+  return { root: who.root, update: who.update, tall: who.tall }
+}
+function hymnBook() {
+  const book = new Group()
+  const cover = new SurfaceMaterial({ color: '#33120f', roughness: 0.6 }),
+    paper = new SurfaceMaterial({ color: '#e9dfc8', roughness: 0.9 })
+  for (const s of [-1, 1]) {
+    const board = new Mesh(new BoxGeometry(0.098, 0.006, 0.158), cover),
+      leaf = new Mesh(new BoxGeometry(0.092, 0.011, 0.148), paper)
+    for (const [m, y] of [[board, -0.008], [leaf, 0]] as const) {
+      m.position.set(s * 0.047, y + 0.008, 0)
+      m.rotation.z = s * 0.16
+      m.castShadow = m.receiveShadow = true
+      book.add(m)
+    }
+  }
+  return book
 }
 export function* figure(look: Look, pose: Pose, seat = 0): Generator<Pause, Figure> {
+  const role = castOf(look)
+  if (role) {
+    let model = person(role.model, role.head)
+    while (model === undefined) {
+      yield 'wait'
+      model = person(role.model, role.head)
+    }
+    if (model) return yield* played(model, role, look, pose, seat)
+  }
   const plan = shapes(look, pose)
   if (Object.values(plan).some((s) => s && !skins.has(s.key))) order(look, pose)
   function* skinOf(slot: Slot): Generator<Pause, Skin> {

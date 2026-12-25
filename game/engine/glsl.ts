@@ -29,6 +29,10 @@ export const slots: Record<string, number> = {
   track: 11,
   cutFace: 12,
   cutTag: 13,
+  limbs: 9,
+  weights: 10,
+  blink: 14,
+  speak: 15,
 }
 const attributes = `
 layout(location=0) in vec3 position;

@@ -316,6 +316,8 @@ export class Mesh<M extends Material | Material[] = Material | Material[]> exten
   material: M
   castShadow = false
   dynamicShadow = false
+  // Bends by itself, even while its place stays the same.
+  posed = false
   receiveShadow = false
   frustumCulled = true
   // Bounding sphere in the world, valid for one pose and one set of bounds.

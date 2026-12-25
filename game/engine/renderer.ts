@@ -667,7 +667,7 @@ export class Renderer {
       if (last?.frame !== this.frame - 1 || !(mesh.layers.mask & mask) || !movable(item)) continue
       const now = mesh.matrixWorld.elements,
         was = last.matrix.elements
-      let moved = false
+      let moved = mesh.posed
       for (let i = 0; i < 16 && !moved; i++) moved = Math.abs(now[i] - was[i]) > 2e-6
       if (moved && inFrame(mesh, planes, this.eye, 0, this.light)) this.draw(item, 'motion')
     }

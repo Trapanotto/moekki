@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 const file = (name) => readFileSync(join('dist', name))
 const embedded = (name, type) => 'data:' + type + ';base64,' + file(name).toString('base64')
@@ -21,6 +21,7 @@ for (const key of [
 ])
   maps[key] = embedded(key + '.webp', 'image/webp')
 maps.varjo = embedded('varjo.bin', 'application/octet-stream')
+for (const name of readdirSync('dist/people')) maps['people/' + name.replace('.bin', '')] = embedded('people/' + name, 'application/octet-stream')
 const script = /<script [^>]*src="([^"]+\.js)"[^>]*><\/script>/g
 const style = /<link [^>]*href="([^"]+\.css)"[^>]*>/g
 if ([...page.matchAll(script)].length !== 1 || !page.match(style) || page.includes('modulepreload'))
@@ -52,7 +53,7 @@ page = page.replace(
 const licenses = ['@fontsource-variable/manrope', '@fontsource/cormorant-garamond'].map((name) =>
   readFileSync(join('node_modules', name, 'LICENSE'), 'utf8'),
 )
-licenses.push(readFileSync('docs/audio.md', 'utf8'))
+licenses.push(readFileSync('docs/audio.md', 'utf8'), readFileSync('docs/people.md', 'utf8'))
 writeFileSync('dist/THIRD-PARTY.txt', licenses.join('\n'))
 page = page.replace(
   '</body>',

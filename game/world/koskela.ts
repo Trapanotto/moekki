@@ -958,7 +958,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
         const du = u - who.u,
           dv = v - who.v,
           far = Math.hypot(du, dv)
-        const tall = f.root.scale.x * (who.seat ? 0.72 : 1.55) + (who.seat ?? 0)
+        const tall = f.tall ?? f.root.scale.x * (who.seat ? 0.72 : 1.55) + (who.seat ?? 0)
         const turn = Math.atan2(du, dv) - who.yaw
         const toward = far < 5.5 && (far < 2.6 || who.look.wear !== 'robe') ? { yaw: Math.atan2(Math.sin(turn), Math.cos(turn)), pitch: Math.atan2(y - h.y - sill - tall, far) } : undefined
         // The whole church sings along with the organ.
@@ -1051,7 +1051,7 @@ export function koskela(scene: Scene, p: Palette, grounds: Grounds, soil: Mat) {
         q.scoop.position.set(0, 1.04 - Math.cos(tip) + 0.47 * Math.sin(tip), 0.45 - Math.sin(tip) - 0.47 * Math.cos(tip))
       }
       const pos = streetTargets[q.i].pos
-      const tall = 1.62 * q.figure.root.scale.x
+      const tall = q.figure.tall ?? 1.62 * q.figure.root.scale.x
       pos[0] = q.x
       pos[1] = ground + tall - 0.45
       pos[2] = q.z
