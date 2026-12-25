@@ -10,11 +10,11 @@ const actions: Record<string, string> = {
   R: 'Angeln',
   I: 'Rucksack',
   J: 'Tagebuch',
-  K: 'Karte',
+  M: 'Karte',
   V: 'Kamera',
   P: 'Foto',
   B: 'Blende',
-  M: 'Ton',
+  K: 'Ton',
   H: 'Anzeige',
   G: 'Abstellen',
   X: 'Ausrüstung',
@@ -66,7 +66,7 @@ export function controls(onChange: () => void) {
   const texts = new Map(
     Array.from(
       document.querySelectorAll<HTMLElement>(
-        '#guide .keysOnly b,#guide .note.keysOnly,#region .keysOnly b,#prompt kbd,#bag kbd,#toMap .keysOnly,#openCamera kbd,#equip kbd',
+        '#guide .keysOnly b,#guide .note.keysOnly,#region .keysOnly b,#prompt kbd,#bag kbd,#toMap .keysOnly,#minimap kbd,#openCamera kbd,#equip kbd',
       ),
     ).map((el) => [el, el.innerHTML]),
   )

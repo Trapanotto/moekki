@@ -156,8 +156,8 @@
             <p>Springen · in den See springen <b>Leertaste</b></p>
             <p>Bäume fällen · spalten <b>X · Axt, dann E</b></p>
             <p>Radio · Sender wechseln <b>E am Gerät</b></p>
-            <p>Laterne · Ton <b>L &nbsp; / &nbsp; M</b></p>
-            <p>Hüttentagebuch · Wanderkarte <b>J · K</b></p>
+            <p>Laterne · Ton <b>L &nbsp; / &nbsp; K</b></p>
+            <p>Hüttentagebuch · Wanderkarte <b>J · M</b></p>
             <p>Kamera &amp; Licht <b>V</b></p>
             <p>Fotomodus · Zoom <b>P &nbsp; / &nbsp; Mausrad</b></p>
             <p>Fotoblende · Belichtung <b>B &nbsp; / &nbsp; + und −</b></p>
@@ -379,7 +379,7 @@
           <h2>Hüttentagebuch</h2>
           <div id="dayInfo" class="kicker"></div>
           <button class="option" data-panel="region" id="toMap">
-            <svg><use href="#book" /></svg><span>Wanderkarte öffnen<span class="keysOnly"> · K</span></span>
+            <svg><use href="#book" /></svg><span>Wanderkarte öffnen<span class="keysOnly"> · M</span></span>
           </button>
           <button class="option" id="toAlbum" data-panel="album">
             <svg viewBox="0 0 24 24">
@@ -488,7 +488,7 @@
       </button>
       <div id="extras" class="touchOnly" hidden>
         <button data-key="KeyL" id="extraLamp"><svg><use href="#lampIcon" /></svg>Laterne</button>
-        <button data-key="KeyK"><svg><use href="#mapIcon" /></svg>Karte</button>
+        <button data-key="KeyM"><svg><use href="#mapIcon" /></svg>Karte</button>
         <button data-key="KeyJ"><svg><use href="#book" /></svg>Tagebuch</button>
         <button data-key="KeyP"><svg><use href="#photoIcon" /></svg>Foto</button>
         <button data-key="KeyX" id="extraGear"><svg><use href="#axeIcon" /></svg>Ausrüstung</button>
@@ -499,6 +499,9 @@
       <div id="rod" role="status"></div>
       <div id="gauge" hidden><span></span><div><i></i></div></div>
       <div id="toast" role="status"></div>
+      <button id="minimap" aria-label="Wanderkarte öffnen">
+        <canvas width="352" height="352"></canvas><kbd class="keysOnly">M</kbd>
+      </button>
       <button id="bag" aria-label="Rucksack öffnen">
         <svg><use href="#packIcon" /></svg><span></span><kbd>I</kbd>
       </button>

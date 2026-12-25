@@ -26,6 +26,7 @@ import { album, locationName } from './album.ts'
 import { Weather, skies, type Sky } from './weather.ts'
 import { survey } from './survey.ts'
 import { chart } from './chart.ts'
+import { minimap } from './minimap.ts'
 import {
   arrive,
   tick,
@@ -54,6 +55,7 @@ const start = get<HTMLButtonElement>('start')
 const title = start.querySelector('span')!
 const menu = get('menu'),
   hud = get('hud'),
+  around = minimap(document.querySelector<HTMLCanvasElement>('#minimap canvas')!),
   details = get('details')
 const prompt = get('prompt'),
   label = prompt.querySelector('span')!
@@ -1417,6 +1419,7 @@ async function run() {
   get('audio').onclick = toggleSound
   get('pause').onclick = () => pause()
   bag.onclick = () => pause('pack')
+  get('minimap').onclick = () => pause('region')
   prompt.onclick = () => touch.active && playing && use()
   start.onclick = begin
   get('return').onclick = back
@@ -1503,7 +1506,7 @@ async function run() {
     if (document.body.classList.contains('loading')) return
     if (bindings.capture(e)) return
     const code = bindings.code(e.code)
-    if (playing && stay.black && code !== 'Escape' && code !== 'KeyM') return
+    if (playing && stay.black && code !== 'Escape' && code !== 'KeyK') return
     if (code === 'KeyV') {
       if (playing) pause('camera')
       else if (panel === 'camera') back()
@@ -1515,7 +1518,7 @@ async function run() {
         back()
         return
       }
-      if (code === 'KeyK' && (panel === 'region' || panel === 'diary')) {
+      if (code === 'KeyM' && (panel === 'region' || panel === 'diary')) {
         if (panel === 'diary') showPanel('region')
         else back()
         return
@@ -1563,7 +1566,7 @@ async function run() {
       if (code === 'Tab') e.preventDefault()
       return
     }
-    if (code === 'KeyK') {
+    if (code === 'KeyM') {
       pause('region')
       return
     }
@@ -1607,7 +1610,7 @@ async function run() {
       player.view.fov = player.photo && !player.fishing.active ? 54 : angle.valueAsNumber
       return
     }
-    if (code === 'KeyM') {
+    if (code === 'KeyK') {
       toggleSound()
       toast(muted ? 'Ton aus' : 'Ton an')
       return
@@ -1762,7 +1765,7 @@ async function run() {
               ? 'Am Hackklotz vor der Hütte spaltest du neues Holz.'
               : 'Hol mit Axt und Schneemobil neues Holz aus dem Wald.')
     if (s.seconds < tipEnd && !touch.active)
-      return 'Leertaste springen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   K Karte   ·   Esc Pause'
+      return 'Leertaste springen   ·   I Rucksack   ·   X Ausrüstung   ·   J Tagebuch   ·   M Karte   ·   Esc Pause'
     return ''
   }
   function display() {
@@ -1840,6 +1843,7 @@ async function run() {
             : trunkInReach()
               ? 'Angefangener Stamm · Axt nötig'
               : '')
+    around(v, () => errandsOut(stay.errands), performance.now())
     const rodHint =
       angling && (!player.timer || player.fishing.active) ? worded(player.fishing.label()) : ''
     const rod = get('rod')

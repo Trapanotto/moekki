@@ -529,3 +529,29 @@ body:not(.touch) .touchOnly,
     min-width: 0;
   }
 }
+
+/* The stick owns the lower left corner, so the small map sits above. */
+.touch #hud #minimap {
+  left: var(--left);
+  top: var(--top);
+  bottom: auto;
+  width: 104px;
+  height: 104px;
+}
+.touch #hud #tip {
+  left: calc(var(--left) + 116px);
+  max-width: calc(100vw - 456px);
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  .touch #hud #tip {
+    left: var(--left);
+    max-width: calc(100vw - 32px);
+  }
+  /* Every message starts below the small map. */
+  .touch #tip,
+  .touch #toast,
+  .touch #rod,
+  .touch #gauge {
+    --top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+  }
+}

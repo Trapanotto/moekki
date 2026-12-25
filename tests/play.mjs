@@ -146,9 +146,9 @@ try {
       return Math.max(...signal.map(Math.abs))
     })
   assert.ok((await level()) > 0.0005)
-  await press('m')
+  await press('k')
   assert.ok((await level()) < 0.001)
-  await press('m')
+  await press('k')
   assert.ok((await level()) > 0.0005)
   const position = () => page.evaluate(() => window.inspectGame.player.anchor())
   await press('v')
@@ -464,9 +464,9 @@ try {
   await page.click('#confirm')
   assert.deepEqual((await state()).memories, [])
   assert.deepEqual(await position(), start)
-  await press('k')
+  await press('m')
   await page.waitForSelector('#survey')
-  await press('k')
+  await press('m')
   await page.waitForSelector('#hud')
   // Keep the surveyed walking loop clear in the actual populated scene.
   async function restAt(id) {

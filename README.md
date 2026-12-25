@@ -22,7 +22,7 @@ Der Build erzeugt die Website in `dist` und die eigenständige HTML-Datei mit ei
 
 ## Rund um den See
 
-**K** öffnet die Wanderkarte. Der grüne Pfeil zeigt deinen Standort und deine Blickrichtung. Gelbe Markierungen verbinden die Rastplätze über rund 436 Meter Weg. Die gestrichelte rote Schneemobilrunde ist weitere 384 Meter lang. Sie überquert im Südosten ein offenes Moor, führt hinter Kaarna vorbei und kommt über den Westhang zurück. Dreiecke markieren drei Schanzen. Die blauen Punkte zeigen die Bootsroute.
+**M** öffnet die Wanderkarte. Eine kleine runde Karte zeigt beim Spielen immer die nächsten 48 Meter um dich herum, Norden ist oben. Schneemobil und Besorgungen außerhalb liegen als Punkte am Rand. Der grüne Pfeil zeigt deinen Standort und deine Blickrichtung. Gelbe Markierungen verbinden die Rastplätze über rund 436 Meter Weg. Die gestrichelte rote Schneemobilrunde ist weitere 384 Meter lang. Sie überquert im Südosten ein offenes Moor, führt hinter Kaarna vorbei und kommt über den Westhang zurück. Dreiecke markieren drei Schanzen. Die blauen Punkte zeigen die Bootsroute.
 
 - **Westen** · Am Kap steht ein offener Unterstand mit Blick auf den See. Hinter der Landzunge biegt ein Waldweg Richtung Kaarna ab.
 - **Süden** · Folge dem mittleren Pfad bergauf. Vom Steinmann siehst du über die Dächer bis zur Leuchtfeuerinsel. Auf der Ostseite der Anhöhe beginnt der zweite Weg nach Kaarna.
@@ -110,8 +110,8 @@ Die Buchstabentasten lassen sich unter **Steuerung → Tasten belegen** tauschen
 | W und S, A und D im Boot | Rudern und steuern |
 | I oder Tab | Rucksack öffnen |
 | 1, 2, 3, 4 | Brennholz, Wasser, Kaffee oder Laterne auswählen. Erneut drücken zum Verstauen oder Löschen |
-| F, L, M | Trinken, Laterne, Ton |
-| K | Wanderkarte öffnen und schließen |
+| F, L, K | Trinken, Laterne, Ton |
+| M | Wanderkarte öffnen und schließen |
 | J | Tagebuch, Fotoalbum und Lageplan mit Standort |
 | V | Kamera und Licht mit Vorschau öffnen oder schließen |
 | P, Mausrad, Eingabetaste | Fotomodus umschalten, zoomen, PNG speichern |

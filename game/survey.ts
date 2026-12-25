@@ -32,7 +32,7 @@ const reach = 206,
   middle = 55
 export function survey(
   canvas: HTMLCanvasElement,
-  v: Pick<View, 'x' | 'z' | 'yaw'> & Partial<Pick<View, 'sled' | 'mode'>>,
+  v?: Pick<View, 'x' | 'z' | 'yaw'> & Partial<Pick<View, 'sled' | 'mode'>>,
   goals: readonly Errand[] = [],
 ) {
   const ctx = canvas.getContext('2d')!
@@ -301,6 +301,8 @@ export function survey(
     0.46,
   )
   label('20 m', -71, 78, '#faeeda', 4.3)
+  // The sheet below the small map carries nothing that moves.
+  if (!v) return
   if (v.sled && v.mode !== 'ride') {
     const { x, z } = v.sled
     ctx.fillStyle = '#e5452f'
