@@ -1,7 +1,7 @@
 // Ready-made people: skin, hair and clothes from the Microsoft Rocketbox
 // library. One file per person, moved by eighteen bones. Arms and legs are
 // not animated by hand: hands and feet get a goal, the rest is worked out.
-import { BufferAttribute, DoubleSide, Geometry, Mesh, SurfaceMaterial, Texture, Vector2, Vector4 } from '../engine/index.ts'
+import { BufferAttribute, DoubleSide, Geometry, Mesh, SurfaceMaterial, Texture, Vector4 } from '../engine/index.ts'
 
 export type V = [number, number, number]
 type Meta = {
@@ -131,7 +131,7 @@ export type Costume = {
 }
 const vertex = (s: string) =>
   `layout(location=9) in vec4 limbs;layout(location=10) in vec4 weights;layout(location=14) in vec3 blink;layout(location=15) in vec3 speak;
-out vec3 traits;out vec3 still;uniform vec2 act;uniform vec4 pose[${3 * bones}],earlier[${3 * bones}];
+out vec3 traits;out vec3 still;uniform vec4 act;uniform vec4 pose[${3 * bones}],earlier[${3 * bones}];
 mat4 limb(float j){int i=3*int(j+.5);return transpose(mat4(pose[i],pose[i+1],pose[i+2],vec4(0.,0.,0.,1.)));}
 mat4 past(float j){int i=3*int(j+.5);return transpose(mat4(earlier[i],earlier[i+1],earlier[i+2],vec4(0.,0.,0.,1.)));}
 ` +
@@ -146,18 +146,25 @@ mat4 past(float j){int i=3*int(j+.5);return transpose(mat4(earlier[i],earlier[i+
 const white = new Vector4(0, 0, 0, 0)
 // Every part shares one program. 'part' is 0 for the body, 1 for the head
 // and 2 for loose hair.
-function customized(part: number, model: Model, look: Costume, pose: Float32Array, earlier: Float32Array, act: { value: Vector2 }): SurfaceMaterial['customize'] {
+function customized(part: number, model: Model, look: Costume, pose: Float32Array, earlier: Float32Array, act: { value: Vector4 }): SurfaceMaterial['customize'] {
   const bright = (c: V) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
   const colour = (c: V | undefined, from: V) => (c ? new Vector4(...c, bright(from)) : white)
   const dye = part ? colour(look.mane, part === 2 ? model.meta.loose : model.meta.hair) : colour(look.dye, model.meta.cloth)
   const mittens = colour(look.mittens, [1, 1, 1]),
     trim = look.trim ? new Vector4(...look.trim, model.meta.hem) : white,
+    // Between the eyes, and how cold it is out here.
+    brow = new Vector4(Math.abs(model.meta.eyes[0][0]), model.meta.eyes[0][1], (model.meta.eyes[0][2] + model.meta.eyes[1][2]) / 2, look.mittens ? 1 : 0),
     legs = look.legs ? new Vector4(...look.legs, model.meta.joints[0][1]) : white
   return (s) => {
-    Object.assign(s.uniforms, { pose: { value: pose }, earlier: { value: earlier }, act, part: { value: part }, dye: { value: dye }, mittens: { value: mittens }, trim: { value: trim }, legs: { value: legs }, plain: { value: look.plain ? 1 : 0 } })
+    Object.assign(s.uniforms, { pose: { value: pose }, earlier: { value: earlier }, act, part: { value: part }, dye: { value: dye }, mittens: { value: mittens }, trim: { value: trim }, legs: { value: legs }, brow: { value: brow }, plain: { value: look.plain ? 1 : 0 } })
     s.vertexShader = vertex(s.vertexShader)
     s.fragmentShader =
-      'in vec3 traits;in vec3 still;uniform float part;uniform vec4 dye,mittens,trim,legs;uniform float plain;float soft=0.;\n' +
+      `in vec3 traits;in vec3 still;uniform float part;uniform vec4 dye,mittens,trim,legs,brow,act;uniform float plain;float soft=0.,lids=1.,pores=0.;
+float speck(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+#define AT(o) fract(sin(dot(i+o,vec3(12.99,78.23,37.72)))*43758.5)
+ return mix(mix(mix(AT(vec3(0,0,0)),AT(vec3(1,0,0)),f.x),mix(AT(vec3(0,1,0)),AT(vec3(1,1,0)),f.x),f.y),mix(mix(AT(vec3(0,0,1)),AT(vec3(1,0,1)),f.x),mix(AT(vec3(0,1,1)),AT(vec3(1,1,1)),f.x),f.y),f.z)-.5;}
+float around(vec3 p,vec3 c,float r){p-=c;return exp(-dot(p,p)/(r*r));}
+` +
       s.fragmentShader
         .replace(
           '/*pigment*/',
@@ -167,6 +174,26 @@ function customized(part: number, model: Model, look: Costume, pose: Float32Arra
   float may=part<1.5?clamp(diffuseColor.a*2.-1.,0.,1.):traits.g;
   if(part<1.5)diffuseColor.a=1.;
   if(part>.5)soft*=1.-may;
+  // Loose strands fade out instead of ending like paper.
+  if(part>1.5)diffuseColor.a+=.5*(fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588*act.z,vec2(.06711056,.00583715))))-.5)*step(.02,diffuseColor.a);
+  vec3 q=vec3(abs(still.x),still.yz-brow.yz);
+  if(part>.5&&part<1.5){
+   if(traits.b>.5){
+    // The lids shade the ball, its white is never white, the iris has a rim.
+    float d=q.x-brow.x,r=length(vec2(d,q.y));
+    lids=mix(.3,1.,smoothstep(.0075,.0005,q.y))*mix(1.,.5,smoothstep(.006,.0125,abs(d)));
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.7,.62,.58),smoothstep(.0055,.0068,r))*mix(.62,1.,smoothstep(.005,.0062,r));
+    diffuseColor.rgb*=1.-.55*smoothstep(.0042,.0056,r)*smoothstep(.0072,.006,r);
+    soft=0.;
+   }else{
+    // Blood in cheeks and nose, more of it in the cold, and uneven skin.
+    float warm=around(q,vec3(.034,-.04,.0),.024)*.8+around(q,vec3(0.,-.04,.028),.02)+.8*around(q,vec3(.075,-.02,-.085),.03)+.35*around(q,vec3(0.,-.105,.0),.02);
+    diffuseColor.rgb*=mix(vec3(1.),vec3(1.06,.72,.68),soft*min(1.,warm)*(.34+.75*brow.w));
+    float close=smoothstep(.0016,.0005,length(fwidth(still)));
+    pores=close*(speck(still*1300.)+.6*speck(still*2600.));
+    diffuseColor.rgb*=1.+soft*(.1*speck(still*160.)*vec3(.6,1.,1.1)+.09*pores);
+   }
+  }
   float light=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
   if(part<.5&&legs.w>0.&&still.y<legs.w+.12&&traits.b<.5&&traits.r<.1)diffuseColor.rgb=legs.rgb*clamp(.45+1.1*light,.4,1.5);
   if(part<.5&&plain>.5&&traits.b>.5&&traits.r<.3)may=1.;
@@ -185,15 +212,16 @@ function customized(part: number, model: Model, look: Costume, pose: Float32Arra
   }
  }`,
         )
-        .replace('/*finish*/', 'if(part>.5)grain=mix(grain,.17,traits.b);else grain=mix(grain,.62,soft);\n/*finish*/')
+        .replace('/*finish*/', 'if(part>.5){grain=mix(grain,.17,traits.b);float shine=around(vec3(abs(still.x),still.yz-brow.yz),vec3(0.,-.03,.03),.026)+around(vec3(abs(still.x),still.yz-brow.yz),vec3(0.,.045,.02),.035);grain+=soft*(.03-.1*min(1.,shine)-.22*pores);}else grain=mix(grain,.62,soft);\n/*finish*/')
         // Light enters the skin and leaves it a little further on, mostly red.
-        .replace('lightSum.directDiffuse+=flux*(.3183099*nl)*albedo;', 'lightSum.directDiffuse+=flux*.3183099*albedo*(nl+(1.-nl)*soft*vec3(.14,.045,.024)*smoothstep(0.,.12,nl));')
+        .replace('lightSum.directDiffuse+=flux*(.3183099*nl)*albedo;', 'lightSum.directDiffuse+=flux*.3183099*albedo*(nl+(1.-nl)*soft*vec3(.26,.075,.04)*smoothstep(0.,.12,nl));')
         .replace(
           '/*response*/',
           `lightSum.indirectDiffuse*=mix(vec3(1.12),vec3(1.24,1.09,1.03),soft);
  lightSum.directSpecular*=mix(1.,.55,soft*(1.-traits.b));
  {float strong=max(lightSum.directDiffuse.r,max(lightSum.directDiffuse.g,lightSum.directDiffuse.b));
  lightSum.directDiffuse*=inversesqrt(1.+strong*strong*3.*soft);}
+ lightSum.directDiffuse*=lids;lightSum.indirectDiffuse*=lids;lightSum.indirectSpecular*=lids*lids;lightSum.directSpecular*=mix(.4,1.,lids);
  /*response*/`,
         )
   }
@@ -202,16 +230,16 @@ const surface = (part: number, model?: Model) =>
   new SurfaceMaterial({
     map: model?.pictures[['body', 'head', 'opacity'][part]],
     bumpMap: part < 2 ? model?.pictures[['bodyRelief', 'headRelief'][part]] : undefined,
-    bumpScale: model && part < 2 ? model.meta.relief[part] * [0.55, 0.7][part] : 0,
+    bumpScale: model && part < 2 ? model.meta.relief[part] * [0.55, 0.9][part] : 0,
     roughness: [0.92, 0.55, 0.5][part],
     ...(part === 2 ? { side: DoubleSide, alphaTest: 0.42 } : {}),
   })
-export type Body = { meshes: Mesh[]; act: { x: number; y: number }; set: (joint: number, r: number[], p: V) => void; done: () => void }
+export type Body = { meshes: Mesh[]; act: { x: number; y: number; z: number }; set: (joint: number, r: number[], p: V) => void; done: () => void }
 // The clothes of one person around the shared pictures.
 export function embody(model: Model, look: Costume): Body {
   const pose = new Float32Array(12 * bones),
     earlier = new Float32Array(12 * bones),
-    act = { value: new Vector2(0, 0) }
+    act = { value: new Vector4(0, 0, 0, 0) }
   const { eyes, joints } = model.meta
   const middle = (eyes[0][2] + eyes[1][2]) / 2,
     level = eyes[0][1]
@@ -314,12 +342,12 @@ export function embody(model: Model, look: Costume): Body {
 }
 // One mesh of each kind lets the shaders link behind the loading bar.
 export function understudies() {
-  const model = { meta: { hair: [1, 1, 1], cloth: [1, 1, 1], loose: [1, 1, 1], hem: 0, joints: [[0, 1, 0]] }, shapes: {}, pictures: {} } as unknown as Model
+  const model = { meta: { hair: [1, 1, 1], cloth: [1, 1, 1], loose: [1, 1, 1], hem: 0, eyes: [[0, 1, 0], [0, 1, 0]], joints: [[0, 1, 0]] }, shapes: {}, pictures: {} } as unknown as Model
   const g = new Geometry()
   for (const [key, size] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3], ['limbs', 4], ['weights', 4], ['blink', 3], ['speak', 3]] as const) g.setAttribute(key, new BufferAttribute(new Float32Array(3 * size), size))
   return [0, 1, 2].map((part) => {
     const m = surface(part)
-    m.customize = customized(part, model, { grip: [false, false] }, new Float32Array(12 * bones), new Float32Array(12 * bones), { value: new Vector2(0, 0) })
+    m.customize = customized(part, model, { grip: [false, false] }, new Float32Array(12 * bones), new Float32Array(12 * bones), { value: new Vector4(0, 0, 0, 0) })
     return new Mesh(g, m)
   })
 }

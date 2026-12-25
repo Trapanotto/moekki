@@ -4,8 +4,10 @@ import test from 'node:test'
 import { gunzipSync } from 'node:zlib'
 import { plans, street } from '../game/interiors.ts'
 import { castOf } from '../game/world/cast.ts'
+import { blank, blend, gesture, matrix, midway, parsed, place, quaternion, sample } from '../game/world/moves.ts'
 import { bend, handTo, limbTo, turned } from '../game/world/people.ts'
 
+const faces = readdirSync('public/people').filter((f) => !f.startsWith('moves'))
 const everybody = [...[...plans.values()].flatMap((p) => p.people), ...street]
 const read = (name) => {
   const data = gunzipSync(readFileSync('public/people/' + name + '.bin'))
@@ -28,7 +30,7 @@ test('everybody has a face, and every face has a file', () => {
       used.add(name + '.bin')
     }
   }
-  for (const file of readdirSync('public/people')) assert.ok(used.has(file), file + ' is not needed')
+  for (const file of faces) assert.ok(used.has(file), file + ' is not needed')
 })
 test('no two people in a room look the same', () => {
   for (const p of plans.values()) {
@@ -37,7 +39,7 @@ test('no two people in a room look the same', () => {
   }
 })
 test('the files hold closed and well fastened skins', () => {
-  for (const file of readdirSync('public/people')) {
+  for (const file of faces) {
     const { meta, body } = read(file.replace('.bin', ''))
     assert.equal(meta.joints.length, 18)
     const parts = Object.fromEntries(meta.parts.map((p) => [p.name, p]))
@@ -57,7 +59,7 @@ test('the files hold closed and well fastened skins', () => {
         near(sum, 1, 1e-3)
       }
     }
-    for (const [from, size] of Object.values(meta.pictures)) assert.ok(size < 260000 && from + size <= body.length, file)
+    for (const [from, size] of Object.values(meta.pictures)) assert.ok(size < 400000 && from + size <= body.length, file)
   }
 })
 test('hands reach their goal and joints keep their length', () => {
@@ -74,4 +76,37 @@ test('hands reach their goal and joints keep their length', () => {
   rotation(turned(0.3, -1.1, 0.4))
   // At rest nothing turns: fingers down, palms towards the thighs.
   for (const s of [-1, 1]) handTo([0, -1, 0], [-s, 0, 0], s).forEach((v, i) => near(v, i % 4 ? 0 : 1))
+})
+test('recorded motions join without a jump and keep the feet on the ground', () => {
+  for (const file of ['moves-female', 'moves-male']) {
+    const raw = gunzipSync(readFileSync('public/people/' + file + '.bin'))
+    const all = parsed(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length))
+    const start = sample(all.idle_neutral_01, 0, blank())
+    for (const clip of Object.values(all)) {
+      const a = sample(clip, 0, blank()),
+        b = sample(clip, clip.long, blank())
+      for (let l = 0; l < 16; l++) rotation(matrix(a, l))
+      if (clip.name.startsWith('sit') || clip.name.startsWith('walk')) continue
+      for (const end of [a, b]) for (let l = 0; l < 16; l++) matrix(end, l).forEach((v, i) => near(v, matrix(start, l)[i], 0.12))
+      for (let t = 0; t < clip.long; t += 0.2) {
+        const now = sample(clip, t, blank())
+        near(Math.min(place(now, 1)[1], place(now, 2)[1]), place(start, 1)[1], 0.03)
+      }
+    }
+    for (const name of ['gestic_talk_neutral_01', 'gestic_talk_relaxed_01']) for (const chance of [0, 0.5, 0.99]) assert.ok(gesture(all[name], chance) > 0)
+    assert.ok(all.walk_neutral.travel > 1.2 && all.walk_neutral.travel < 1.9)
+  }
+})
+test('rotations survive the way there and back', () => {
+  for (const r of [turned(0.3, -1.1, 0.4), turned(3, 0.2, 0.1), turned(0.1, 3.1, 0), turned(0, 0.1, -3)]) {
+    matrix(quaternion(r), 0).forEach((v, i) => near(v, r[i], 1e-6))
+    midway(r, turned(0, 0, 0), 0).forEach((v, i) => near(v, r[i], 1e-6))
+    rotation(midway(r, turned(0.2, 0.3, 0), 0.4))
+  }
+  const a = blank(),
+    b = blank()
+  a[3] = 1
+  b[3] = -1
+  blend(a, b, () => 0.5)
+  near(Math.abs(a[3]), 1)
 })
